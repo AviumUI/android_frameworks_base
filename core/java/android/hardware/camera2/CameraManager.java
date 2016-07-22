@@ -49,6 +49,7 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 import android.content.res.CameraCompatibilityInfo;
 import android.content.res.CompatibilityInfo;
+import android.hardware.Camera;
 import android.hardware.CameraExtensionSessionStats;
 import android.hardware.CameraStatus;
 import android.hardware.ICameraService;
@@ -2678,12 +2679,14 @@ public final class CameraManager {
                     Thread.currentThread().getId(), mDeviceStatus.size()));
             try {
                 List<String> cameraIds = new ArrayList<>();
+                boolean exposeAuxCamera = Camera.shouldExposeAuxCamera();
                 for (int i = 0; i < mDeviceStatus.size(); i++) {
                     int status = mDeviceStatus.valueAt(i);
                     DeviceCameraInfo info = mDeviceStatus.keyAt(i);
                     if (status == ICameraServiceListener.STATUS_NOT_PRESENT
                             || status == ICameraServiceListener.STATUS_ENUMERATING
-                            || shouldHideCamera(deviceId, devicePolicy, info)) {
+                            || shouldHideCamera(deviceId, devicePolicy, info)
+                            || (!exposeAuxCamera && isAuxCamera(info.mCameraId))) {
                         continue;
                     }
                     cameraIds.add(info.mCameraId);
@@ -3287,8 +3290,24 @@ public final class CameraManager {
             onStatusChangedLocked(status, info, false);
         }
 
+        private static boolean isAuxCamera(String cameraId) {
+            if (cameraId == null) {
+                return false;
+            }
+            try {
+                return Integer.parseInt(cameraId) >= 2;
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
+
         private void onStatusChangedLocked(int status, DeviceCameraInfo info,
                 boolean isStatusChangeBatched) {
+            if (!Camera.shouldExposeAuxCamera() && isAuxCamera(info.mCameraId)) {
+                Log.w(TAG, String.format("Ignoring status update of camera %s", info.mCameraId));
+                return;
+            }
+
             if (DEBUG) {
                 Log.v(TAG,
                         String.format("Camera id %s has status changed to 0x%x for device %d",

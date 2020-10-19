@@ -96,6 +96,7 @@ constructor(
             // The edit button is intentionally hidden on large-screen devices since the screenshot
             // thumbnail serves the same action.
             actionsCallback.provideActionButton(actions.editButton())
+            actionsCallback.provideActionButton(actions.deleteButton(applicationScope))
         }
     }
 

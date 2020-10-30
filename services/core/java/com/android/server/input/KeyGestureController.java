@@ -99,6 +99,12 @@ import android.view.ViewConfiguration;
 import android.view.WindowManager;
 import android.view.WindowManagerPolicyConstants.PolicyFlag;
 import android.widget.Toast;
+import android.hardware.input.InputManager;
+import android.view.InputDevice;
+import android.view.InputEvent;
+import android.view.InputEventReceiver;
+import android.view.InputMonitor;
+import android.view.MotionEvent;
 
 import com.android.internal.R;
 import com.android.internal.accessibility.AccessibilityShortcutController;
@@ -137,7 +143,7 @@ import java.util.Set;
  * A thread-safe component of {@link InputManagerService} responsible for managing callbacks when a
  * key gesture event occurs.
  */
-final class KeyGestureController {
+public final class KeyGestureController {
 
     private static final String TAG = "KeyGestureController";
 
@@ -253,6 +259,11 @@ final class KeyGestureController {
     @UserIdInt
     @GuardedBy("mUserLock")
     private int mCurrentUserId = UserHandle.USER_SYSTEM;
+    private boolean haveEnableGesture = false;
+    private boolean mSystemRunning = false;
+    private SwipeToScreenshotListener mSwipeToScreenshot;
+    private InputMonitor mSwipeToScreenshotMonitor;
+    private InputEventReceiver mSwipeToScreenshotReceiver;
 
     // Pending actions
     private boolean mPendingMetaAction;
@@ -321,6 +332,13 @@ final class KeyGestureController {
         mSettingsObserver = new SettingsObserver(mHandler);
         mAppLaunchShortcutManager = new AppLaunchShortcutManager(mContext);
         mInputGestureManager = new InputGestureManager(mContext);
+        mSwipeToScreenshot = new SwipeToScreenshotListener(mContext, () -> 
+            mHandler.sendMessage(mHandler.obtainMessage(MSG_SCREENSHOT_SHORTCUT,
+                    new TakeScreenshotData(SCREENSHOT_KEY_OTHER,
+                            WindowManager.TAKE_SCREENSHOT_FULLSCREEN,
+                            DEFAULT_DISPLAY)))
+        );
+        mSwipeToScreenshot.setOnDetectCallback(this::pilferSwipeToScreenshotPointers);
         mAccessibilityShortcutController = injector.getAccessibilityShortcutController(mContext,
                 mHandler);
         mDisplayManager = Objects.requireNonNull(mContext.getSystemService(DisplayManager.class));
@@ -362,6 +380,9 @@ final class KeyGestureController {
                 Settings.Global.KEY_CHORD_POWER_VOLUME_UP,
                 mContext.getResources().getInteger(
                         com.android.internal.R.integer.config_keyChordPowerVolumeUp));
+        boolean threeFingerGesture = Settings.System.getIntForUser(resolver,
+                Settings.System.SWIPE_TO_SCREENSHOT, 0, UserHandle.USER_CURRENT) == 1;
+        enableSwipeThreeFingerGesture(threeFingerGesture);
     }
 
     private void initKeyCombinationRules() {
@@ -586,6 +607,10 @@ final class KeyGestureController {
 
     public void systemRunning() {
         mWindowManagerInternal = LocalServices.getService(WindowManagerInternal.class);
+        mHandler.post(() -> {
+            mSystemRunning = true;
+            updateSwipeThreeFingerGestureMonitor();
+        });
         mAtmInternal = LocalServices.getService(ActivityTaskManagerInternal.class);
         mSettingsObserver.observe();
         mAppLaunchShortcutManager.init();
@@ -706,7 +731,7 @@ final class KeyGestureController {
         }
 
         // Capture shortcuts and system keys if focused window is not capturing keys
-        if (mInterceptStages.get(INTERCEPT_STAGE_SHORTCUTS_AFTER_KEY_CAPTURE).interceptKey(focus,
+        if (mWindowManagerCallbacks != null && mInterceptStages.get(INTERCEPT_STAGE_SHORTCUTS_AFTER_KEY_CAPTURE).interceptKey(focus,
                 event)) {
             return KEY_INTERCEPT_RESULT_CONSUMED;
         }
@@ -1679,6 +1704,7 @@ final class KeyGestureController {
             mCurrentUserId = userId;
         }
         mAccessibilityShortcutController.setCurrentUser(userId);
+        mHandler.post(() -> updateSwipeThreeFingerGestureForUser(userId));
     }
 
 
@@ -2123,6 +2149,9 @@ final class KeyGestureController {
             resolver.registerContentObserver(Settings.Global.getUriFor(
                             Settings.Global.KEY_CHORD_POWER_VOLUME_UP), false, this,
                     UserHandle.USER_ALL);
+            resolver.registerContentObserver(Settings.System.getUriFor(
+                            Settings.System.SWIPE_TO_SCREENSHOT), false, this,
+                    UserHandle.USER_ALL);
         }
 
         @Override
@@ -2213,6 +2242,81 @@ final class KeyGestureController {
             return (long) (KEYGUARD_SCREENSHOT_CHORD_DELAY_MULTIPLIER * delayMs);
         }
         return delayMs;
+    }
+
+    private void updateSwipeThreeFingerGestureForUser(@UserIdInt int userId) {
+        boolean threeFingerGesture = Settings.System.getIntForUser(
+                mContext.getContentResolver(),
+                Settings.System.SWIPE_TO_SCREENSHOT, 0, userId) == 1;
+        enableSwipeThreeFingerGesture(threeFingerGesture);
+    }
+
+    public void enableSwipeThreeFingerGesture(boolean enable) {
+        if (Looper.myLooper() != mHandler.getLooper()) {
+            mHandler.post(() -> enableSwipeThreeFingerGesture(enable));
+            return;
+        }
+        if (haveEnableGesture == enable) {
+            return;
+        }
+        haveEnableGesture = enable;
+        updateSwipeThreeFingerGestureMonitor();
+    }
+
+    private void updateSwipeThreeFingerGestureMonitor() {
+        if (!mSystemRunning) {
+            return;
+        }
+        if (haveEnableGesture) {
+            if (mSwipeToScreenshotMonitor != null) {
+                return;
+            }
+            InputManager inputManager = mContext.getSystemService(InputManager.class);
+            if (inputManager == null) {
+                return;
+            }
+            try {
+                mSwipeToScreenshotMonitor = inputManager.monitorGestureInput(
+                        "SwipeToScreenshot", DEFAULT_DISPLAY);
+                mSwipeToScreenshotReceiver = new InputEventReceiver(
+                        mSwipeToScreenshotMonitor.getInputChannel(), mHandler.getLooper()) {
+                    @Override
+                    public void onInputEvent(InputEvent event) {
+                        try {
+                            if (event instanceof MotionEvent
+                                    && (event.getSource() & InputDevice.SOURCE_CLASS_POINTER) != 0) {
+                                mSwipeToScreenshot.onPointerEvent((MotionEvent) event);
+                            }
+                        } finally {
+                            finishInputEvent(event, false);
+                        }
+                    }
+                };
+            } catch (RuntimeException e) {
+                Slog.w(TAG, "Failed to register swipe-to-screenshot gesture monitor", e);
+                disposeSwipeThreeFingerGestureMonitor();
+            }
+        } else {
+            disposeSwipeThreeFingerGestureMonitor();
+        }
+    }
+
+    private void disposeSwipeThreeFingerGestureMonitor() {
+        if (mSwipeToScreenshotReceiver != null) {
+            mSwipeToScreenshotReceiver.dispose();
+            mSwipeToScreenshotReceiver = null;
+        }
+        if (mSwipeToScreenshotMonitor != null) {
+            mSwipeToScreenshotMonitor.dispose();
+            mSwipeToScreenshotMonitor = null;
+        }
+        mSwipeToScreenshot.resetState();
+    }
+
+    private void pilferSwipeToScreenshotPointers() {
+        if (mSwipeToScreenshotMonitor != null) {
+            mSwipeToScreenshotMonitor.pilferPointers();
+        }
     }
 
     public void dump(IndentingPrintWriter ipw) {

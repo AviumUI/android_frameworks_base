@@ -464,6 +464,7 @@ class FakeStatusBarService : IStatusBarService.Stub() {
         displayId: Int,
         future: AndroidFuture<*>,
     ) {}
+    override fun startAssist(args: Bundle) {}
 
     companion object {
         const val DEFAULT_DISPLAY_ID = Display.DEFAULT_DISPLAY

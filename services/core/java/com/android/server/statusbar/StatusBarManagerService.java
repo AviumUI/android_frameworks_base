@@ -2531,6 +2531,12 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
                 "showRearDisplayDialog");
     }
 
+    @Override
+    public void startAssist(Bundle args) {
+        enforceStatusBarService();
+        runWithStatusBarIfPresent(bar -> bar.startAssist(args), "startAssist");
+    }
+
     @Hide
     public void passThroughShellCommand(String[] args, FileDescriptor fd) {
         enforceStatusBarOrShell();

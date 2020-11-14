@@ -81,6 +81,8 @@ public class ScreenMediaRecorder {
     private static final int TOTAL_NUM_TRACKS = 1;
     private static final int VIDEO_FRAME_RATE = 30;
     private static final int VIDEO_FRAME_RATE_TO_RESOLUTION_RATIO = 6;
+    private static final int LOW_VIDEO_FRAME_RATE = 25;
+    private static final int LOW_VIDEO_BIT_RATE = 1750000;
     private static final int AUDIO_BIT_RATE = 196000;
     private static final int AUDIO_SAMPLE_RATE = 44100;
     private static final int MAX_DURATION_MS = (int) DateUtils.HOUR_IN_MILLIS;
@@ -110,6 +112,8 @@ public class ScreenMediaRecorder {
     private final MediaProjectionCallback mMediaProjectionCallback;
     private final @Nullable Uri mOutputUri;
 
+    private boolean mLowQuality;
+
     public ScreenMediaRecorder(
             Context context,
             Handler handler,
@@ -119,6 +123,20 @@ public class ScreenMediaRecorder {
             int displayId,
             @Nullable Uri outputUri,
             ScreenMediaRecorderListener listener) {
+        this(context, handler, uid, audioSource, captureRegion,
+                displayId, outputUri, listener, false);
+    }
+
+    public ScreenMediaRecorder(
+            Context context,
+            Handler handler,
+            int uid,
+            ScreenRecordingAudioSource audioSource,
+            MediaProjectionCaptureTarget captureRegion,
+            int displayId,
+            @Nullable Uri outputUri,
+            ScreenMediaRecorderListener listener,
+            boolean lowQuality) {
         mContext = context;
         mHandler = handler;
         mUid = uid;
@@ -131,6 +149,11 @@ public class ScreenMediaRecorder {
                 mListener, mHandler, mContext.getUserId());
         AudioManager audioManager = context.getSystemService(AudioManager.class);
         mAudioHelper = new ScreenRecordAudioHelper(audioManager);
+        mLowQuality = lowQuality;
+    }
+
+    public void setLowQuality(boolean low) {
+        mLowQuality = low;
     }
 
     private void prepare() throws IOException, RemoteException, RuntimeException {
@@ -174,16 +197,18 @@ public class ScreenMediaRecorder {
         DisplayManager dm = mContext.getSystemService(DisplayManager.class);
         Display display = dm.getDisplay(mDisplayId);
         display.getRealMetrics(metrics);
-        int refreshRate = (int) display.getRefreshRate();
+        int refreshRate = mLowQuality ? LOW_VIDEO_FRAME_RATE : (int) display.getRefreshRate();
         VideoParameters videoParameters = getSupportedSize(metrics.widthPixels,
                 metrics.heightPixels, refreshRate);
         mMediaRecorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264);
         mMediaRecorder.setVideoEncodingProfileLevel(
                 MediaCodecInfo.CodecProfileLevel.AVCProfileMain,
-                MediaCodecInfo.CodecProfileLevel.AVCLevel3);
+                mLowQuality ? MediaCodecInfo.CodecProfileLevel.AVCLevel32
+                : MediaCodecInfo.CodecProfileLevel.AVCLevel3);
         mMediaRecorder.setVideoSize(videoParameters.mWidth, videoParameters.mHeight);
         mMediaRecorder.setVideoFrameRate(videoParameters.mRefreshRate);
-        mMediaRecorder.setVideoEncodingBitRate(videoParameters.bitrate());
+        mMediaRecorder.setVideoEncodingBitRate(mLowQuality ? (videoParameters.bitrate() / 3)
+                : videoParameters.bitrate());
         mMediaRecorder.setMaxDuration(MAX_DURATION_MS);
         mMediaRecorder.setMaxFileSize(MAX_FILESIZE_BYTES);
 

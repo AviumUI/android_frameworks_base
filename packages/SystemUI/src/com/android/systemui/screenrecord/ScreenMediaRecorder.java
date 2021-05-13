@@ -87,6 +87,7 @@ public class ScreenMediaRecorder {
     private static final int AUDIO_SAMPLE_RATE = 44100;
     private static final int MAX_DURATION_MS = (int) DateUtils.HOUR_IN_MILLIS;
     private static final long MAX_FILESIZE_BYTES = 5000000000L;
+    private static final long MAX_FILESIZE_BYTES_LONGER = 16106100000L; // 15 GiB
 
     private static final String TAG = "ScreenMediaRecorder";
 
@@ -113,6 +114,7 @@ public class ScreenMediaRecorder {
     private final @Nullable Uri mOutputUri;
 
     private boolean mLowQuality;
+    private boolean mLongerDuration;
 
     public ScreenMediaRecorder(
             Context context,
@@ -124,7 +126,7 @@ public class ScreenMediaRecorder {
             @Nullable Uri outputUri,
             ScreenMediaRecorderListener listener) {
         this(context, handler, uid, audioSource, captureRegion,
-                displayId, outputUri, listener, false);
+                displayId, outputUri, listener, false, false);
     }
 
     public ScreenMediaRecorder(
@@ -136,7 +138,8 @@ public class ScreenMediaRecorder {
             int displayId,
             @Nullable Uri outputUri,
             ScreenMediaRecorderListener listener,
-            boolean lowQuality) {
+            boolean lowQuality,
+            boolean longerDuration) {
         mContext = context;
         mHandler = handler;
         mUid = uid;
@@ -150,10 +153,15 @@ public class ScreenMediaRecorder {
         AudioManager audioManager = context.getSystemService(AudioManager.class);
         mAudioHelper = new ScreenRecordAudioHelper(audioManager);
         mLowQuality = lowQuality;
+        mLongerDuration = longerDuration;
     }
 
     public void setLowQuality(boolean low) {
         mLowQuality = low;
+    }
+
+    public void setLongerDuration(boolean longer) {
+        mLongerDuration = longer;
     }
 
     private void prepare() throws IOException, RemoteException, RuntimeException {
@@ -209,8 +217,9 @@ public class ScreenMediaRecorder {
         mMediaRecorder.setVideoFrameRate(videoParameters.mRefreshRate);
         mMediaRecorder.setVideoEncodingBitRate(mLowQuality ? (videoParameters.bitrate() / 3)
                 : videoParameters.bitrate());
-        mMediaRecorder.setMaxDuration(MAX_DURATION_MS);
-        mMediaRecorder.setMaxFileSize(MAX_FILESIZE_BYTES);
+        mMediaRecorder.setMaxDuration(mLongerDuration ? 0 : MAX_DURATION_MS);
+        mMediaRecorder.setMaxFileSize(
+                mLongerDuration ? MAX_FILESIZE_BYTES_LONGER : MAX_FILESIZE_BYTES);
 
         // Set up audio
         if (mAudioSource == MIC && !Flags.screenRecordingMicTrack()) {

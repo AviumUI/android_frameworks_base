@@ -13911,6 +13911,13 @@ public final class Settings {
         @Hide
         public static final String SHOW_MEDIA_SQUIGGLE_ANIMATION = "show_media_squiggle_animation";
 
+        /**
+         * Control whether GMS is enabled for this user.
+         * @hide
+         */
+        @Hide
+        @Readable
+        public static final String GMS_ENABLED = "gms_enabled";
 
         /**
          * Secure settings which can be accessed by instant apps.

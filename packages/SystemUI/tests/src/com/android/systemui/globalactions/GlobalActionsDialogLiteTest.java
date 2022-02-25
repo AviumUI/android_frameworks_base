@@ -95,6 +95,7 @@ import com.android.systemui.broadcast.BroadcastSender;
 import com.android.systemui.colorextraction.SysuiColorExtractor;
 import com.android.systemui.deviceentry.data.repository.FakeDeviceEntryRepository;
 import com.android.systemui.deviceentry.shared.model.DeviceUnlockStatus;
+import com.android.systemui.controls.dagger.ControlsComponent;
 import com.android.systemui.display.data.repository.FakeDisplayWindowPropertiesRepository;
 import com.android.systemui.globalactions.data.repository.FakeGlobalActionsRepository;
 import com.android.systemui.globalactions.domain.interactor.GlobalActionsInteractor;
@@ -169,6 +170,7 @@ public class GlobalActionsDialogLiteTest extends SysuiTestCase {
     @Mock private UserContextProvider mUserContextProvider;
     @Mock private VibratorHelper mVibratorHelper;
     @Mock private UserLogoutInteractor mLogoutInteractor;
+    @Mock private ControlsComponent mControlsComponent;
     @Mock private PowerManager mPowerManager;
     @Mock private DisplayManager mDisplayManager;
     @Mock private EmergencyAffordanceManager mEmergencyAffordanceManager;
@@ -2312,6 +2314,7 @@ public class GlobalActionsDialogLiteTest extends SysuiTestCase {
                 mShadeController,
                 mLogoutInteractor,
                 mInteractor,
+                mControlsComponent,
                 () -> new FakeDisplayWindowPropertiesRepository(mContext),
                 mPowerManager,
                 mFeedbackLauncher,

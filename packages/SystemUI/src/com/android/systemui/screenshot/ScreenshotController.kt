@@ -38,6 +38,7 @@ import android.view.Display
 import android.view.ScrollCaptureResponse
 import android.view.ViewRootImpl.ActivityConfigCallback
 import android.view.WindowManager.TAKE_SCREENSHOT_PROVIDED_IMAGE
+import android.view.WindowManager.TAKE_SCREENSHOT_SELECTED_REGION
 import android.widget.Toast
 import android.window.ScreenCapture.ScreenCaptureParams.FLAG_MOUSE_CURSOR
 import android.window.WindowContext
@@ -51,6 +52,7 @@ import com.android.systemui.clipboardoverlay.ClipboardOverlayController
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.res.R
 import com.android.systemui.screenshot.ScreenshotShelfViewProxy.ScreenshotViewCallback
+import com.android.systemui.screenshot.scroll.ScrollCaptureController.BitmapScreenshot
 import com.android.systemui.screenshot.scroll.ScrollCaptureController.LongScreenshot
 import com.android.systemui.screenshot.scroll.ScrollCaptureExecutor
 import com.android.systemui.util.Assert
@@ -173,6 +175,21 @@ internal constructor(
             info.loadLabel(packageManager).toString().takeIf { it.isNotEmpty() }
         }.getOrNull()
         scrollCaptureExecutor.longScreenshotHolder.foregroundAppName = packageLabel
+
+        if (screenshot.type == TAKE_SCREENSHOT_SELECTED_REGION) {
+            if (startPartialScreenshotActivity(screenshot.userHandle)) {
+                finisher.accept(null)
+                requestCallback.onFinish()
+            } else {
+                Log.e(TAG, "handleScreenshot: Failed to capture display for partial screenshot")
+                notificationController.notifyScreenshotError(
+                    R.string.screenshot_failed_to_capture_text
+                )
+                finisher.accept(null)
+                requestCallback.reportError()
+            }
+            return
+        }
 
         val currentBitmap = screenshot.bitmap
         if (currentBitmap == null) {
@@ -408,6 +425,23 @@ internal constructor(
                 onScrollButtonClicked(owner, response, uri)
             }
         }
+    }
+
+    private fun startPartialScreenshotActivity(owner: UserHandle): Boolean {
+        val bitmap = imageCapture.captureDisplay(display.displayId, null) ?: return false
+        scrollCaptureExecutor.executeBatchScrollCapture(
+            BitmapScreenshot(context, bitmap),
+            {
+                val intent = actionIntentCreator.createLongScreenshotIntent(owner, Uri.EMPTY)
+                val options = ActivityOptions.makeBasic()
+                options.setLaunchDisplayId(context.displayId)
+                context.startActivity(intent, options.toBundle())
+            },
+            { _: Rect, onTransitionEnd: Runnable, _: LongScreenshot ->
+                onTransitionEnd.run()
+            },
+        )
+        return true
     }
 
     private fun onScrollButtonClicked(

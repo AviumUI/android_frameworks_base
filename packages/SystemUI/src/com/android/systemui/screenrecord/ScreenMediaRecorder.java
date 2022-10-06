@@ -115,6 +115,7 @@ public class ScreenMediaRecorder {
 
     private boolean mLowQuality;
     private boolean mLongerDuration;
+    private boolean mHEVC;
 
     public ScreenMediaRecorder(
             Context context,
@@ -126,7 +127,7 @@ public class ScreenMediaRecorder {
             @Nullable Uri outputUri,
             ScreenMediaRecorderListener listener) {
         this(context, handler, uid, audioSource, captureRegion,
-                displayId, outputUri, listener, false, false);
+                displayId, outputUri, listener, false, false, false);
     }
 
     public ScreenMediaRecorder(
@@ -139,7 +140,8 @@ public class ScreenMediaRecorder {
             @Nullable Uri outputUri,
             ScreenMediaRecorderListener listener,
             boolean lowQuality,
-            boolean longerDuration) {
+            boolean longerDuration,
+            boolean hevc) {
         mContext = context;
         mHandler = handler;
         mUid = uid;
@@ -154,6 +156,7 @@ public class ScreenMediaRecorder {
         mAudioHelper = new ScreenRecordAudioHelper(audioManager);
         mLowQuality = lowQuality;
         mLongerDuration = longerDuration;
+        mHEVC = hevc;
     }
 
     public void setLowQuality(boolean low) {
@@ -162,6 +165,10 @@ public class ScreenMediaRecorder {
 
     public void setLongerDuration(boolean longer) {
         mLongerDuration = longer;
+    }
+
+    public void setHEVC(boolean hevc) {
+        mHEVC = hevc;
     }
 
     private void prepare() throws IOException, RemoteException, RuntimeException {
@@ -208,11 +215,19 @@ public class ScreenMediaRecorder {
         int refreshRate = mLowQuality ? LOW_VIDEO_FRAME_RATE : (int) display.getRefreshRate();
         VideoParameters videoParameters = getSupportedSize(metrics.widthPixels,
                 metrics.heightPixels, refreshRate);
-        mMediaRecorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264);
-        mMediaRecorder.setVideoEncodingProfileLevel(
-                MediaCodecInfo.CodecProfileLevel.AVCProfileMain,
-                mLowQuality ? MediaCodecInfo.CodecProfileLevel.AVCLevel32
-                : MediaCodecInfo.CodecProfileLevel.AVCLevel3);
+        if (!mHEVC) {
+            mMediaRecorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264);
+            mMediaRecorder.setVideoEncodingProfileLevel(
+                    MediaCodecInfo.CodecProfileLevel.AVCProfileMain,
+                    mLowQuality ? MediaCodecInfo.CodecProfileLevel.AVCLevel32
+                    : MediaCodecInfo.CodecProfileLevel.AVCLevel3);
+        } else {
+            mMediaRecorder.setVideoEncoder(MediaRecorder.VideoEncoder.HEVC);
+            mMediaRecorder.setVideoEncodingProfileLevel(
+                    MediaCodecInfo.CodecProfileLevel.HEVCProfileMain,
+                    mLowQuality ? MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel31
+                    : MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel41);
+        }
         mMediaRecorder.setVideoSize(videoParameters.mWidth, videoParameters.mHeight);
         mMediaRecorder.setVideoFrameRate(videoParameters.mRefreshRate);
         mMediaRecorder.setVideoEncodingBitRate(mLowQuality ? (videoParameters.bitrate() / 3)
@@ -285,7 +300,7 @@ public class ScreenMediaRecorder {
     private VideoParameters getSupportedSize(final int screenWidth, final int screenHeight,
             int refreshRate)
             throws IOException {
-        String videoType = MediaFormat.MIMETYPE_VIDEO_AVC;
+        String videoType = mHEVC ? MediaFormat.MIMETYPE_VIDEO_HEVC : MediaFormat.MIMETYPE_VIDEO_AVC;
 
         // Get max size from the decoder, to ensure recordings will be playable on device
         MediaCodec decoder = MediaCodec.createDecoderByType(videoType);

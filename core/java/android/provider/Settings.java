@@ -13883,6 +13883,13 @@ public final class Settings {
         public static final String OTP_NOTIFICATION_REDACTION_LOCK_TIME =
                 "otp_redaction_lock_time";
 
+        /**
+         * Toggle the media squiggle animation
+         * 0 = off, 1 = on
+         * @hide
+         */
+        @Hide
+        public static final String SHOW_MEDIA_SQUIGGLE_ANIMATION = "show_media_squiggle_animation";
 
 
         /**

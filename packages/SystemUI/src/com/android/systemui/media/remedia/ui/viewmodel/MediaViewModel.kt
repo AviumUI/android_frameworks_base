@@ -17,6 +17,9 @@
 package com.android.systemui.media.remedia.ui.viewmodel
 
 import android.content.Context
+import android.database.ContentObserver
+import android.os.UserHandle
+import android.provider.Settings
 import android.text.format.DateUtils
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -41,11 +44,13 @@ import com.android.systemui.media.remedia.shared.model.MediaColorScheme
 import com.android.systemui.media.remedia.shared.model.MediaSessionState
 import com.android.systemui.plugins.FalsingManager
 import com.android.systemui.res.R
+import com.android.systemui.utils.coroutines.flow.conflatedCallbackFlow
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import kotlin.math.abs
 import kotlin.math.roundToLong
+import kotlinx.coroutines.channels.awaitClose
 
 /** Models UI state for a media element. */
 class MediaViewModel
@@ -116,6 +121,34 @@ constructor(
 
     private val isAnimationAllowed: Boolean by
         interactor.isAnimationAllowed.hydratedStateOf(initialValue = true)
+
+    private val isSquiggleEnabled: Boolean by
+        conflatedCallbackFlow {
+                val resolver = context.contentResolver
+                val readValue = {
+                    Settings.Secure.getIntForUser(
+                        resolver,
+                        Settings.Secure.SHOW_MEDIA_SQUIGGLE_ANIMATION,
+                        0,
+                        UserHandle.USER_CURRENT,
+                    ) != 0
+                }
+                val observer =
+                    object : ContentObserver(null) {
+                        override fun onChange(selfChange: Boolean) {
+                            trySend(readValue())
+                        }
+                    }
+                resolver.registerContentObserver(
+                    Settings.Secure.getUriFor(Settings.Secure.SHOW_MEDIA_SQUIGGLE_ANIMATION),
+                    false,
+                    observer,
+                    UserHandle.USER_ALL,
+                )
+                trySend(readValue())
+                awaitClose { resolver.unregisterContentObserver(observer) }
+            }
+            .hydratedStateOf(initialValue = false)
 
     val isTouchExplorationEnabled: Boolean by
         interactor.isTouchExplorationEnabled.hydratedStateOf(initialValue = false)
@@ -196,6 +229,7 @@ constructor(
                                         // awake. This prevents battery drain during AOD (see
                                         // b/537328390).
                                         isAnimationAllowed &&
+                                            isSquiggleEnabled &&
                                             session.state != MediaSessionState.Paused &&
                                             !isCurrentSessionAndScrubbing,
                                     isScrubbing = isCurrentSessionAndScrubbing,

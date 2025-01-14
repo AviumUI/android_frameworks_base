@@ -2537,6 +2537,12 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
         runWithStatusBarIfPresent(bar -> bar.startAssist(args), "startAssist");
     }
 
+    @Override
+    public void toggleRecentApps() {
+        enforceStatusBarService();
+        runWithStatusBarIfPresent(IStatusBar::toggleRecentApps, "toggleRecentApps");
+    }
+
     @Hide
     public void passThroughShellCommand(String[] args, FileDescriptor fd) {
         enforceStatusBarOrShell();

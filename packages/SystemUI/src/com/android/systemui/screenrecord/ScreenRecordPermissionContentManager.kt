@@ -20,6 +20,8 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.hardware.display.DisplayManager
+import android.media.MediaCodecList
+import android.media.MediaFormat
 import android.media.projection.StopReason
 import android.os.Build
 import android.os.Bundle
@@ -207,6 +209,13 @@ class ScreenRecordPermissionContentManager(
         options.isLongClickable = false
 
         loadPrefs()
+
+        // Disable HEVC when hardware accelerated codec is not available
+        if (!hasHevcHwEncoder()) {
+            hevcSwitch.isChecked = false
+            Prefs.putInt(containerView.context, PREF_HEVC, 0)
+            containerView.requireViewById<View>(R.id.show_hevc).visibility = View.GONE
+        }
     }
 
     override fun onItemSelected(adapterView: AdapterView<*>?, view: View, pos: Int, id: Long) {
@@ -259,6 +268,24 @@ class ScreenRecordPermissionContentManager(
             },
             { screenRecordingServiceRepository.stopRecording(StopReason.STOP_UNKNOWN) },
         )
+    }
+
+    private fun hasHevcHwEncoder(): Boolean {
+        val mediaCodecList = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+
+        for (codecInfo in mediaCodecList.getCodecInfos()) {
+            if (!codecInfo.isEncoder() || !codecInfo.isHardwareAccelerated()) {
+                continue
+            }
+
+            for (type in codecInfo.getSupportedTypes()) {
+                if (type.equals(MediaFormat.MIMETYPE_VIDEO_HEVC, ignoreCase = true)) {
+                    return true
+                }
+            }
+        }
+
+        return false
     }
 
     private fun savePrefs() {

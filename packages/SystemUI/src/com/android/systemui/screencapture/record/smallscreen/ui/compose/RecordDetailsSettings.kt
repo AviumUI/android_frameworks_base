@@ -17,6 +17,8 @@
 package com.android.systemui.screencapture.record.smallscreen.ui.compose
 
 import android.content.res.Resources
+import android.media.MediaCodecList
+import android.media.MediaFormat
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -209,8 +211,9 @@ fun RecordDetailsSettings(
                     onCheckedChange = { parametersViewModel.setLongerDuration(it) },
                     modifier = Modifier,
                 )
+                val hasHevc = remember { hasHevcHwEncoder() }
                 RichSwitch(
-                    visible = true,
+                    visible = hasHevc,
                     icon =
                         loadIcon(
                             viewModel = drawableLoaderViewModel,
@@ -414,4 +417,19 @@ private fun SettingsRow(
             content = content,
         )
     }
+}
+
+private fun hasHevcHwEncoder(): Boolean {
+    val mediaCodecList = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+    for (codecInfo in mediaCodecList.codecInfos) {
+        if (!codecInfo.isEncoder || !codecInfo.isHardwareAccelerated) {
+            continue
+        }
+        for (type in codecInfo.supportedTypes) {
+            if (type.equals(MediaFormat.MIMETYPE_VIDEO_HEVC, ignoreCase = true)) {
+                return true
+            }
+        }
+    }
+    return false
 }

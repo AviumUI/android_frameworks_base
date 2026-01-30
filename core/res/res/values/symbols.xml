@@ -6919,5 +6919,8 @@
 
   <!-- Whether the device enables the Wear Activity Prewarming Service -->
   <java-symbol type="bool" name="config_enableWearActivityPrewarmingService" />
+
+  <java-symbol type="string" name="config_avium_hide_sysapp_notifs_default" />
+  <java-symbol type="string" name="config_avium_disable_sensor_apps_default" />
 </resources>
 

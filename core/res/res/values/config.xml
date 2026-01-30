@@ -8587,5 +8587,8 @@
 
     <!-- Whether the device enables the Wear Activity Prewarming Service -->
     <bool name="config_enableWearActivityPrewarmingService">false</bool>
+
+    <!-- Default value for AVIUM_HIDE_SYSAPP_NOTIFS -->
+    <string name="config_avium_hide_sysapp_notifs_default" translatable="false">org.avium.systemuiex,com.sunshine.freeform,org.avium.aviumuseful,org.avium.alivenotifscore</string>
 </resources>
 

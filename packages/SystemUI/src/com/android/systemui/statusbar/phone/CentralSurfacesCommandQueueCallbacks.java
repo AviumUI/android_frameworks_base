@@ -379,6 +379,7 @@ public class CentralSurfacesCommandQueueCallbacks implements CommandQueue.Callba
         vibrateForCameraGesture();
 
         if (source == StatusBarManager.CAMERA_LAUNCH_SOURCE_POWER_DOUBLE_TAP) {
+            org.avium.systemui.mistouch.MistouchInteractor.get().handleDoubleTapPowerGesture();
             Log.v(CentralSurfaces.TAG, "Camera launch");
             mKeyguardUpdateMonitor.onCameraLaunched();
         }

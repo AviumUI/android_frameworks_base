@@ -17,4 +17,9 @@
 <resources>
     <string name="avium_lockscreen_non_sing">Unknown song</string> 
     <string name="avium_lockscreen_non_artist">Unknown artist</string>
+
+    <!-- Mistouch Prevention -->
+    <string name="keyguard_mistouch_description">Remove anything covering this area</string>
+    <string name="keyguard_mistouch_exit_desciption">Press volume up key to exit</string>
+    <string name="keyguard_mistouch_title">Mistouch prevention</string>
 </resources>

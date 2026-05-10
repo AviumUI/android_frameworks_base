@@ -163,6 +163,7 @@ public class SystemSettingsValidators {
         VALIDATORS.put(System.AUTO_TIME, BOOLEAN_VALIDATOR);
         VALIDATORS.put(System.AUTO_TIME_ZONE, BOOLEAN_VALIDATOR);
         VALIDATORS.put(System.SHOW_GTALK_SERVICE_STATUS, BOOLEAN_VALIDATOR);
+        VALIDATORS.put(System.SHAKE_SENSORS_BLACKLIST_CONFIG, ANY_STRING_VALIDATOR);
         VALIDATORS.put(
                 System.WALLPAPER_ACTIVITY,
                 new Validator() {

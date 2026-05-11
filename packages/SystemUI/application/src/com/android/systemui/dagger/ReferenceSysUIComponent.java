@@ -29,6 +29,7 @@ import com.android.systemui.statusbar.QsFrameTranslateModule;
 import com.android.systemui.unfold.SysUIUnfoldModule;
 import com.android.systemui.util.StartBinderLoggerModule;
 import com.android.systemui.wallpapers.dagger.WallpaperModule;
+import org.avium.systemui.di.AviumSystemUIModule;
 
 import dagger.Subcomponent;
 
@@ -52,6 +53,7 @@ import dagger.Subcomponent;
             PodModulePhoneAosp.class,
             SystemUICoreStartableModule.class,
             SysUIUnfoldModule.class,
+            AviumSystemUIModule.class,
             WallpaperModule.class
         })
 public interface ReferenceSysUIComponent extends SysUIComponent {

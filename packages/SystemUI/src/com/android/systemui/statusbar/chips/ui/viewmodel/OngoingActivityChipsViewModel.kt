@@ -37,6 +37,7 @@ import com.android.systemui.statusbar.chips.sharetoapp.ui.viewmodel.ShareToAppCh
 import com.android.systemui.statusbar.chips.ui.model.MultipleOngoingActivityChipsModel
 import com.android.systemui.statusbar.chips.ui.model.OngoingActivityChipModel
 import com.android.systemui.util.kotlin.filterValuesNotNull
+import org.avium.systemui.chips.ui.viewmodel.AviumChipViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -64,6 +65,7 @@ constructor(
     castToOtherDeviceChipViewModel: CastToOtherDeviceChipViewModel,
     callChipViewModel: CallChipViewModel,
     notifChipsViewModel: NotifChipsViewModel,
+    aviumChipViewModel: AviumChipViewModel,
     @DisplayAware displayStateInteractor: DisplayStateInteractor,
     screenCaptureRecordFeaturesInteractor: ScreenCaptureRecordFeaturesInteractor,
     deviceEntryInteractor: DeviceEntryInteractor,
@@ -72,12 +74,14 @@ constructor(
     @StatusBarChipsLog private val logger: LogBuffer,
 ) {
 
+
     private data class ChipBundle(
         val screenRecord: OngoingActivityChipModel = OngoingActivityChipModel.Inactive(),
         val shareToApp: OngoingActivityChipModel = OngoingActivityChipModel.Inactive(),
         val castToOtherDevice: OngoingActivityChipModel = OngoingActivityChipModel.Inactive(),
         val call: OngoingActivityChipModel = OngoingActivityChipModel.Inactive(),
         val notifs: List<OngoingActivityChipModel.Active> = emptyList(),
+        val avium: OngoingActivityChipModel = OngoingActivityChipModel.Inactive(),
     )
 
     /** Bundles all the incoming chips into one object to easily pass to various flows. */
@@ -88,7 +92,8 @@ constructor(
                     castToOtherDeviceChipViewModel.chip,
                     callChipViewModel.chip,
                     notifChipsViewModel.chips,
-                ) { shareToApp, castToOtherDevice, call, notifs ->
+                    aviumChipViewModel.chip,
+                ) { shareToApp, castToOtherDevice, call, notifs, avium ->
                     logChips(
                         logger,
                         OngoingActivityChipModel.Inactive(),
@@ -96,12 +101,14 @@ constructor(
                         castToOtherDevice,
                         call,
                         notifs,
+                        avium,
                     )
                     ChipBundle(
                         shareToApp = shareToApp,
                         castToOtherDevice = castToOtherDevice,
                         call = call,
                         notifs = notifs,
+                        avium = avium,
                     )
                 }
             } else {
@@ -111,14 +118,31 @@ constructor(
                     castToOtherDeviceChipViewModel.chip,
                     callChipViewModel.chip,
                     notifChipsViewModel.chips,
-                ) { screenRecord, shareToApp, castToOtherDevice, call, notifs ->
-                    logChips(logger, screenRecord, shareToApp, castToOtherDevice, call, notifs)
+                    aviumChipViewModel.chip,
+                ) { array ->
+                    val screenRecord = array[0] as OngoingActivityChipModel
+                    val shareToApp = array[1] as OngoingActivityChipModel
+                    val castToOtherDevice = array[2] as OngoingActivityChipModel
+                    val call = array[3] as OngoingActivityChipModel
+                    @Suppress("UNCHECKED_CAST")
+                    val notifs = array[4] as List<OngoingActivityChipModel.Active>
+                    val avium = array[5] as OngoingActivityChipModel
+                    logChips(
+                        logger,
+                        screenRecord,
+                        shareToApp,
+                        castToOtherDevice,
+                        call,
+                        notifs,
+                        avium,
+                    )
                     ChipBundle(
                         screenRecord = screenRecord,
                         shareToApp = shareToApp,
                         castToOtherDevice = castToOtherDevice,
                         call = call,
                         notifs = notifs,
+                        avium = avium,
                     )
                 }
             }
@@ -292,7 +316,7 @@ constructor(
         val inactiveChips = mutableListOf<OngoingActivityChipModel.Inactive>()
 
         val sortedChips =
-            with(bundle) { listOf(screenRecord, shareToApp, castToOtherDevice, call) + notifs }
+            with(bundle) { listOf(screenRecord, shareToApp, castToOtherDevice, call) + notifs + avium }
 
         var shownSlotsRemaining = MAX_VISIBLE_CHIPS
         for (chip in sortedChips) {
@@ -326,6 +350,7 @@ constructor(
 
     companion object {
         private val TAG = "ChipsViewModel".pad()
+
         private const val MAX_VISIBLE_CHIPS = 3
 
         private fun logChips(
@@ -335,6 +360,7 @@ constructor(
             castToOtherDevice: OngoingActivityChipModel,
             call: OngoingActivityChipModel,
             notifs: List<OngoingActivityChipModel.Active>,
+            avium: OngoingActivityChipModel,
         ) {
             logger.log(
                 TAG,
@@ -352,8 +378,9 @@ constructor(
                 {
                     str1 = call.logName
                     str2 = notifs.map { it.logName }.toString()
+                    str3 = avium.logName
                 },
-                { "... > Call=$str1 > Notifs=$str2" },
+                { "... > Call=$str1 > Notifs=$str2 > Avium=$str3" },
             )
         }
     }

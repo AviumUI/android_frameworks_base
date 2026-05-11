@@ -204,6 +204,11 @@
             android:protectionLevel="signature" />
     <uses-permission android:name="com.android.systemui.permission.SELF" />
 
+    <!-- Permission for sending Avium custom status bar chip broadcasts. -->
+    <permission android:name="org.avium.permission.SEND_AVIUM_CHIP"
+            android:protectionLevel="signature|privileged" />
+    <uses-permission android:name="org.avium.permission.SEND_AVIUM_CHIP" />
+
     <permission android:name="com.android.systemui.permission.PLUGIN"
             android:protectionLevel="signature" />
 

@@ -35,6 +35,7 @@ import java.util.function.Consumer
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 interface TakeScreenshotExecutor {
@@ -98,6 +99,8 @@ constructor(
         onSaved: (Uri?) -> Unit,
         requestCallback: RequestCallback,
     ) {
+        clearScreenshotController()
+        delay(50L)
         val display = getDisplayToScreenshot(screenshotRequest)
         val screenshotHandler = getScreenshotController(display)
         dispatchToController(
@@ -110,6 +113,11 @@ constructor(
             onSaved,
             requestCallback,
         )
+    }
+
+    private fun clearScreenshotController() {
+        screenshotController?.onDestroy()
+        screenshotController = null
     }
 
     /** All logging should be triggered only by this method. */

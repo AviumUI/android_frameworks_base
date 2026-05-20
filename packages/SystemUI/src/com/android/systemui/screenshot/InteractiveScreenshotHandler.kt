@@ -25,6 +25,8 @@ interface InteractiveScreenshotHandler : ScreenshotHandler {
 
     fun requestDismissal(event: ScreenshotEvent)
 
+    fun isWindowAttached(): Boolean = false
+
     fun removeWindow()
 
     fun onDestroy()

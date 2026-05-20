@@ -144,6 +144,9 @@ constructor(context: Context, @Assisted private val display: Display) {
         }
     }
 
+    fun isWindowAttached(): Boolean =
+        window.peekDecorView()?.isAttachedToWindow == true || attachRequested
+
     fun removeWindow() {
         val decorView: View? = window.peekDecorView()
         if (decorView != null && decorView.isAttachedToWindow) {

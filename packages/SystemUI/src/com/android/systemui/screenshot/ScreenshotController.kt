@@ -506,6 +506,8 @@ internal constructor(
         )
     }
 
+    override fun isWindowAttached(): Boolean = window.isWindowAttached()
+
     override fun removeWindow() {
         window.removeWindow()
         viewProxy.stopInputListening()

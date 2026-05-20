@@ -35,6 +35,9 @@ import java.util.function.Consumer
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 interface TakeScreenshotExecutor {
@@ -85,6 +88,7 @@ constructor(
     @Background private val backgroundDispatcher: CoroutineDispatcher,
 ) : TakeScreenshotExecutor {
     private var screenshotController: InteractiveScreenshotHandler? = null
+    private val screenshotMutex = Mutex()
     private val notificationControllers = mutableMapOf<Int, ScreenshotNotificationsController>()
 
     /**
@@ -98,18 +102,24 @@ constructor(
         onSaved: (Uri?) -> Unit,
         requestCallback: RequestCallback,
     ) {
-        val display = getDisplayToScreenshot(screenshotRequest)
-        val screenshotHandler = getScreenshotController(display)
-        dispatchToController(
-            screenshotHandler,
-            ScreenshotData.fromRequest(
-                screenshotRequest,
-                display.displayId,
-                screenshotLogger.getNewInstanceId(),
-            ),
-            onSaved,
-            requestCallback,
-        )
+        screenshotMutex.withLock {
+            if (screenshotController?.isWindowAttached() == true) {
+                screenshotController?.removeWindow()
+                delay(50L)
+            }
+            val display = getDisplayToScreenshot(screenshotRequest)
+            val screenshotHandler = getScreenshotController(display)
+            dispatchToController(
+                screenshotHandler,
+                ScreenshotData.fromRequest(
+                    screenshotRequest,
+                    display.displayId,
+                    screenshotLogger.getNewInstanceId(),
+                ),
+                onSaved,
+                requestCallback,
+            )
+        }
     }
 
     /** All logging should be triggered only by this method. */

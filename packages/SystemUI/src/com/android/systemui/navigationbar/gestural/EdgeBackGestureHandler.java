@@ -95,6 +95,7 @@ import com.android.systemui.navigationbar.gestural.domain.TaskMatcher;
 import com.android.systemui.plugins.FalsingManager;
 import com.android.systemui.plugins.NavigationEdgeBackPlugin;
 import com.android.systemui.res.R;
+import com.android.systemui.smartsidebar.SmartSidebarManager;
 import com.android.systemui.settings.UserTracker;
 import com.android.systemui.shared.system.ActivityManagerWrapper;
 import com.android.systemui.shared.system.InputChannelCompat;
@@ -303,6 +304,7 @@ public class EdgeBackGestureHandler {
     @SystemUiStateFlags
     private long mSysUiFlags;
     private float mLongSwipeWidth;
+    private SmartSidebarManager mSmartSidebarManager;
 
     // For Tf-Lite model.
     private BackGestureTfClassifierProvider mBackGestureTfClassifierProvider;
@@ -495,7 +497,8 @@ public class EdgeBackGestureHandler {
             JavaAdapter javaAdapter,
             DisplayManager displayManager,
             DisplayBackGestureHandlerImpl.Factory displayBackGestureHandlerFactory,
-            DesktopState desktopState) {
+            DesktopState desktopState,
+            SmartSidebarManager smartSidebarManager) {
         mContext = context;
         mMainDisplayId = context.getDisplayId();
         mUiThreadContext = uiThreadContext;
@@ -521,6 +524,10 @@ public class EdgeBackGestureHandler {
         mDisplayManager = displayManager;
         mDisplayBackGestureHandlerFactory = displayBackGestureHandlerFactory;
         mDesktopState = desktopState;
+        mSmartSidebarManager = smartSidebarManager;
+        // Make sure the bridge is up even if the CoreStartable registration is not picked up
+        // by the component (the gesture handler is created early and always has the instance).
+        mSmartSidebarManager.start();
 
         ComponentName recentsComponentName = ComponentName.unflattenFromString(
                 context.getString(com.android.internal.R.string.config_recentsComponentName));

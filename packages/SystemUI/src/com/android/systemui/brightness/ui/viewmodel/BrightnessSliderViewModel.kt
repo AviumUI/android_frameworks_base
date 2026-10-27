@@ -33,6 +33,8 @@ import com.android.systemui.haptics.slider.compose.ui.SliderHapticsViewModel
 import com.android.systemui.lifecycle.HydratedActivatable
 import com.android.systemui.res.R
 import com.android.systemui.settings.brightness.ui.BrightnessWarningToast
+import com.google.android.msdl.data.model.MSDLToken
+import com.google.android.msdl.domain.MSDLPlayer
 import com.android.systemui.util.policy.PolicyRestriction
 import dagger.Lazy
 import dagger.assisted.Assisted
@@ -61,6 +63,7 @@ constructor(
     @Assisted val supportsMirroring: Boolean,
     private val brightnessWarningToast: BrightnessWarningToast,
     private val imageLoader: ImageLoader,
+    private val msdlPlayer: MSDLPlayer,
 ) : HydratedActivatable() {
 
     init {
@@ -125,7 +128,9 @@ constructor(
     }
 
     fun onIconClick() {
+        val token = if (autoMode) MSDLToken.SWITCH_OFF else MSDLToken.SWITCH_ON
         screenBrightnessInteractor.toggleBrightnessMode()
+        msdlPlayer.playToken(token)
     }
 
     fun setIsDragging(dragging: Boolean) {

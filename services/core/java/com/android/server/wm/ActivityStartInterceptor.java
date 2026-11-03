@@ -442,30 +442,19 @@ class ActivityStartInterceptor {
 
     /** System components may hand off web links or app-specific URI links to an ordinary app. */
     private static boolean isSupportedLink(Intent intent) {
-        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())
-                || intent.getData() == null) return false;
-        final String scheme = intent.getData().getScheme();
-        return scheme != null && !scheme.isEmpty();
-    }
-
-    private boolean interceptSystemAppLinkIfNeeded() {
-        if (mIntent == null || mAInfo == null || mAInfo.applicationInfo == null
-                || mCallingPackage == null || mFromResolver || !isSupportedLink(mIntent)) {
-            return false;
-        }
-        if (UserHandle.getAppId(mCallingUid) < android.os.Process.FIRST_APPLICATION_UID
-                || mCallingUid == mAInfo.applicationInfo.uid
-                || mServiceContext.checkPermission(MANAGE_ACTIVITY_TASKS, mCallingPid, mCallingUid)
-                    == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            return false;
-        }
-        final int sourceUser = UserHandle.getUserId(mCallingUid);
-        final var pm = mServiceContext.getPackageManager();
-        if (!isSystemApp(pm, mCallingPackage, sourceUser)
-                || !isOrdinaryApp(pm, mAInfo.packageName, mUserId)) {
-            return false;
-        }
-        return interceptWithSystemResolver();
+        if (intent == null) return false;
+        // A browser selector may be MAIN/APP_BROWSER while the original request is VIEW
+        // with the URL. Prefer that URL, falling back to the selector for selector-only links.
+        final Intent target = (Intent.ACTION_VIEW.equals(intent.getAction())
+                && intent.getData() != null) || intent.getSelector() == null
+                ? intent : intent.getSelector();
+        if (!Intent.ACTION_VIEW.equals(target.getAction()) || target.getData() == null) return false;
+        final String scheme = target.getData().getScheme();
+        // File/resource viewers are system document flows, not web or app-link handoffs.
+        return scheme != null && !scheme.isEmpty()
+                && !"content".equalsIgnoreCase(scheme)
+                && !"file".equalsIgnoreCase(scheme)
+                && !"android.resource".equalsIgnoreCase(scheme);
     }
 
     @VisibleForTesting
@@ -476,9 +465,12 @@ class ActivityStartInterceptor {
     @VisibleForTesting
     static Intent createApprovalLookupIntent(Intent resolvedIntent, boolean componentSpecified,
             String resolvedType) {
-        final Intent lookup = resolvedIntent.getSelector() == null
-                ? new Intent(resolvedIntent) : new Intent(resolvedIntent.getSelector());
-        if (!componentSpecified) lookup.setComponent(null);
+        // An explicit outer component takes precedence over the selector. Otherwise the
+        // selector is caller-supplied: its component must not be treated as a synthetic one.
+        final boolean useSelector = !componentSpecified && resolvedIntent.getSelector() != null;
+        final Intent lookup = new Intent(useSelector
+                ? resolvedIntent.getSelector() : resolvedIntent);
+        if (!componentSpecified && !useSelector) lookup.setComponent(null);
         if (resolvedType != null) lookup.setDataAndType(lookup.getData(), resolvedType);
         return lookup;
     }
@@ -500,34 +492,31 @@ class ActivityStartInterceptor {
         // Platform-owned resolver selections remain a trusted system launch flow. Our
         // chooser resumes through a caller/target-bound one-shot approval token instead.
         if (mFromResolver || isIntentResolverActivity(mAInfo)) return false;
-        if (UserHandle.getAppId(mCallingUid) < android.os.Process.FIRST_APPLICATION_UID
-                || mCallingPackage.equals(mAInfo.packageName)
-                // Different packages sharing one UID are still the same app identity for this
-                // purpose and must not trigger an app-to-app approval prompt.
-                || mCallingUid == mAInfo.applicationInfo.uid
-                // SystemUI is the trusted host of TaskView bubbles. Its PendingIntent starts
-                // the app inside a bubble task and must not be replaced by the approval UI.
-                || ("com.android.systemui".equals(mCallingPackage)
-                    && !isSupportedLink(mIntent))
-                || mServiceContext.checkPermission(MANAGE_ACTIVITY_TASKS, mCallingPid, mCallingUid)
-                    == android.content.pm.PackageManager.PERMISSION_GRANTED) return false;
-        // Launcher and recents starts are user actions, not an app requesting another app.
+        // Only ordinary destinations participate. This also excludes system-owned consent,
+        // file pickers and resolver surfaces without depending on a package-name allowlist.
+        if (mAInfo.applicationInfo.isSystemApp()
+                || mCallingUid == mAInfo.applicationInfo.uid) return false;
         final int sourceUser = UserHandle.getUserId(mCallingUid);
         final var pm = mServiceContext.getPackageManager();
-        // App-to-app starts require selection/approval. Trusted system components remain
-        // exempt except when handing off a supported link.
         final boolean callerIsOrdinary = isOrdinaryApp(pm, mCallingPackage, sourceUser);
         final boolean callerIsSupportedSystemLink = isSystemApp(pm, mCallingPackage, sourceUser)
                 && isSupportedLink(mIntent);
         if (!callerIsOrdinary && !callerIsSupportedSystemLink) return false;
-        // Inspect the resolved destination, never an action string supplied by the caller.
-        // System-owned consent surfaces are already mediated by the platform.
-        final boolean resolvingImplicit = !mComponentSpecified && "android".equals(mAInfo.packageName)
-                && ("com.android.internal.app.ResolverActivity".equals(mAInfo.name)
-                || "com.android.internal.app.ChooserActivity".equals(mAInfo.name));
-        if (!resolvingImplicit && isSystemLaunchFlow(mAInfo, pm.getPermissionControllerPackageName(),
-                pm.checkSignatures("android", mAInfo.packageName)
-                        == android.content.pm.PackageManager.SIGNATURE_MATCH)) return false;
+        final boolean callerManagesTasks = mServiceContext.checkPermission(
+                MANAGE_ACTIVITY_TASKS, mCallingPid, mCallingUid)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        // TaskView may itself be started with a VIEW intent. Preserve the trusted host's
+        // embedded launch rather than replacing its task with the approval activity.
+        if (callerManagesTasks && mActivityOptions != null
+                && (mActivityOptions.getRemoveWithTaskOranizer()
+                    || mActivityOptions.getLaunchedFromBubble())) return false;
+        // A system app may use the system UID or hold task-management permissions while
+        // opening a browser/deep link. Those privileges must not bypass link approval.
+        // Keep the exemption for other trusted task launches, including TaskView bubbles.
+        if (!callerIsSupportedSystemLink
+                && (UserHandle.getAppId(mCallingUid) < android.os.Process.FIRST_APPLICATION_UID
+                    || callerManagesTasks)) return false;
+        // Launcher and recents starts are user actions, not an app requesting another app.
         final Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
         final ResolveInfo homeInfo = pm.resolveActivityAsUser(home, 0, sourceUser);
         if (homeInfo != null && homeInfo.activityInfo != null
@@ -541,12 +530,10 @@ class ActivityStartInterceptor {
         final int owner = parent == null ? sourceUser : parent.id;
         final UserInfo sourceProfile = mUserManager.getUserInfo(sourceUser);
         final UserInfo destinationProfile = mUserManager.getUserInfo(mUserId);
-        // ResolverActivity has already selected a concrete profile when the target user is a
-        // clone, private, or managed profile. Do not turn that selection into a second
-        // "choose a space" prompt while authorizing the actual launch.
-        final boolean hasResolvedProfileDestination = mUserId != owner && destinationProfile != null
-                && (destinationProfile.isCloneProfile() || destinationProfile.isPrivateProfile()
-                || destinationProfile.isManagedProfile());
+        // Preserve a destination that has already crossed a user boundary. A launch within
+        // the source clone/private profile has not chosen a space yet and may still offer
+        // matching apps in the parent or another eligible profile.
+        final boolean hasResolvedProfileDestination = mUserId != sourceUser;
         final boolean canChooseSpace = (sourceUser == owner || sourceProfile != null
                 && (sourceProfile.isCloneProfile() || sourceProfile.isPrivateProfile()))
                 && (mUserId == owner || destinationProfile != null
@@ -606,15 +593,12 @@ class ActivityStartInterceptor {
                 if (destination == null || destination.applicationInfo == null
                         || !destination.exported || !destination.enabled
                         || !destination.applicationInfo.enabled
-                        || sourcePackage.equals(destination.packageName)
+                        || destination.applicationInfo.isSystemApp()
                         || destination.applicationInfo.uid == originalCaller
                         || (destination.permission != null
                             && mServiceContext.checkPermission(destination.permission,
                                 mCallingPid, originalCaller)
-                                != android.content.pm.PackageManager.PERMISSION_GRANTED)
-                        || isSystemLaunchFlow(destination, pm.getPermissionControllerPackageName(),
-                            pm.checkSignatures("android", destination.packageName)
-                                == android.content.pm.PackageManager.SIGNATURE_MATCH)) continue;
+                                != android.content.pm.PackageManager.PERMISSION_GRANTED)) continue;
                 final android.content.ComponentName component = new android.content.ComponentName(
                         destination.packageName, destination.name);
                 if (!seen.add(component)) continue;
@@ -628,10 +612,9 @@ class ActivityStartInterceptor {
                     final String key = launchGrantKey(sourcePackage, sourceUser,
                             candidatePackage, profile.id);
                     final IBinder token = new android.os.Binder();
-                    candidate.setSelector(null);
-                    candidate.setPackage(candidatePackage);
-                    candidate.setComponent(new android.content.ComponentName(candidatePackage,
-                            destination.name));
+                    // The explicit component pins the approved activity. Keep the caller's
+                    // package/selector intact rather than rewriting the delivered request.
+                    candidate.setComponent(component);
                     final LaunchApproval approval = new LaunchApproval(originalCaller,
                             destination.applicationInfo.uid, candidate);
                     Bundle capability = new Bundle();
@@ -678,7 +661,12 @@ class ActivityStartInterceptor {
                 }
             }
         }
+        // The decision itself is one-shot, not just the eventual PendingIntent. A repeated
+        // callback must not remove a token approved by the first decision before it is used.
+        final java.util.concurrent.atomic.AtomicBoolean decisionReceived =
+                new java.util.concurrent.atomic.AtomicBoolean();
         final android.os.RemoteCallback callback = new android.os.RemoteCallback(result -> {
+            if (result == null || !decisionReceived.compareAndSet(false, true)) return;
             final int choice = result.getInt("choice", -1);
             final int action = result.getInt("action", 0);
             IntentSender sender = null;
@@ -721,6 +709,10 @@ class ActivityStartInterceptor {
                 response.sendResult(approved);
             }
         }, mService.mH);
+        // Use the earliest candidate deadline so every displayed choice remains valid.
+        // elapsedRealtime is shared with SystemUI and does not reset on Activity recreation.
+        dialog.putExtra("expiresAtElapsedRealtime",
+                sLaunchApprovals.get(tokens.get(0)).expires);
         dialog.putExtra("labels", labels.toArray(new String[0]));
         dialog.putExtra("targetPackage", targetPackage);
         dialog.putExtra("targetPackages", targetPackages.toArray(new String[0]));

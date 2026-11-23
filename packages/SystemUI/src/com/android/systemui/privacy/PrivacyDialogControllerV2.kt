@@ -124,7 +124,6 @@ class PrivacyDialogControllerV2(
             }
         }
 
-    @WorkerThread
     private fun closeApp(packageName: String, userId: Int) {
         uiEventLogger.log(
             PrivacyDialogEvent.PRIVACY_DIALOG_ITEM_CLICKED_TO_CLOSE_APP,
@@ -132,7 +131,13 @@ class PrivacyDialogControllerV2(
             packageName
         )
         privacyLogger.logCloseAppFromDialog(packageName, userId)
-        ActivityManager.getService().stopAppForUser(packageName, userId)
+        backgroundExecutor.execute {
+            try {
+                ActivityManager.getService().forceStopPackage(packageName, userId)
+            } catch (e: android.os.RemoteException) {
+                android.util.Log.w("PrivacyDialogControllerV2", "Unable to close app", e)
+            }
+        }
     }
 
     @MainThread

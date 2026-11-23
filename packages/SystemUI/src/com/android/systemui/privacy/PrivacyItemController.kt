@@ -199,7 +199,8 @@ class PrivacyItemController @Inject constructor(
         // Anything earlier than this timestamp can be removed
         val removeBeforeTime = systemClock.elapsedRealtime() - timeToHold
         val mustKeep = privacyList.filter {
-            it.timeStampElapsed > removeBeforeTime && !(it isIn list) &&
+            it.privacyType != PrivacyType.TYPE_LOCATION &&
+                it.timeStampElapsed > removeBeforeTime && !(it isIn list) &&
                 privacyItemMonitors.none { monitor -> monitor.isPrivacyItemExcluded(it) }
         }
 

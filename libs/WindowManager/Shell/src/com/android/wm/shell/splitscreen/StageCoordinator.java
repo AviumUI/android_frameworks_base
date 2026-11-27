@@ -2107,6 +2107,12 @@ public class StageCoordinator extends StageCoordinatorAbstract {
 
         updateSurfaceBounds(mSplitLayout, finishT, false /* applyResizingOffset */);
         finishT.show(mRootTaskLeash);
+        if (mMainStage.mRootLeash != null) {
+            finishT.show(mMainStage.mRootLeash);
+        }
+        if (mSideStage.mRootLeash != null) {
+            finishT.show(mSideStage.mRootLeash);
+        }
         setSplitsVisible(true);
         mIsDropEnteringSplitInvisible = false;
         mIsDropEnteringSplitVisible = false;

@@ -3442,6 +3442,10 @@ public class AudioService extends IAudioService.Stub
 
         updateMasterBalance(cr);
 
+        if (mMediaFocusControl != null) {
+            mMediaFocusControl.refreshMultiAudioFocusSetting();
+        }
+
         // Each stream will read its own persisted settings
 
         // Broadcast the sticky intents

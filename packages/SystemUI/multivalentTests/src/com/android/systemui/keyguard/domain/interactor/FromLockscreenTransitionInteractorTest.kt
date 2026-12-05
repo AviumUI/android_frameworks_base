@@ -375,4 +375,11 @@ class FromLockscreenTransitionInteractorTest : SysuiTestCase() {
                     to = KeyguardState.PRIMARY_BOUNCER,
                 )
         }
+
+    @Test
+    fun getDefaultAnimatorForTransitionsToState_gone_usesToGoneDuration() {
+        val animator = underTest.getDefaultAnimatorForTransitionsToState(KeyguardState.GONE)
+        assertThat(animator.duration)
+            .isEqualTo(FromLockscreenTransitionInteractor.TO_GONE_DURATION.inWholeMilliseconds)
+    }
 }

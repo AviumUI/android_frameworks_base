@@ -75,8 +75,11 @@ class AodBurnInLayer(context: Context) : Layer(context) {
     }
 
     override fun removeView(view: View): Int {
+        if (view.id !in referencedIds) return -1
         referencesDirty = true
-        return super.removeView(view)
+        val index = super.removeView(view)
+        if (index >= 0) requestLayout()
+        return index
     }
 
     override fun setReferencedIds(ids: IntArray) {

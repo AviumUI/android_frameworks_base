@@ -340,9 +340,6 @@ constructor(
             shadeTransitionController.get().addCallback(shadeCallback)
             listening = true
         }
-        capsuleContainer?.let {
-            parent.findViewById<AodBurnInLayer>(R.id.burn_in_layer)?.addView(it)
-        }
         updateCustomContainerMode()
         refreshIcons()
     }
@@ -661,7 +658,7 @@ constructor(
             if (target == 0f) {
                 closeDrawerImmediately()
             } else {
-                capsuleContainer?.visibility = View.INVISIBLE
+                updateCapsuleVisibility()
                 updateCapsuleAppearance()
             }
             onFinished?.invoke()
@@ -685,13 +682,6 @@ constructor(
         drawerGestureGeneration++
         drawerTransition.reset()
         drawerProgress = 0f
-        capsuleContainer?.let { capsule ->
-            if (capsule.isAttachedToWindow) {
-                (capsule.parent as? ConstraintLayout)
-                    ?.findViewById<AodBurnInLayer>(R.id.burn_in_layer)
-                    ?.addView(capsule)
-            }
-        }
         notificationStackController.view.setLockscreenDrawerShowing(false)
         drawerBackdrop?.visibility = View.INVISIBLE
         floatingPanel?.apply {
@@ -699,6 +689,7 @@ constructor(
             visibility = View.INVISIBLE
         }
         refreshPendingIcons()
+        updateCapsuleVisibility()
         updateCapsuleAppearance()
     }
 
@@ -841,6 +832,7 @@ constructor(
         val density = context.resources.displayMetrics.density
         return LaunchableFrameLayout(context).apply {
             id = View.generateViewId()
+            visibility = View.GONE
             background = fallbackBackground(density)
             val padding = (CAPSULE_PADDING_DP * density).toInt()
             setPadding(padding, padding, padding, padding)
@@ -933,6 +925,7 @@ constructor(
                     override fun onViewAttachedToWindow(view: View) {
                         ambientAppearance = null
                         updateCapsuleSurface()
+                        updateCapsuleVisibility()
                     }
 
                     override fun onViewDetachedFromWindow(view: View) {
@@ -1188,10 +1181,26 @@ constructor(
         }
 
     private fun updateCapsuleVisibility() {
-        capsuleContainer?.visibility =
-            if (customContainerMode && (iconsContainer?.childCount ?: 0) > 0) {
-                if (drawerProgress == 1f && !drawerTransition.isRunning) View.INVISIBLE
-                else View.VISIBLE
+        val capsule = capsuleContainer ?: return
+        val hasIcons = customContainerMode && (iconsContainer?.childCount ?: 0) > 0
+        val drawerFullyOpen = drawerProgress == 1f && !drawerTransition.isRunning
+        val burnInLayer =
+            (capsule.parent as? ConstraintLayout)?.findViewById<AodBurnInLayer>(R.id.burn_in_layer)
+        // Layer.setVisibility applies its visibility to every referenced view on AOD/lockscreen
+        // transitions, so only keep the tile referenced while it is shown at rest.
+        val attachToBurnInLayer =
+            hasIcons &&
+                drawerProgress == 0f &&
+                !drawerTransition.isRunning &&
+                capsule.isAttachedToWindow
+        if (attachToBurnInLayer) {
+            burnInLayer?.addView(capsule)
+        } else {
+            burnInLayer?.removeView(capsule)
+        }
+        capsule.visibility =
+            if (hasIcons) {
+                if (drawerFullyOpen) View.INVISIBLE else View.VISIBLE
             } else {
                 View.GONE
             }

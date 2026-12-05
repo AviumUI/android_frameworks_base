@@ -129,7 +129,9 @@ constructor(
      */
     private val faceRevealEffect: Flow<LightRevealEffect> =
         keyguardRepository.faceSensorLocation.map {
-            it?.let { constructCircleRevealFromPoint(it) } ?: DEFAULT_REVEAL_EFFECT
+            val location = it ?: context.display?.let { display -> Point(display.width / 2, 0) }
+            location?.let { point -> constructCircleRevealFromPoint(point) }
+                ?: DEFAULT_REVEAL_EFFECT
         }
 
     /** The reveal effect we'll use for the next non-biometric unlock (tap, power button, etc). */

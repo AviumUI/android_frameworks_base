@@ -82,7 +82,7 @@ public class LocationControllerImpl extends BroadcastReceiver implements Locatio
     private final ContentObserver mContentObserver;
     private final SecureSettings mSecureSettings;
 
-    private boolean mAreActiveLocationRequests;
+    private volatile boolean mAreActiveLocationRequests;
     private volatile boolean mPreciseLocationActive;
     private boolean mShouldDisplayAllAccesses;
     private boolean mShowSystemAccessesFlag;
@@ -156,7 +156,7 @@ public class LocationControllerImpl extends BroadcastReceiver implements Locatio
                 new int[]{OP_COARSE_LOCATION, OP_FINE_LOCATION, OP_MONITOR_HIGH_POWER_LOCATION},
                 this);
 
-        mUserTracker.addCallback(mUserCallback, mHandler::post);
+        mUserTracker.addCallback(mUserCallback, backgroundHandler::post);
 
         // Examine the current location state and initialize the status view.
         backgroundHandler.post(this::updateActiveLocationRequests);
@@ -367,11 +367,13 @@ public class LocationControllerImpl extends BroadcastReceiver implements Locatio
         if (mShouldDisplayAllAccesses) {
             mBackgroundHandler.post(this::areActiveLocationRequests);
         } else {
-            boolean hadActiveLocationRequests = mAreActiveLocationRequests;
-            mAreActiveLocationRequests = areActiveHighPowerLocationRequests();
-            if (mAreActiveLocationRequests != hadActiveLocationRequests) {
-                mHandler.sendEmptyMessage(H.MSG_LOCATION_ACTIVE_CHANGED);
-            }
+            mBackgroundHandler.post(() -> {
+                boolean hadActiveLocationRequests = mAreActiveLocationRequests;
+                mAreActiveLocationRequests = areActiveHighPowerLocationRequests();
+                if (mAreActiveLocationRequests != hadActiveLocationRequests) {
+                    mHandler.sendEmptyMessage(H.MSG_LOCATION_ACTIVE_CHANGED);
+                }
+            });
         }
     }
 

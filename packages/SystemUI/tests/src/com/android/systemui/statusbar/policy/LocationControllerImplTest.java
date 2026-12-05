@@ -18,7 +18,10 @@ package com.android.systemui.statusbar.policy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -29,6 +32,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.UserInfo;
 import android.location.LocationManager;
 import android.os.Handler;
+import android.os.Message;
 import android.os.UserHandle;
 import android.provider.DeviceConfig;
 import android.provider.Settings;
@@ -56,8 +60,13 @@ import com.google.common.collect.ImmutableList;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Executor;
 
 @RunWith(AndroidTestingRunner.class)
 @RunWithLooper
@@ -132,6 +141,57 @@ public class LocationControllerImplTest extends SysuiTestCase {
         mLocationController.onActiveStateChanged(AppOpsManager.OP_FINE_LOCATION, 0, "test", true);
         mTestableLooper.processAllMessages();
         org.junit.Assert.assertFalse(mLocationController.isPreciseLocationActive());
+    }
+
+    @Test
+    public void userTrackerCallback_dispatchesActiveLocationCheckOnBackgroundHandler() {
+        List<Runnable> postedToBg = new ArrayList<>();
+        Handler bgHandler = new Handler(mTestableLooper.getLooper()) {
+            @Override
+            public boolean sendMessageAtTime(Message msg, long uptimeMillis) {
+                if (msg.getCallback() != null) {
+                    postedToBg.add(msg.getCallback());
+                }
+                return true;
+            }
+        };
+        UserTracker userTracker = mock(UserTracker.class);
+        when(userTracker.getUserProfiles())
+                .thenReturn(ImmutableList.of(new UserInfo(0, "name", 0)));
+        AppOpsController appOpsController = mock(AppOpsController.class);
+        when(appOpsController.getActiveAppOps()).thenReturn(ImmutableList.of());
+
+        new LocationControllerImpl(mContext,
+                appOpsController,
+                mDeviceConfigProxy,
+                mTestableLooper.getLooper(),
+                bgHandler,
+                mock(BroadcastDispatcher.class),
+                mock(BootCompleteCache.class),
+                userTracker,
+                mPackageManager,
+                mUiEventLogger,
+                mSecureSettings);
+
+        ArgumentCaptor<UserTracker.Callback> callbackCaptor =
+                ArgumentCaptor.forClass(UserTracker.Callback.class);
+        ArgumentCaptor<Executor> executorCaptor = ArgumentCaptor.forClass(Executor.class);
+        verify(userTracker).addCallback(callbackCaptor.capture(), executorCaptor.capture());
+
+        postedToBg.clear();
+        clearInvocations(appOpsController);
+        Runnable dispatched = mock(Runnable.class);
+        executorCaptor.getValue().execute(dispatched);
+        org.junit.Assert.assertTrue(postedToBg.contains(dispatched));
+
+        postedToBg.clear();
+        callbackCaptor.getValue().onProfilesChanged(ImmutableList.of(new UserInfo(0, "name", 0)));
+        verify(appOpsController, never()).getActiveAppOps();
+        org.junit.Assert.assertFalse(postedToBg.isEmpty());
+        for (Runnable r : new ArrayList<>(postedToBg)) {
+            r.run();
+        }
+        verify(appOpsController, atLeastOnce()).getActiveAppOps();
     }
 
     @Test

@@ -48,7 +48,7 @@ class BatteryViewModelTest : SysuiTestCase() {
 
         val height = BatteryViewModel.getStatusBarBatteryHeight(context)
 
-        assertThat(height.value).isEqualTo(13f)
+        assertThat(height.value).isEqualTo(12f)
     }
 
     @Test
@@ -58,7 +58,7 @@ class BatteryViewModelTest : SysuiTestCase() {
 
         val height = BatteryViewModel.getStatusBarBatteryHeight(context)
 
-        assertThat(height.value).isEqualTo(13f)
+        assertThat(height.value).isEqualTo(12f)
     }
 
     @Test
@@ -68,7 +68,7 @@ class BatteryViewModelTest : SysuiTestCase() {
 
         val height = BatteryViewModel.getStatusBarBatteryHeight(context)
 
-        assertThat(height.value).isEqualTo(13f)
+        assertThat(height.value).isEqualTo(12f)
     }
 
     @Test
@@ -78,7 +78,7 @@ class BatteryViewModelTest : SysuiTestCase() {
 
         val height = BatteryViewModel.getStatusBarBatteryHeight(context)
 
-        assertThat(height.value).isEqualTo(26f)
+        assertThat(height.value).isEqualTo(24f)
     }
 
     @Test

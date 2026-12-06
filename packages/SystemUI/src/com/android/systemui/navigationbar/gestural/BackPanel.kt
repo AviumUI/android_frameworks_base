@@ -5,7 +5,10 @@ import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Color
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import android.util.MathUtils.min
 import android.view.View
 import androidx.dynamicanimation.animation.FloatPropertyCompat
@@ -30,6 +33,17 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
     // Arrow color and shape
     private val arrowPath = Path()
     private val arrowPaint = Paint()
+
+    // Monochrome AviumUI concentric orb (outer ring + luminous inner sphere) for sidebar hold
+    private val sidebarOrbOuterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val sidebarOrbInnerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private var cachedOrbRadius = -1f
+    private var cachedOrbFgColor = 0
+    private var cachedOrbBgColor = 0
 
     // Arrow background color and shape
     private var arrowBackgroundRect = RectF()
@@ -123,6 +137,17 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
 
     var triggerLongSwipe = false
 
+    /** 0f = standard back arrow, 1f = monochrome AviumUI concentric orb (sidebar hold ready). */
+    val sidebarOrbProgress =
+        AnimatedFloat(
+            name = "sidebarOrbProgress",
+            minimumVisibleChange = 0.01f,
+            minimumValue = 0f,
+            maximumValue = 1f,
+        ).apply {
+            spring = SpringForce().setStiffness(380f).setDampingRatio(0.74f)
+        }
+
     private val allAnimatedFloat =
         setOf(
             arrowLength,
@@ -135,6 +160,7 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
             horizontalTranslation,
             arrowAlpha,
             backgroundAlpha,
+            sidebarOrbProgress,
         )
 
     /**
@@ -387,10 +413,20 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
         )
     }
 
+    fun setSidebarOrbProgress(target: Float, animate: Boolean = true) {
+        if (animate) {
+            sidebarOrbProgress.updateRestingPosition(target, true)
+        } else {
+            sidebarOrbProgress.updateRestingPosition(target, false)
+            sidebarOrbProgress.snapTo(target)
+        }
+    }
+
     fun resetStretch() {
         backgroundAlpha.snapTo(1f)
         verticalTranslation.snapTo(0f)
         scale.snapTo(1f)
+        sidebarOrbProgress.snapTo(0f)
 
         horizontalTranslation.snapToRestingPosition()
         arrowLength.snapToRestingPosition()
@@ -492,32 +528,48 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
             arrowBackgroundPaint.apply { alpha = (255 * backgroundAlpha.pos).toInt() },
         )
 
-        val dx = arrowLength.pos
-        val dy = arrowHeight.pos
+        val orbP = sidebarOrbProgress.pos.coerceIn(0f, 1f)
 
-        // How far the arrow bounding box should be from the edge of the screen. Measured from
-        // either the tip or the back of the arrow, whichever is closer
-        val arrowOffset = (backgroundWidth - dx) / 2
-        canvas.translate(
-            /* dx= */ arrowOffset,
-            /* dy= */ 0f, /* pass 0 for the y position since the canvas was already translated */
-        )
-
-        val arrowPointsAwayFromEdge = !arrowsPointLeft.xor(isLeftPanel)
-        if (arrowPointsAwayFromEdge) {
-            canvas.apply {
-                scale(-1f, 1f, 0f, 0f)
-                translate(-dx, 0f)
+        // Draw the back arrow while morphing out (0.0 -> 0.55)
+        if (orbP < 0.60f) {
+            val arrowFade = (1f - orbP / 0.55f).coerceIn(0f, 1f)
+            val arrowScale = 1f - 0.45f * (1f - arrowFade)
+            val dx = arrowLength.pos
+            val dy = arrowHeight.pos
+            val arrowOffset = (backgroundWidth - dx) / 2
+            canvas.save()
+            canvas.translate(/* dx= */ arrowOffset, /* dy= */ 0f)
+            val arrowPointsAwayFromEdge = !arrowsPointLeft.xor(isLeftPanel)
+            if (arrowPointsAwayFromEdge) {
+                canvas.scale(-1f, 1f, 0f, 0f)
+                canvas.translate(-dx, 0f)
             }
+            if (arrowScale < 0.999f) {
+                canvas.scale(arrowScale, arrowScale, dx / 2f, 0f)
+            }
+            val arrowPath = calculateArrowPath(dx = dx, dy = dy)
+            val effectiveArrowAlpha =
+                (255 * min(arrowAlpha.pos, backgroundAlpha.pos) * arrowFade)
+                    .toInt()
+                    .coerceIn(0, 255)
+            val arrowPaint = arrowPaint.apply { alpha = effectiveArrowAlpha }
+            if (isLeftPanel) {
+                canvas.scale(-1f, 1f, dx / 2f, dy / 2f)
+            }
+            canvas.drawPath(arrowPath, arrowPaint)
+            canvas.restore()
         }
 
-        val arrowPath = calculateArrowPath(dx = dx, dy = dy)
-        val arrowPaint =
-            arrowPaint.apply { alpha = (255 * min(arrowAlpha.pos, backgroundAlpha.pos)).toInt() }
-        if (isLeftPanel) {
-            canvas.scale(-1f, 1f, dx / 2f, dy / 2f)
+        // Draw the monochrome AviumUI concentric orb while morphing in (0.18 -> 1.0)
+        if (orbP > 0.18f) {
+            drawMonochromeAviumOrb(
+                canvas = canvas,
+                cx = backgroundWidth / 2f,
+                cy = 0f,
+                pillMinDim = min(backgroundWidth, backgroundHeight.pos),
+                orbProgress = orbP,
+            )
         }
-        canvas.drawPath(arrowPath, arrowPaint)
         canvas.restore()
 
         if (trackingBackArrowLatency) {
@@ -531,6 +583,61 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
     fun startTrackingShowBackArrowLatency() {
         latencyTracker.onActionStart(LatencyTracker.ACTION_SHOW_BACK_ARROW)
         trackingBackArrowLatency = true
+    }
+
+    private fun drawMonochromeAviumOrb(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        pillMinDim: Float,
+        orbProgress: Float,
+    ) {
+        val reveal = ((orbProgress - 0.18f) / 0.82f).coerceIn(0f, 1f)
+        val orbScale = 0.35f + 0.65f * reveal
+        val outerR = (pillMinDim * 0.27f).coerceAtLeast(1f) * orbScale
+        val innerR = outerR * 0.74f
+        val orbAlpha = (255 * backgroundAlpha.pos * reveal).toInt().coerceIn(0, 255)
+        if (orbAlpha <= 0 || innerR < 0.5f) return
+
+        val fgRgb = arrowPaint.color and 0x00FFFFFF
+        val bgRgb = arrowBackgroundPaint.color and 0x00FFFFFF
+        if (
+            cachedOrbRadius != innerR ||
+                cachedOrbFgColor != fgRgb ||
+                cachedOrbBgColor != bgRgb
+        ) {
+            cachedOrbRadius = innerR
+            cachedOrbFgColor = fgRgb
+            cachedOrbBgColor = bgRgb
+            val highlight = blendRgb(bgRgb, fgRgb, 0.14f) or (0xFF shl 24)
+            val midtone = blendRgb(bgRgb, fgRgb, 0.32f) or (0xFF shl 24)
+            val shadow = blendRgb(bgRgb, fgRgb, 0.54f) or (0xFF shl 24)
+            sidebarOrbInnerPaint.shader =
+                RadialGradient(
+                    innerR * 0.22f,
+                    -innerR * 0.22f,
+                    innerR * 1.35f,
+                    intArrayOf(highlight, midtone, shadow),
+                    floatArrayOf(0f, 0.62f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+        }
+
+        canvas.save()
+        canvas.translate(cx, cy)
+        sidebarOrbOuterPaint.color = fgRgb or ((orbAlpha * 235 / 255) shl 24)
+        canvas.drawCircle(0f, 0f, outerR, sidebarOrbOuterPaint)
+        sidebarOrbInnerPaint.alpha = orbAlpha
+        canvas.drawCircle(0f, 0f, innerR, sidebarOrbInnerPaint)
+        canvas.restore()
+    }
+
+    private fun blendRgb(a: Int, b: Int, ratio: Float): Int {
+        val inv = 1f - ratio
+        val r = (Color.red(a) * inv + Color.red(b) * ratio).toInt().coerceIn(0, 255)
+        val g = (Color.green(a) * inv + Color.green(b) * ratio).toInt().coerceIn(0, 255)
+        val bl = (Color.blue(a) * inv + Color.blue(b) * ratio).toInt().coerceIn(0, 255)
+        return (r shl 16) or (g shl 8) or bl
     }
 
     private fun RectF.toPathWithRoundCorners(

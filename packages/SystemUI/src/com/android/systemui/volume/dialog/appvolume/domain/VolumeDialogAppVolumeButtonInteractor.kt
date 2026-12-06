@@ -8,13 +8,16 @@ package com.android.systemui.volume.dialog.appvolume.domain
 import android.content.Context
 import android.database.ContentObserver
 import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.os.Handler
 import android.os.Looper
 import android.os.UserHandle
 import android.provider.Settings
 import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.volume.Events
 import com.android.systemui.volume.dialog.dagger.scope.VolumeDialog
 import com.android.systemui.volume.dialog.dagger.scope.VolumeDialogScope
+import com.android.systemui.volume.dialog.domain.interactor.VolumeDialogVisibilityInteractor
 import com.android.systemui.volume.domain.interactor.VolumePanelNavigationInteractor
 import com.android.systemui.volume.ui.navigation.VolumeNavigator
 import javax.inject.Inject
@@ -34,6 +37,7 @@ constructor(
     @VolumeDialog private val coroutineScope: CoroutineScope,
     private val volumeNavigator: VolumeNavigator,
     private val volumePanelNavigationInteractor: VolumePanelNavigationInteractor,
+    private val visibilityInteractor: VolumeDialogVisibilityInteractor,
 ) {
     private fun shouldShowAppVolume(): Boolean {
         val showAppVolume = Settings.System.getIntForUser(
@@ -45,7 +49,7 @@ constructor(
         if (showAppVolume == 1) {
             val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             for (appVolume in audioManager.listAppVolumes()) {
-                if (appVolume.isActive) {
+                if (appVolume.isActive || appVolume.isMuted || appVolume.volume < 0.99f) {
                     return true
                 }
             }
@@ -56,8 +60,16 @@ constructor(
     val isVisible: StateFlow<Boolean> =
         callbackFlow {
             val handler = Handler(Looper.getMainLooper())
+            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             val observer = object : ContentObserver(handler) {
                 override fun onChange(selfChange: Boolean) {
+                    trySend(shouldShowAppVolume())
+                }
+            }
+            val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
+                override fun onPlaybackConfigChanged(
+                    configs: MutableList<AudioPlaybackConfiguration>?
+                ) {
                     trySend(shouldShowAppVolume())
                 }
             }
@@ -67,9 +79,11 @@ constructor(
                 observer,
                 UserHandle.USER_CURRENT
             )
+            audioManager.registerAudioPlaybackCallback(playbackCallback, handler)
             trySend(shouldShowAppVolume())
             awaitClose {
                 context.contentResolver.unregisterContentObserver(observer)
+                audioManager.unregisterAudioPlaybackCallback(playbackCallback)
             }
         }
             .stateIn(coroutineScope, SharingStarted.Eagerly, shouldShowAppVolume())
@@ -78,5 +92,6 @@ constructor(
         volumeNavigator.openVolumePanel(
             volumePanelNavigationInteractor.getAppVolumePanelRoute()
         )
+        visibilityInteractor.dismissDialog(Events.DISMISS_REASON_SETTINGS_CLICKED)
     }
 }

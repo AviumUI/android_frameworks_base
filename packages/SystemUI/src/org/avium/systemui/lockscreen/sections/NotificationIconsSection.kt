@@ -23,6 +23,10 @@ import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.os.Handler
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import android.view.Gravity
@@ -44,6 +48,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable
 import com.android.systemui.animation.view.LaunchableFrameLayout
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.keyguard.shared.model.KeyguardSection
 import com.android.systemui.keyguard.ui.view.layout.sections.AodBurnInLayer
 import com.android.systemui.lifecycle.repeatWhenAttached
@@ -54,6 +59,7 @@ import com.android.systemui.plugins.statusbar.StatusBarStateController
 import com.android.systemui.qs.QSExpansionPathInterpolator
 import com.android.systemui.res.R
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
+import com.android.systemui.settings.UserTracker
 import com.android.systemui.statusbar.LockscreenShadeTransitionController
 import com.android.systemui.statusbar.StatusBarState
 import com.android.systemui.statusbar.notification.collection.NotifPipeline
@@ -63,6 +69,7 @@ import com.android.systemui.statusbar.notification.stack.NotificationStackScroll
 import com.android.systemui.statusbar.phone.StatusBarKeyguardViewManager
 import com.android.systemui.statusbar.policy.BatteryController
 import com.android.systemui.statusbar.policy.ConfigurationController
+import java.util.concurrent.Executor
 import java.util.function.Consumer
 import javax.inject.Inject
 import javax.inject.Provider
@@ -94,6 +101,9 @@ constructor(
     private val mediaPipelineRepository: MediaPipelineRepository,
     private val notifPipeline: NotifPipeline,
     private val mediaDataManager: MediaDataManager,
+    private val mediaSessionManager: MediaSessionManager,
+    private val userTracker: UserTracker,
+    @Main private val mainExecutor: Executor,
     private val notificationStackController: NotificationStackScrollLayoutController,
     private val visibilityProvider: KeyguardNotificationVisibilityProvider,
     private val statusBarStateController: StatusBarStateController,
@@ -130,6 +140,22 @@ constructor(
     private var mediaBinding: DisposableHandle? = null
     private val mediaRevision = MutableStateFlow(0L)
     private val mediaEntries = mutableMapOf<String, MediaData>()
+    private val activeMediaSessions = MutableStateFlow<List<MediaController>>(emptyList())
+    private val mediaSessionHandler = Handler(context.mainLooper)
+    private var mediaSessionListening = false
+    private val observedMediaControllers = mutableMapOf<MediaController, MediaController.Callback>()
+    private val activeSessionsListener =
+        MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
+            if (!mediaSessionListening) return@OnActiveSessionsChangedListener
+            updateActiveMediaSessions(controllers.orEmpty())
+        }
+    private val userChangedCallback =
+        object : UserTracker.Callback {
+            override fun onUserChanged(newUser: Int, userContext: Context) {
+                if (!mediaSessionListening) return
+                registerMediaSessionListener()
+            }
+        }
     private val mediaListener =
         object : MediaDataManager.Listener {
             override fun onMediaDataLoaded(
@@ -150,6 +176,7 @@ constructor(
         }
     private var hasMedia = false
     private var mediaPlayer: MediaData? = null
+    private var activeMediaSessionPackages: Set<String> = emptySet()
     private var shadeProgress = 0f
 
     private val shadeCallback =
@@ -269,12 +296,15 @@ constructor(
         mediaBinding = null
         mediaDataManager.removeListener(mediaListener)
         mediaEntries.clear()
+        unregisterMediaSessionListener()
+        activeMediaSessions.value = emptyList()
         if (listening) {
             batteryController.removeCallback(batteryListener)
             configurationController.removeCallback(configurationListener)
             visibilityProvider.removeOnStateChangedListener(visibilityListener)
             statusBarStateController.removeCallback(stateListener)
             shadeTransitionController.get().removeCallback(shadeCallback)
+            userTracker.removeCallback(userChangedCallback)
             listening = false
         }
         setCustomContainerMode(false)
@@ -298,6 +328,7 @@ constructor(
         shadeProgress = 0f
         hasMedia = false
         mediaPlayer = null
+        activeMediaSessionPackages = emptySet()
         iconsRefreshPending = false
     }
 
@@ -305,6 +336,7 @@ constructor(
         mediaBinding?.dispose()
         mediaDataManager.removeListener(mediaListener)
         mediaDataManager.addListener(mediaListener)
+        registerMediaSessionListener()
         mediaBinding =
             capsuleContainer?.repeatWhenAttached {
                 repeatOnLifecycle(Lifecycle.State.CREATED) {
@@ -312,21 +344,35 @@ constructor(
                             mediaPipelineRepository.currentUserEntries,
                             mediaPipelineRepository.allowMediaPlayerOnLockscreen,
                             mediaRevision,
-                        ) { entries, allowed, _ ->
+                            activeMediaSessions,
+                        ) { entries, allowed, _, sessions ->
                             val player =
                                 if (allowed)
                                     (entries.values + mediaEntries.values)
+                                        .filter { it.active }
                                         .sortedWith(
                                             compareByDescending<MediaData> { it.isPlaying == true }
-                                                .thenByDescending { it.active }
                                                 .thenByDescending { it.lastActive }
                                         )
                                         .firstOrNull()
                                 else null
-                            Pair(player, allowed && mediaDataManager.hasAnyMedia())
+                            val activeSessions =
+                                if (allowed) {
+                                    sessions.filter(::isActivePlaybackSession)
+                                } else {
+                                    emptyList()
+                                }
+                            val sessionPackages =
+                                activeSessions.mapNotNull { it.packageName }.toSet()
+                            val available =
+                                allowed &&
+                                    (activeSessions.isNotEmpty() ||
+                                        mediaDataManager.hasActiveMedia())
+                            Triple(player, sessionPackages, available)
                         }
-                        .collect { (player, available) ->
+                        .collect { (player, sessionPackages, available) ->
                             mediaPlayer = player
+                            activeMediaSessionPackages = sessionPackages
                             hasMedia = available
                             refreshIcons()
                         }
@@ -338,11 +384,76 @@ constructor(
             visibilityProvider.addOnStateChangedListener(visibilityListener)
             statusBarStateController.addCallback(stateListener)
             shadeTransitionController.get().addCallback(shadeCallback)
+            userTracker.addCallback(userChangedCallback, mainExecutor)
             listening = true
         }
         updateCustomContainerMode()
         refreshIcons()
     }
+
+    private fun registerMediaSessionListener() {
+        unregisterMediaSessionListener()
+        val userHandle = userTracker.userHandle
+        try {
+            mediaSessionListening = true
+            mediaSessionManager.addOnActiveSessionsChangedListener(
+                null,
+                userHandle,
+                mainExecutor,
+                activeSessionsListener,
+            )
+            updateActiveMediaSessions(
+                mediaSessionManager.getActiveSessionsForUser(null, userHandle)
+            )
+        } catch (e: SecurityException) {
+            mediaSessionListening = false
+            Log.w(TAG, "Unable to observe active media sessions", e)
+            updateActiveMediaSessions(emptyList())
+        }
+    }
+
+    private fun unregisterMediaSessionListener() {
+        mediaSessionListening = false
+        mediaSessionManager.removeOnActiveSessionsChangedListener(activeSessionsListener)
+        clearObservedMediaControllers()
+    }
+
+    private fun updateActiveMediaSessions(controllers: List<MediaController>) {
+        clearObservedMediaControllers()
+        if (mediaSessionListening) {
+            for (controller in controllers) {
+                val callback =
+                    object : MediaController.Callback() {
+                        override fun onPlaybackStateChanged(state: PlaybackState?) {
+                            mediaRevision.value += 1L
+                        }
+
+                        override fun onSessionDestroyed() {
+                            observedMediaControllers.remove(controller)?.let {
+                                controller.unregisterCallback(it)
+                            }
+                            activeMediaSessions.value =
+                                activeMediaSessions.value.filterNot { it === controller }
+                            mediaRevision.value += 1L
+                        }
+                    }
+                controller.registerCallback(callback, mediaSessionHandler)
+                observedMediaControllers[controller] = callback
+            }
+        }
+        activeMediaSessions.value = controllers
+        mediaRevision.value += 1L
+    }
+
+    private fun clearObservedMediaControllers() {
+        for ((controller, callback) in observedMediaControllers) {
+            controller.unregisterCallback(callback)
+        }
+        observedMediaControllers.clear()
+    }
+
+    private fun isActivePlaybackSession(controller: MediaController): Boolean =
+        controller.playbackState?.isActive == true
 
     private fun updateCustomContainerMode() {
         // Keep the stack inside the closed drawer during AOD and pulses. Reparenting it
@@ -1097,7 +1208,11 @@ constructor(
             if (icons.childCount >= MAX_ICONS - (if (hasMedia) 1 else 0)) break
             if (visibilityProvider.shouldHideNotification(entry)) continue
             val pkg = entry.sbn.packageName
-            if (hasMedia && pkg == mediaPlayer?.packageName) continue
+            if (
+                hasMedia && (pkg == mediaPlayer?.packageName || pkg in activeMediaSessionPackages)
+            ) {
+                continue
+            }
             if (!shownPackages.add(pkg)) continue
             val icon = getNotificationIcon(entry) ?: continue
             val density = context.resources.displayMetrics.density
@@ -1118,7 +1233,7 @@ constructor(
                 }
             )
         }
-        // Reserve a slot for the media control, including paused/resumable sessions.
+        // Reserve a slot for active lockscreen media controls or active playback sessions.
         // A dedicated note stays visible even when the app supplies an empty icon.
         if (hasMedia) {
             val size = (ICON_SIZE_DP * context.resources.displayMetrics.density).toInt()

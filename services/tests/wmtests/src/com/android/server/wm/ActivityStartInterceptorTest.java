@@ -174,6 +174,47 @@ public class ActivityStartInterceptorTest {
     }
 
     @Test
+    public void launchScopeCanonicalization_separatesLinksAndActivities() {
+        final android.content.ComponentName component = new android.content.ComponentName(
+                "target.app", "target.app.MainActivity");
+        final Intent linkA = new Intent(Intent.ACTION_VIEW,
+                android.net.Uri.parse("HTTPS://Example.COM/path/a?x=1"));
+        final Intent linkB = new Intent(Intent.ACTION_VIEW,
+                android.net.Uri.parse("https://example.com/path/b?y=2"));
+        final Intent linkOther = new Intent(Intent.ACTION_VIEW,
+                android.net.Uri.parse("https://other.com/path/a"));
+        assertEquals(
+                ActivityStartInterceptor.canonicalLaunchScope(
+                        ActivityStartInterceptor.buildLaunchScope(linkA, null, component)),
+                ActivityStartInterceptor.canonicalLaunchScope(
+                        ActivityStartInterceptor.buildLaunchScope(linkB, null, component)));
+        assertNotEquals(
+                ActivityStartInterceptor.canonicalLaunchScope(
+                        ActivityStartInterceptor.buildLaunchScope(linkA, null, component)),
+                ActivityStartInterceptor.canonicalLaunchScope(
+                        ActivityStartInterceptor.buildLaunchScope(linkOther, null, component)));
+
+        final Intent activityLaunch = new Intent(Intent.ACTION_MAIN).setComponent(component);
+        assertEquals(
+                "activity|target.app/.MainActivity|android.intent.action.MAIN||",
+                ActivityStartInterceptor.canonicalLaunchScope(
+                        ActivityStartInterceptor.buildLaunchScope(activityLaunch, null, component)));
+    }
+
+    @Test
+    public void launchRuleResolution_prefersScopedRuleOverWildcard() throws Exception {
+        final org.json.JSONObject rules = new org.json.JSONObject();
+        rules.put("any-key", "allow");
+        assertEquals("allow", ActivityStartInterceptor.resolveLaunchRuleDecision(
+                rules, "scoped-key", "any-key"));
+        rules.put("scoped-key", "deny");
+        assertEquals("deny", ActivityStartInterceptor.resolveLaunchRuleDecision(
+                rules, "scoped-key", "any-key"));
+        org.junit.Assert.assertNull(ActivityStartInterceptor.resolveLaunchRuleDecision(
+                rules, "missing-scoped", "missing-any"));
+    }
+
+    @Test
     public void approvalLookup_preservesExplicitTargetAndPackageRestriction() {
         final android.content.ComponentName component = new android.content.ComponentName(
                 "explicit.app", "explicit.app.Main");

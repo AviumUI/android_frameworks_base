@@ -1899,6 +1899,13 @@ public class BubbleController implements ConfigurationChangeListener,
             @NonNull IBinder transition,
             Consumer<Transitions.TransitionHandler> onInflatedCallback) {
         Bubble b = mBubbleData.getBubbleInStackWithTaskId(taskInfo.taskId);
+        if (b != null && b.isInflated() && b.getTaskView() != null) {
+            BubbleLog.v("BubbleController.expandStackAndSelectBubbleForExistingTransition() "
+                    + "expanding existing bubble taskId=%d", taskInfo.taskId);
+            ensureBubbleViewsAndWindowCreated();
+            return mBubbleTransitions.startExpandExistingBubbleForTransition(
+                    b, transition, onInflatedCallback);
+        }
         if (b != null) {
             // Reuse the existing bubble; pass null for location to use existing location.
             mBubbleData.setSelectedBubbleAndExpandStack(b, null /* bubbleBarLocation */);

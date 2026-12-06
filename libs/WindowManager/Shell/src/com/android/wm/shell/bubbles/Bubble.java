@@ -335,6 +335,19 @@ public class Bubble implements BubbleViewProvider {
             String key,
             @ShellMainThread Executor mainExecutor,
             @ShellBackgroundThread Executor bgExecutor) {
+        this(task, user, icon, key, task.baseActivity.getPackageName(), task.baseIntent,
+                mainExecutor, bgExecutor);
+    }
+
+    private Bubble(
+            TaskInfo task,
+            UserHandle user,
+            @Nullable Icon icon,
+            String key,
+            String packageName,
+            @Nullable Intent intent,
+            @ShellMainThread Executor mainExecutor,
+            @ShellBackgroundThread Executor bgExecutor) {
         mGroupKey = null;
         mLocusId = null;
         mFlags = 0;
@@ -346,9 +359,9 @@ public class Bubble implements BubbleViewProvider {
         mMainExecutor = mainExecutor;
         mBgExecutor = bgExecutor;
         mTaskId = task.taskId;
-        mIntent = task.baseIntent;
+        mIntent = intent;
         mDesiredHeight = Integer.MAX_VALUE;
-        mPackageName = task.baseActivity.getPackageName();
+        mPackageName = packageName;
     }
 
     /** Creates a note taking bubble. */
@@ -404,6 +417,19 @@ public class Bubble implements BubbleViewProvider {
                 user,
                 icon,
                 getAppBubbleKeyForTask(info),
+                mainExecutor, bgExecutor);
+    }
+
+    /** Creates an app bubble backed by an existing running task, keyed by package and user. */
+    public static Bubble createAppBubbleForTask(TaskInfo info, String packageName, UserHandle user,
+            @Nullable Intent fallbackIntent, @ShellMainThread Executor mainExecutor,
+            @ShellBackgroundThread Executor bgExecutor) {
+        return new Bubble(info,
+                user,
+                null /* icon */,
+                getAppBubbleKeyForApp(packageName, user),
+                packageName,
+                fallbackIntent != null ? fallbackIntent : info.baseIntent,
                 mainExecutor, bgExecutor);
     }
 

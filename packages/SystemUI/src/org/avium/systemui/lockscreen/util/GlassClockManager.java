@@ -47,7 +47,6 @@ import android.util.Log;
 import android.view.Display;
 import android.view.SurfaceControl;
 import android.view.View;
-import android.view.ViewParent;
 import android.view.ViewRootImpl;
 import android.view.WindowManagerGlobal;
 import android.window.ScreenCaptureInternal;
@@ -63,7 +62,6 @@ import com.android.systemui.statusbar.StatusBarState;
 
 import org.avium.systemui.depthwallpaper.DepthWallpaperSwitch;
 import org.avium.systemui.depthwallpaper.DepthWallpaperSetup;
-import org.avium.systemui.depthwallpaper.OccludingMaskLayout;
 
 public class GlassClockManager implements StatusBarStateController.StateListener {
 
@@ -84,7 +82,6 @@ public class GlassClockManager implements StatusBarStateController.StateListener
     private int mDotResource;
     private boolean mUseLiveBackdrop = true;
     private boolean mLiveCaptureInFlight;
-    private boolean mSuppressDigitDraw;
     private volatile boolean mDestroyed;
     private boolean mIsDozing;
     private boolean mIsOnKeyguard;
@@ -107,7 +104,7 @@ public class GlassClockManager implements StatusBarStateController.StateListener
     private void scheduleCapture() {
         mMainHandler.removeCallbacks(mCaptureTick);
         if (!mDestroyed && mIsOnKeyguard && !mIsDozing) {
-            // Never recursively draw the depth hierarchy from DigitView.onDraw().
+            // Never start backdrop capture from DigitView.onDraw().
             mMainHandler.post(mCaptureTick);
         }
     }
@@ -347,13 +344,8 @@ public class GlassClockManager implements StatusBarStateController.StateListener
         mLiveCaptureInFlight = true;
         int captureGeneration = mCaptureGeneration;
 
-        View depthRoot = findDepthBackdropRoot();
-        if (depthRoot != null) {
-            Bitmap source = renderViewBackdrop(depthRoot, captureBounds);
-            blurLiveBackdropAsync(source, captureBounds, captureGeneration);
-            return;
-        }
-
+        // OccludingMaskLayout only erases foreground pixels with DST_OUT and does not
+        // paint the wallpaper, so always capture the display beneath the SystemUI window.
         int displayId = getDisplayId();
         SurfaceControl excludeLayer = copyRootSurfaceControl();
         mCaptureHandler.post(() -> {
@@ -403,23 +395,6 @@ public class GlassClockManager implements StatusBarStateController.StateListener
     }
 
     @Nullable
-    private View findDepthBackdropRoot() {
-        if (!DepthWallpaperSwitch.INSTANCE.isEnabled(mContext)) {
-            return null;
-        }
-
-        View view = firstAttachedDigitView();
-        while (view != null) {
-            if (view instanceof OccludingMaskLayout) {
-                return view;
-            }
-            ViewParent parent = view.getParent();
-            view = parent instanceof View ? (View) parent : null;
-        }
-        return null;
-    }
-
-    @Nullable
     private DigitView firstAttachedDigitView() {
         for (DigitView digitView : mDigitViews) {
             if (digitView.isAttachedToWindow()) {
@@ -427,31 +402,6 @@ public class GlassClockManager implements StatusBarStateController.StateListener
             }
         }
         return mDotView != null && mDotView.isAttachedToWindow() ? mDotView : null;
-    }
-
-    @Nullable
-    private Bitmap renderViewBackdrop(View root, Rect captureBounds) {
-        if (captureBounds.width() <= 0 || captureBounds.height() <= 0) {
-            return null;
-        }
-
-        try {
-            Bitmap bitmap = Bitmap.createBitmap(captureBounds.width(), captureBounds.height(),
-                    Bitmap.Config.ARGB_8888);
-            Canvas canvas = new Canvas(bitmap);
-            int[] rootLocation = new int[2];
-            root.getLocationOnScreen(rootLocation);
-            canvas.translate(rootLocation[0] - captureBounds.left,
-                    rootLocation[1] - captureBounds.top);
-            mSuppressDigitDraw = true;
-            root.draw(canvas);
-            return bitmap;
-        } catch (Throwable t) {
-            Log.w(TAG, "Failed to render live backdrop from view hierarchy", t);
-            return null;
-        } finally {
-            mSuppressDigitDraw = false;
-        }
     }
 
     private int getDisplayId() {
@@ -702,9 +652,6 @@ public class GlassClockManager implements StatusBarStateController.StateListener
         @Override
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            if (mSuppressDigitDraw) {
-                return;
-            }
             if (mDigitDrawable == null || mMaskBitmap == null) {
                 return;
             }

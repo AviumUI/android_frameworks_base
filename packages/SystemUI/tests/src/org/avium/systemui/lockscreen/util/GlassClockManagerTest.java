@@ -14,6 +14,7 @@ import android.testing.AndroidTestingRunner;
 import android.testing.TestableLooper.RunWithLooper;
 import androidx.test.filters.SmallTest;
 import com.android.systemui.SysuiTestCase;
+import org.avium.systemui.depthwallpaper.OccludingMaskLayout;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -53,6 +54,15 @@ public class GlassClockManagerTest extends SysuiTestCase {
     @Test
     public void resizedBeforeCapture_rebuildsMask() {
         mDigit.layout(0, 0, 48, 48);
+        assertReadableDigit();
+    }
+
+    @Test
+    public void wrappedInOccludingMaskLayout_drawsReadableDigit() {
+        OccludingMaskLayout wrapper = new OccludingMaskLayout(mContext);
+        wrapper.addView(mDigit);
+        wrapper.layout(0, 0, 48, 48);
+        mDigit.layout(0, 0, 24, 24);
         assertReadableDigit();
     }
 

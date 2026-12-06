@@ -244,6 +244,18 @@ public class BubbleTransitions {
                 mBubbleController.expandStackAndSelectBubbleForExistingTransition(
                         launchingTask, transition, onInflatedCallback);
         mEnterTransitions.put(transition, handler);
+        if (handler instanceof ExpandExistingBubbleForTransition existingHandler) {
+            existingHandler.start();
+        }
+    }
+
+    /**
+     * Creates a transition handler that expands/selects an already-inflated bubble in the stack
+     * when WM starts an opening/to-front transition for its existing task.
+     */
+    public TransitionHandler startExpandExistingBubbleForTransition(Bubble bubble,
+            IBinder transition, Consumer<TransitionHandler> onReadyCallback) {
+        return new ExpandExistingBubbleForTransition(bubble, transition, onReadyCallback);
     }
 
     /**
@@ -553,6 +565,199 @@ public class BubbleTransitions {
             if (mTransitionReady && mReadyToExpand && mSurfaceReady && mInflated) {
                 // Clear the transition from bubble when all the steps are ready
                 mBubble.setPreparingTransition(null);
+            }
+        }
+    }
+
+    /**
+     * TransitionHandler for expanding/selecting an already-inflated bubble in the stack when
+     * WM starts an opening/to-front transition for that bubble's existing task (e.g., launching
+     * an app from Launcher while it is currently running in bubble mode).
+     */
+    @VisibleForTesting
+    class ExpandExistingBubbleForTransition implements TransitionHandler, BubbleTransition {
+        private final Bubble mBubble;
+        private final IBinder mTransition;
+        private final Consumer<TransitionHandler> mOnReadyCallback;
+        private boolean mWaitingForSurface = false;
+        private boolean mCleanedUp = false;
+        @Nullable
+        private ActivityManager.RunningTaskInfo mTaskInfo;
+        @Nullable
+        private SurfaceControl mTaskLeash;
+        @Nullable
+        private SurfaceControl.Transaction mFinishT;
+        @Nullable
+        private Transitions.TransitionFinishCallback mFinishCb;
+
+        ExpandExistingBubbleForTransition(Bubble bubble, IBinder transition,
+                Consumer<TransitionHandler> onReadyCallback) {
+            mBubble = bubble;
+            mTransition = transition;
+            mOnReadyCallback = onReadyCallback;
+        }
+
+        void start() {
+            ProtoLog.d(WM_SHELL_BUBBLES_NOISY, "ExpandExistingBubble.start(): key=%s",
+                    mBubble.getKey());
+            final TaskView tv = mBubble.getTaskView();
+            if (tv != null) {
+                final TaskViewTaskController tvc = tv.getController();
+                // Block any competing TaskViewTransitions (such as setTaskViewVisible(true))
+                // until this WM-initiated transition finishes.
+                mTaskViewTransitions.removePendingTransitions(tvc);
+                mTaskViewTransitions.enqueueRunningExternal(tvc, mTransition);
+            }
+            // Select and expand the bubble BEFORE setting preparingTransition so that
+            // showExpandedViewForBubbleBar() also attaches the view on bubble bar devices.
+            mBubbleData.setSelectedBubbleAndExpandStack(mBubble, null /* bubbleBarLocation */);
+            mBubble.setPreparingTransition(this);
+            mOnReadyCallback.accept(this);
+        }
+
+        @Override
+        public WindowContainerTransaction handleRequest(@NonNull IBinder transition,
+                @Nullable TransitionRequestInfo request) {
+            return null;
+        }
+
+        @Override
+        public void mergeAnimation(@NonNull IBinder transition, @NonNull TransitionInfo info,
+                @NonNull SurfaceControl.Transaction startT,
+                @NonNull SurfaceControl.Transaction finishT,
+                @NonNull IBinder mergeTarget,
+                @NonNull Transitions.TransitionFinishCallback finishCallback) {
+        }
+
+        @Override
+        public void onTransitionConsumed(@NonNull IBinder transition, boolean aborted,
+                @NonNull SurfaceControl.Transaction finishTransaction) {
+            if (!aborted) return;
+            cleanup(null /* finishWct */);
+        }
+
+        @Override
+        public void skip() {
+            ProtoLog.d(WM_SHELL_BUBBLES_NOISY, "ExpandExistingBubble.skip()");
+            cleanup(null /* finishWct */);
+        }
+
+        @Override
+        public boolean startAnimation(@NonNull IBinder transition,
+                @NonNull TransitionInfo info,
+                @NonNull SurfaceControl.Transaction startTransaction,
+                @NonNull SurfaceControl.Transaction finishTransaction,
+                @NonNull Transitions.TransitionFinishCallback finishCallback) {
+            ProtoLog.d(WM_SHELL_BUBBLES_NOISY, "ExpandExistingBubble.startAnimation()");
+            final int targetTaskId = mBubble.getTaskId();
+            boolean found = false;
+            for (int i = info.getChanges().size() - 1; i >= 0; i--) {
+                final TransitionInfo.Change chg = info.getChanges().get(i);
+                final ActivityManager.RunningTaskInfo taskInfo = chg.getTaskInfo();
+                if (taskInfo != null && taskInfo.taskId == targetTaskId
+                        && (isOpeningMode(chg.getMode()) || chg.getMode() == TRANSIT_CHANGE)) {
+                    mTaskInfo = taskInfo;
+                    mTaskLeash = chg.getLeash();
+                    found = true;
+                } else if (taskInfo != null && mBubbleController.shouldBeAppBubble(taskInfo)) {
+                    // Keep any other bubble's leash inside its TaskView.
+                    final Bubble other = mBubbleData.getBubbleInStackWithTaskId(taskInfo.taskId);
+                    if (other != null && other != mBubble && other.getTaskView() != null) {
+                        final SurfaceControl otherSurface = other.getTaskView().getSurfaceControl();
+                        if (otherSurface != null && otherSurface.isValid()) {
+                            startTransaction.reparent(chg.getLeash(), otherSurface);
+                        }
+                    }
+                } else if (info.getType() == TRANSIT_OPEN && isOpeningMode(chg.getMode())) {
+                    startTransaction.setAlpha(chg.getLeash(), 1f);
+                }
+            }
+            mFinishT = finishTransaction;
+            mFinishCb = finishCallback;
+            if (!found) {
+                Slog.w(TAG, "Expected existing bubble task " + targetTaskId
+                        + " in transition, finishing without animation");
+                startTransaction.apply();
+                cleanup(null /* finishWct */);
+                return true;
+            }
+
+            final TaskView tv = mBubble.getTaskView();
+            final SurfaceControl tvSurface = tv != null ? tv.getSurfaceControl() : null;
+            if (tvSurface != null && tvSurface.isValid()) {
+                finishAttachAndComplete(startTransaction);
+            } else {
+                // Hide the leash until the TaskView surface is created so it doesn't flash.
+                startTransaction.setAlpha(mTaskLeash, 0f);
+                startTransaction.apply();
+                mWaitingForSurface = true;
+            }
+            return true;
+        }
+
+        @Override
+        public void surfaceCreated() {
+            mMainExecutor.execute(() -> {
+                if (!mWaitingForSurface || mCleanedUp || mFinishCb == null) {
+                    return;
+                }
+                final TaskView tv = mBubble.getTaskView();
+                final SurfaceControl tvSurface = tv != null ? tv.getSurfaceControl() : null;
+                if (tvSurface == null || !tvSurface.isValid()) {
+                    return;
+                }
+                mWaitingForSurface = false;
+                finishAttachAndComplete(new SurfaceControl.Transaction());
+            });
+        }
+
+        private void finishAttachAndComplete(@NonNull SurfaceControl.Transaction startT) {
+            final TaskView tv = mBubble.getTaskView();
+            final SurfaceControl tvSurface = tv != null ? tv.getSurfaceControl() : null;
+            final WindowContainerTransaction finishWct = new WindowContainerTransaction();
+            if (tv != null && tvSurface != null && tvSurface.isValid()
+                    && mTaskInfo != null && mTaskLeash != null) {
+                final TaskViewTaskController tvc = tv.getController();
+                startT.reparent(mTaskLeash, tvSurface)
+                        .setPosition(mTaskLeash, 0, 0)
+                        .setAlpha(mTaskLeash, 1f)
+                        .show(mTaskLeash);
+                mTaskViewTransitions.prepareOpenAnimation(tvc, false /* newTask */, startT,
+                        mFinishT, mTaskInfo, mTaskLeash, finishWct);
+                if (BubbleAnythingFlagHelper.enableRootTaskForBubble()
+                        && mBubbleController.shouldBeAppBubble(mTaskInfo)
+                        && mBubbleController.getAppBubbleRootTaskToken() != null) {
+                    finishWct.reorder(mTaskInfo.token, true /* onTop */);
+                    finishWct.setAlwaysOnTop(mBubbleController.getAppBubbleRootTaskToken(),
+                            true /* alwaysOnTop */);
+                } else {
+                    finishWct.setHidden(mTaskInfo.token, false /* hidden */);
+                    finishWct.setAlwaysOnTop(mTaskInfo.token, true /* alwaysOnTop */);
+                    finishWct.reorder(mTaskInfo.token, true /* onTop */);
+                }
+            }
+            startT.apply();
+            cleanup(finishWct.isEmpty() ? null : finishWct);
+        }
+
+        private void cleanup(@Nullable WindowContainerTransaction finishWct) {
+            if (mCleanedUp) {
+                return;
+            }
+            mCleanedUp = true;
+            mWaitingForSurface = false;
+            final TaskView tv = mBubble.getTaskView();
+            if (tv != null) {
+                mTaskViewTransitions.removePendingTransitions(tv.getController());
+            }
+            mTaskViewTransitions.onExternalDone(mTransition);
+            mEnterTransitions.remove(mTransition);
+            if (mBubble.getPreparingTransition() == this) {
+                mBubble.setPreparingTransition(null);
+            }
+            if (mFinishCb != null) {
+                mFinishCb.onTransitionFinished(finishWct);
+                mFinishCb = null;
             }
         }
     }

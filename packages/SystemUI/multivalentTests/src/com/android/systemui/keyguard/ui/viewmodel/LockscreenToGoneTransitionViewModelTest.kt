@@ -128,6 +128,56 @@ class LockscreenToGoneTransitionViewModelTest : SysuiTestCase() {
             values.forEach { assertThat(it).isEqualTo(1f) }
         }
 
+    @Test
+    fun lockscreenTranslationY_animatesAndResetsOnFinish() =
+        testScope.runTest {
+            val translatePx = -100
+            val translationY by collectLastValue(underTest.lockscreenTranslationY(translatePx))
+
+            repository.sendTransitionStep(step(0f, TransitionState.STARTED))
+            assertThat(translationY).isEqualTo(0f)
+
+            repository.sendTransitionStep(step(0.15f))
+            assertThat(translationY).isLessThan(0f)
+            assertThat(translationY).isGreaterThan(translatePx.toFloat())
+
+            repository.sendTransitionStep(step(0.5f))
+            assertThat(translationY).isEqualTo(translatePx.toFloat())
+
+            repository.sendTransitionStep(step(1f, TransitionState.FINISHED))
+            assertThat(translationY).isEqualTo(0f)
+        }
+
+    @Test
+    fun lockscreenTranslationY_leaveShadeOpen_staysZero() =
+        testScope.runTest {
+            val values by collectValues(underTest.lockscreenTranslationY(-100))
+
+            sysuiStatusBarStateController.setLeaveOpenOnKeyguardHide(true)
+
+            repository.sendTransitionStep(step(0f, TransitionState.STARTED))
+            repository.sendTransitionStep(step(0.5f))
+            repository.sendTransitionStep(step(1f, TransitionState.FINISHED))
+
+            assertThat(values).isNotEmpty()
+            values.forEach { assertThat(it).isEqualTo(0f) }
+        }
+
+    @Test
+    fun lockscreenScale_animatesAndResetsOnFinish() =
+        testScope.runTest {
+            val scale by collectLastValue(underTest.lockscreenScale)
+
+            repository.sendTransitionStep(step(0f, TransitionState.STARTED))
+            assertThat(scale).isEqualTo(1f)
+
+            repository.sendTransitionStep(step(0.5f))
+            assertThat(scale).isEqualTo(LockscreenToGoneTransitionViewModel.LOCKSCREEN_EXIT_SCALE)
+
+            repository.sendTransitionStep(step(1f, TransitionState.FINISHED))
+            assertThat(scale).isEqualTo(1f)
+        }
+
     private fun step(
         value: Float,
         state: TransitionState = TransitionState.RUNNING,

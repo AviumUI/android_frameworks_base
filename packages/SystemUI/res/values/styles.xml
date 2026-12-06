@@ -166,10 +166,12 @@
         <item name="android:letterSpacing">0.01</item>
         <item name="android:lineHeight">20sp</item>
         <item name="android:fontFamily">@*android:string/config_bodyFontFamilyMedium</item>
+        <item name="android:textStyle">bold</item>
     </style>
 
     <style name="TextAppearance.QS.TileLabel.Secondary">
         <item name="android:fontFamily">@*android:string/config_bodyFontFamily</item>
+        <item name="android:textStyle">normal</item>
     </style>
 
     <style name="TextAppearance.QS.UserSwitcher">

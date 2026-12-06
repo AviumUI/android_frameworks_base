@@ -149,6 +149,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -240,7 +241,10 @@ private fun EditModeTopBar(
         title = {
             Text(
                 text = stringResource(id = R.string.qs_edit_tiles),
-                style = MaterialTheme.typography.titleLargeEmphasized,
+                style =
+                    MaterialTheme.typography.titleLargeEmphasized.copy(
+                        fontWeight = FontWeight.Bold
+                    ),
                 modifier = Modifier.padding(start = 24.dp),
                 overflow = TextOverflow.Ellipsis,
                 maxLines = 2,
@@ -1157,7 +1161,8 @@ private fun CategoryHeader(category: TileCategory, modifier: Modifier = Modifier
         )
         Text(
             text = category.label.load() ?: "",
-            style = MaterialTheme.typography.titleMediumEmphasized,
+            style =
+                MaterialTheme.typography.titleMediumEmphasized.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onSurface,
         )
     }

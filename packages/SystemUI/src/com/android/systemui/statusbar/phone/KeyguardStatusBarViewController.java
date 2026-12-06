@@ -221,6 +221,8 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
     private final UserInfoController.OnUserInfoChangedListener mOnUserInfoChangedListener =
             (name, picture, userAccount) -> mView.onUserInfoChanged(picture);
 
+    @Nullable private ValueAnimator mStatusBarAlphaAnimator;
+
     private final ValueAnimator.AnimatorUpdateListener mAnimatorUpdateListener =
             animation -> {
                 if (mStatusBarAlphaAnimator != animation) {
@@ -320,7 +322,6 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
     private TintedIconManager mTintedIconManager;
 
     private float mKeyguardStatusBarAnimateAlpha = 1f;
-    @Nullable private ValueAnimator mStatusBarAlphaAnimator;
     /**
      * If face auth with bypass is running for the first time after you turn on the screen.
      * (From aod or screen off)

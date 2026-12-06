@@ -243,7 +243,12 @@ class PrivacyDialogControllerV2(
                     if (
                         isAvailable(it.permissionGroupName) &&
                             (userInfo != null || it.isPhoneCall) &&
-                            PrivacyIndicatorUtils.shouldShowApplication(context, it.packageName, it.uid)
+                            (it.isPhoneCall ||
+                                PrivacyIndicatorUtils.shouldShowApplication(
+                                    context,
+                                    it.packageName,
+                                    it.uid,
+                                ))
                     ) {
                         // Only try to get the app name if we actually need it
                         val appName =

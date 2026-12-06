@@ -409,9 +409,14 @@ constructor(
         if (!privacyItemForAppOpEnabledLocked(appOpItem.code)) {
             return null
         }
-        if (!PrivacyIndicatorUtils.shouldShowApplication(
-                context, appOpItem.packageName, appOpItem.uid
-            )) {
+        if (
+            appOpItem.code !in USER_INDEPENDENT_OPS &&
+                !PrivacyIndicatorUtils.shouldShowApplication(
+                    context,
+                    appOpItem.packageName,
+                    appOpItem.uid,
+                )
+        ) {
             return null
         }
         val type: PrivacyType =

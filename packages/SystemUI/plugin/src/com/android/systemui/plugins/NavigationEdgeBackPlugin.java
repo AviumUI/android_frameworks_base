@@ -45,6 +45,18 @@ public interface NavigationEdgeBackPlugin extends Plugin {
     /** Specifies if the long swipe should be enabled or not. */
     default void setLongSwipeEnabled(boolean enabled) {}
 
+    /**
+     * Morphs the back indicator into the monochrome Avium orb when the smart-sidebar hold is ready
+     * (or smoothly reverts it back to the arrow when cancelled).
+     */
+    default void setSidebarHoldReady(boolean ready) {}
+
+    /**
+     * Pops a standalone monochrome Avium orb pill at the given edge Y position for passive
+     * three-button navigation mode when the sidebar hold completes.
+     */
+    default void showSidebarOrbAt(boolean isLeftPanel, float touchY) {}
+
     /** Sets the base LayoutParams for the UI. */
     void setLayoutParams(WindowManager.LayoutParams layoutParams);
 

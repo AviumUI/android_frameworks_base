@@ -35,6 +35,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.RemoteException;
 import android.os.SystemClock;
+import android.os.SystemProperties;
 import android.os.UserHandle;
 import android.util.Log;
 
@@ -54,6 +55,7 @@ import java.io.PrintWriter;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -98,6 +100,9 @@ public class SmartSidebarManager implements CoreStartable {
     });
 
     private final ArrayDeque<String> mRecentPackages = new ArrayDeque<>();
+    private final CopyOnWriteArraySet<Runnable> mSidebarMasterEnabledListeners =
+            new CopyOnWriteArraySet<>();
+    private volatile boolean mLastSidebarMasterEnabled;
 
     private ISmartSidebar mService;
     private boolean mBinding;
@@ -218,6 +223,19 @@ public class SmartSidebarManager implements CoreStartable {
         }
     };
 
+    private final Runnable mSystemPropertiesCallback = () -> {
+        final boolean enabled = isEnabled();
+        if (enabled == mLastSidebarMasterEnabled) {
+            return;
+        }
+        mLastSidebarMasterEnabled = enabled;
+        mMainHandler.post(() -> {
+            for (Runnable listener : mSidebarMasterEnabledListeners) {
+                listener.run();
+            }
+        });
+    };
+
     private final Runnable mRebindRunnable = () -> {
         if (isEnabled() && mService == null) {
             if (DEBUG) Log.d(TAG, "rebinding sidebar service");
@@ -267,6 +285,8 @@ public class SmartSidebarManager implements CoreStartable {
             return;
         }
         mStarted = true;
+        mLastSidebarMasterEnabled = isEnabled();
+        SystemProperties.addChangeCallback(mSystemPropertiesCallback);
         registerTaskStackListener();
         registerReceivers();
         if (isEnabled()) {
@@ -313,6 +333,18 @@ public class SmartSidebarManager implements CoreStartable {
 
     public boolean isEnabled() {
         return SmartSidebarConfig.isEnabled();
+    }
+
+    public void addSidebarMasterEnabledListener(Runnable listener) {
+        if (listener != null) {
+            mSidebarMasterEnabledListeners.add(listener);
+        }
+    }
+
+    public void removeSidebarMasterEnabledListener(Runnable listener) {
+        if (listener != null) {
+            mSidebarMasterEnabledListeners.remove(listener);
+        }
     }
 
     /** Whether the given edge is allowed to open the panel for the current user. */

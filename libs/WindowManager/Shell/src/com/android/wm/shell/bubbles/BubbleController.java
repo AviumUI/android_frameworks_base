@@ -51,6 +51,7 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.PendingIntent;
 import android.app.TaskInfo;
+import android.app.WindowConfiguration;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -191,20 +192,6 @@ public class BubbleController implements ConfigurationChangeListener,
 
     //Ext add
     private BubbleExt mBubbleExt;
-    private final Set<String> mRetryingPackages = new HashSet<>();
-    // Only retry a task that was actually removed. A task-moved callback also fires while
-    // TaskView is opening a bubble; treating that callback as a fullscreen request races the
-    // bubble transition and leaves the embedded app with no surface.
-    private final android.app.TaskStackListener mBubbleTaskListener = new android.app.TaskStackListener() {
-        @Override
-        public void onTaskRemoved(int taskId) {
-            mMainExecutor.execute(() -> handleTaskRemoved(taskId));
-        }
-
-    };
-    private String mLastRequestPackage = null;
-    private UserHandle mLastRequestUser;
-    private long mLastRequestTime = 0;
 
     private static final String TAG = TAG_WITH_CLASS_NAME ? "BubbleController" : TAG_BUBBLES;
 
@@ -523,12 +510,7 @@ public class BubbleController implements ConfigurationChangeListener,
     protected void onInit() {
         //Ext add
         mBubbleExt = new BubbleExt(mContext, this);
-        mBubbleExt.onInit(); 
-        try {
-            ActivityTaskManager.getService().registerTaskStackListener(mBubbleTaskListener);
-        } catch (Exception e) {
-            //ntd
-        }
+        mBubbleExt.onInit();
 
         mBubbleViewCallback = isShowingAsBubbleBar()
                 ? mBubbleBarViewCallback
@@ -1851,6 +1833,15 @@ public class BubbleController implements ConfigurationChangeListener,
                 mBubbleTransitions.startLaunchIntoOrConvertToBubble(bubble, mExpandedViewManager,
                         mBubbleTaskViewFactory, mBubblePositioner, mStackView, mLayerView,
                         mBubbleIconFactory, mInflateSynchronously, location);
+            } else if (bubble.isApp()) {
+                ActivityManager.RunningTaskInfo runningTask =
+                        findRunningAppTask(bubble.getPackageName(), bubble.getUser());
+                if (runningTask != null) {
+                    convertTaskToAppBubble(bubble, runningTask);
+                } else {
+                    inflateAndAdd(bubble, /* suppressFlyout= */ true, /* showInShade= */ false,
+                            location);
+                }
             } else {
                 inflateAndAdd(b, /* suppressFlyout= */ true, /* showInShade= */ false, location);
             }
@@ -3719,7 +3710,6 @@ public class BubbleController implements ConfigurationChangeListener,
                         mBackgroundExecutor);
                 // A notification can target a different conversation than an existing app bubble.
                 // Replace its TaskView so the original notification PendingIntent is delivered.
-                mLastRequestPackage = null;
                 removeBubble(bubble.getKey(), DISMISS_INVALID_INTENT);
                 bubble.setShouldAutoExpand(true);
                 inflateAndAdd(bubble, true, false);
@@ -4027,7 +4017,6 @@ public class BubbleController implements ConfigurationChangeListener,
                     mBubbleData.dismissBubbleWithKey(bubble.getKey(), Bubbles.DISMISS_USER_CHANGED);
                 }
             }
-            if (user.equals(mLastRequestUser)) mLastRequestPackage = null;
         });
     }
 
@@ -4038,41 +4027,44 @@ public class BubbleController implements ConfigurationChangeListener,
 
     public void showOrUpdateAppBubble(String packageName, UserHandle user) {
         mMainExecutor.execute(() -> {
-            if (!isAppBubbleUserAvailable(user)) return;
-            Bubble existing = mBubbleData.getAnyBubbleWithKey(
-                    Bubble.getAppBubbleKeyForApp(packageName, user));
-            if (existing != null) {
-                expandStackAndSelectBubble(existing);
+            if (packageName == null || user == null || !isAppBubbleUserAvailable(user)) return;
+            Bubble existingInStack = findBubbleInStackForApp(packageName, user);
+            if (existingInStack != null) {
+                expandStackAndSelectBubble(existingInStack);
                 return;
             }
-            mLastRequestPackage = packageName;
-            mLastRequestUser = user;
-            mLastRequestTime = System.currentTimeMillis();
 
-            if (mRetryingPackages.contains(user.getIdentifier() + ":" + packageName)) {
-                ActivityManager am = mContext.getSystemService(ActivityManager.class);
-                if (am != null) {
-                    am.forceStopPackageAsUser(packageName, user.getIdentifier());
+            final String appKey = Bubble.getAppBubbleKeyForApp(packageName, user);
+            final ActivityManager.RunningTaskInfo runningTask =
+                    findRunningAppTask(packageName, user);
+            if (runningTask != null) {
+                if (mBubbleData.hasOverflowBubbleWithKey(appKey)) {
+                    mBubbleData.dismissBubbleWithKey(appKey, Bubbles.DISMISS_NO_LONGER_BUBBLE);
                 }
+                Intent fallbackIntent = getAppBubbleLaunchIntent(packageName, user);
+                Bubble bubble = Bubble.createAppBubbleForTask(runningTask, packageName, user,
+                        fallbackIntent, mMainExecutor, mBackgroundExecutor);
+                convertTaskToAppBubble(bubble, runningTask);
+                return;
             }
 
-            PackageManager pm = mContext.createContextAsUser(user, 0).getPackageManager();
-            Intent launchIntent = pm.getLaunchIntentForPackage(packageName);
-            
+            Bubble overflow = mBubbleData.getOverflowBubbleWithKey(appKey);
+            if (overflow != null) {
+                expandStackAndSelectBubble(overflow);
+                return;
+            }
+
+            Intent launchIntent = getAppBubbleLaunchIntent(packageName, user);
             if (launchIntent == null) {
                 return;
             }
 
-            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                    | Intent.FLAG_ACTIVITY_MULTIPLE_TASK
-                    | Intent.FLAG_ACTIVITY_NEW_DOCUMENT);
-
             PendingIntent pi = PendingIntent.getActivityAsUser(
-                    mContext, 
-                    packageName.hashCode(), 
+                    mContext,
+                    packageName.hashCode(),
                     launchIntent,
-                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT, 
-                    null, 
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT,
+                    null,
                     user);
 
             Bubble bubble = Bubble.createAppBubble(pi, user, mMainExecutor, mBackgroundExecutor);
@@ -4081,38 +4073,97 @@ public class BubbleController implements ConfigurationChangeListener,
         });
     }
 
-    private void handleTaskRemoved(int taskId) {
-        mMainExecutor.execute(() -> {
-            String packageToRetry = null;
-            UserHandle userToRetry = null;
-            Bubble bubble = mBubbleData.getBubbleInStackWithTaskId(taskId);
-            if (bubble != null && bubble.isAppBubble()) {
-                packageToRetry = bubble.getPackageName();
-                userToRetry = bubble.getUser();
-                mBubbleData.dismissBubbleWithKey(bubble.getKey(), Bubbles.DISMISS_USER_GESTURE);
-            } 
-            else {
-                long timeDiff = System.currentTimeMillis() - mLastRequestTime;
-                if (mLastRequestPackage != null && timeDiff < 1000) {
-                    packageToRetry = mLastRequestPackage;
-                    userToRetry = mLastRequestUser;
-                }
+    @Nullable
+    private Intent getAppBubbleLaunchIntent(@NonNull String packageName, @NonNull UserHandle user) {
+        PackageManager pm = mContext.createContextAsUser(user, 0).getPackageManager();
+        Intent launchIntent = pm.getLaunchIntentForPackage(packageName);
+        if (launchIntent != null) {
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
+        return launchIntent;
+    }
+
+    @Nullable
+    private Bubble findBubbleInStackForApp(@NonNull String packageName, @NonNull UserHandle user) {
+        final String appKey = Bubble.getAppBubbleKeyForApp(packageName, user);
+        Bubble existing = mBubbleData.getBubbleInStackWithKey(appKey);
+        if (existing != null) {
+            return existing;
+        }
+        for (Bubble bubble : mBubbleData.getBubbles()) {
+            if (bubble.isAppBubble()
+                    && packageName.equals(bubble.getPackageName())
+                    && user.equals(bubble.getUser())) {
+                return bubble;
             }
-            if (packageToRetry != null && userToRetry != null) {
-                final String pkg = packageToRetry;
-                final UserHandle user = userToRetry;
-                final String retryKey = user.getIdentifier() + ":" + pkg;
-                if (!mRetryingPackages.contains(retryKey)) {
-                    mRetryingPackages.add(retryKey);
-                    mMainExecutor.executeDelayed(() -> {
-                        showOrUpdateAppBubble(pkg, user);
-                    }, 500);
-                } else {
-                    mRetryingPackages.remove(retryKey);
-                    mLastRequestPackage = null;
-                }
+        }
+        return null;
+    }
+
+    @VisibleForTesting
+    @Nullable
+    ActivityManager.RunningTaskInfo findRunningAppTask(
+            @Nullable String packageName, @Nullable UserHandle user) {
+        if (packageName == null || user == null) {
+            return null;
+        }
+        final int targetUserId = user.getIdentifier();
+        final int targetDisplayId = mContext.getDisplayId();
+        ActivityManager.RunningTaskInfo bestTask = null;
+        for (ActivityManager.RunningTaskInfo taskInfo : mTaskOrganizer.getRunningTasks()) {
+            if (taskInfo == null || !taskInfo.isRunning || taskInfo.numActivities <= 0) {
+                continue;
             }
-        });
+            if (taskInfo.displayId != targetDisplayId
+                    || taskInfo.userId != targetUserId
+                    || taskInfo.getActivityType() != WindowConfiguration.ACTIVITY_TYPE_STANDARD) {
+                continue;
+            }
+            final int windowingMode = taskInfo.getWindowingMode();
+            if (windowingMode == WindowConfiguration.WINDOWING_MODE_PINNED
+                    || windowingMode == WindowConfiguration.WINDOWING_MODE_PINNED_WINDOW_EXT
+                    || windowingMode == WindowConfiguration.WINDOWING_MODE_MINI_WINDOW_EXT) {
+                continue;
+            }
+            if (mBubbleData.getBubbleInStackWithTaskId(taskInfo.taskId) != null
+                    || shouldBeAppBubble(taskInfo)) {
+                continue;
+            }
+            if (!isTaskForPackage(taskInfo, packageName)) {
+                continue;
+            }
+            if (bestTask == null
+                    || (taskInfo.isVisible && !bestTask.isVisible)
+                    || (taskInfo.isVisible == bestTask.isVisible
+                            && taskInfo.lastActiveTime > bestTask.lastActiveTime)) {
+                bestTask = taskInfo;
+            }
+        }
+        return bestTask;
+    }
+
+    private static boolean isTaskForPackage(
+            @NonNull ActivityManager.RunningTaskInfo taskInfo, @NonNull String packageName) {
+        if (taskInfo.baseActivity != null) {
+            return packageName.equals(taskInfo.baseActivity.getPackageName());
+        }
+        if (taskInfo.baseIntent != null && taskInfo.baseIntent.getComponent() != null) {
+            return packageName.equals(taskInfo.baseIntent.getComponent().getPackageName());
+        }
+        return taskInfo.topActivity != null
+                && packageName.equals(taskInfo.topActivity.getPackageName());
+    }
+
+    private void convertTaskToAppBubble(
+            @NonNull Bubble bubble, @NonNull ActivityManager.RunningTaskInfo taskInfo) {
+        bubble.enable(Notification.BubbleMetadata.FLAG_AUTO_EXPAND_BUBBLE);
+        ensureBubbleViewsAndWindowCreated();
+        final HomeIntentProvider homeIntentProvider =
+                taskInfo.isVisible ? mHomeIntentProvider : null;
+        mBubbleTransitions.startConvertToBubble(bubble, taskInfo, mExpandedViewManager,
+                mBubbleTaskViewFactory, mBubblePositioner, mStackView, mLayerView,
+                mBubbleIconFactory, homeIntentProvider, null /* dragData */,
+                mInflateSynchronously);
     }
 
 }

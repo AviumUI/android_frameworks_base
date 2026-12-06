@@ -306,8 +306,8 @@ public class BubbleTransitions {
     public BubbleTransition startConvertToBubble(Bubble bubble, TaskInfo taskInfo,
             BubbleExpandedViewManager expandedViewManager, BubbleTaskViewFactory factory,
             BubblePositioner positioner, BubbleStackView stackView, BubbleBarLayerView layerView,
-            BubbleIconFactory iconFactory, HomeIntentProvider homeIntentProvider, DragData dragData,
-            boolean inflateSync) {
+            BubbleIconFactory iconFactory, @Nullable HomeIntentProvider homeIntentProvider,
+            DragData dragData, boolean inflateSync) {
         return new ConvertToBubble(bubble, taskInfo, mContext, expandedViewManager, factory,
                 positioner, stackView, layerView, iconFactory, homeIntentProvider, dragData,
                 inflateSync);
@@ -1638,6 +1638,7 @@ public class BubbleTransitions {
     class ConvertToBubble implements Transitions.TransitionHandler, BubbleTransition {
         final BubbleExpandedViewTransitionAnimator mExpandedViewAnimator;
         final BubblePositioner mPositioner;
+        @Nullable
         final HomeIntentProvider mHomeIntentProvider;
         Bubble mBubble;
         @Nullable
@@ -1649,6 +1650,7 @@ public class BubbleTransitions {
         SurfaceControl mSnapshot = null;
         TaskInfo mTaskInfo;
         BubbleViewProvider mPriorBubble = null;
+        private boolean mPreparedConvertedView = false;
 
         private final TransitionProgress mTransitionProgress;
         private SurfaceControl.Transaction mFinishT;
@@ -1658,7 +1660,7 @@ public class BubbleTransitions {
                 BubbleExpandedViewManager expandedViewManager, BubbleTaskViewFactory factory,
                 BubblePositioner positioner, BubbleStackView stackView,
                 BubbleBarLayerView layerView, BubbleIconFactory iconFactory,
-                HomeIntentProvider homeIntentProvider, @Nullable DragData dragData,
+                @Nullable HomeIntentProvider homeIntentProvider, @Nullable DragData dragData,
                 boolean inflateSync) {
             if (layerView != null) {
                 mExpandedViewAnimator = layerView;
@@ -1702,8 +1704,13 @@ public class BubbleTransitions {
             final WindowContainerTransaction wct = getEnterBubbleTransaction(
                     mTaskInfo.token, mBubbleController.getAppBubbleRootTaskToken(), launchBounds,
                     true /* isAppBubble */, reparentToTda);
-            mHomeIntentProvider.addLaunchHomePendingIntent(wct, mTaskInfo.displayId,
-                    mTaskInfo.userId);
+            if (mHomeIntentProvider != null) {
+                mHomeIntentProvider.addLaunchHomePendingIntent(wct, mTaskInfo.displayId,
+                        mTaskInfo.userId);
+            } else {
+                wct.setHidden(mTaskInfo.token, false /* hidden */);
+                wct.reorder(mTaskInfo.token, true /* onTop */);
+            }
 
             wct.setBounds(mTaskInfo.token, launchBounds);
 
@@ -1725,8 +1732,10 @@ public class BubbleTransitions {
         public void skip() {
             ProtoLog.d(WM_SHELL_BUBBLES_NOISY, "ConvertToBubble.skip()");
             mBubble.setPreparingTransition(null);
-            mFinishCb.onTransitionFinished(mFinishWct);
-            mFinishCb = null;
+            if (mFinishCb != null) {
+                mFinishCb.onTransitionFinished(mFinishWct);
+                mFinishCb = null;
+            }
         }
 
         @Override
@@ -1748,6 +1757,7 @@ public class BubbleTransitions {
                 @NonNull SurfaceControl.Transaction finishTransaction) {
             if (!aborted) return;
             mTransition = null;
+            mBubble.setPreparingTransition(null);
             mTaskViewTransitions.onExternalDone(transition);
         }
 
@@ -1763,28 +1773,33 @@ public class BubbleTransitions {
             for (int i = 0; i < info.getChanges().size(); ++i) {
                 final TransitionInfo.Change chg = info.getChanges().get(i);
                 if (chg.getTaskInfo() == null) continue;
-                if (chg.getMode() != TRANSIT_CHANGE && chg.getMode() != TRANSIT_TO_FRONT) continue;
-                if (!mTaskInfo.token.equals(chg.getTaskInfo().token)) continue;
-                mStartBounds.set(chg.getStartAbsBounds());
-                // Converting a task into taskview, so treat as "new"
-                mFinishWct = new WindowContainerTransaction();
-                mTaskInfo = chg.getTaskInfo();
-                mFinishT = finishTransaction;
-                mTaskLeash = chg.getLeash();
-                found = true;
-                mSnapshot = chg.getSnapshot();
-                break;
+                final boolean isTarget = mTaskInfo.token.equals(chg.getTaskInfo().token)
+                        && (chg.getMode() == TRANSIT_CHANGE || isOpeningMode(chg.getMode()));
+                if (isTarget) {
+                    mStartBounds.set(chg.getStartAbsBounds());
+                    // Converting a task into taskview, so treat as "new"
+                    mFinishWct = new WindowContainerTransaction();
+                    mTaskInfo = chg.getTaskInfo();
+                    mFinishT = finishTransaction;
+                    mTaskLeash = chg.getLeash();
+                    found = true;
+                    mSnapshot = chg.getSnapshot();
+                } else if (isOpeningMode(chg.getMode())) {
+                    // Ensure revealed surfaces behind the converted task (e.g. Home) are visible.
+                    startTransaction.setAlpha(chg.getLeash(), 1f);
+                }
             }
             if (!found) {
                 Slog.w(TAG, "Expected a TaskView conversion in this transition but didn't get "
                         + "one, cleaning up the task view");
+                mBubble.setPreparingTransition(null);
                 mBubble.getTaskView().getController().setTaskNotFound();
                 mTaskViewTransitions.onExternalDone(transition);
                 return false;
             }
             mFinishCb = finishCallback;
 
-            if (mDragData != null) {
+            if (mDragData != null && mSnapshot != null) {
                 mStartBounds.offsetTo((int) mDragData.getDragPosition().x,
                         (int) mDragData.getDragPosition().y);
                 startTransaction.setScale(mSnapshot, mDragData.getTaskScale(),
@@ -1798,12 +1813,17 @@ public class BubbleTransitions {
 
             final int left = mStartBounds.left - info.getRoot(0).getOffset().x;
             final int top = mStartBounds.top - info.getRoot(0).getOffset().y;
-            startTransaction.setPosition(mTaskLeash, left, top);
-            startTransaction.show(mSnapshot);
-            // Move snapshot to root so that it remains visible while task is moved to taskview
-            startTransaction.reparent(mSnapshot, info.getRoot(0).getLeash());
-            startTransaction.setPosition(mSnapshot, left, top);
-            startTransaction.setLayer(mSnapshot, Integer.MAX_VALUE);
+            if (mSnapshot != null) {
+                startTransaction.setPosition(mTaskLeash, left, top);
+                startTransaction.show(mSnapshot);
+                // Move snapshot to root so that it remains visible while task is moved to taskview
+                startTransaction.reparent(mSnapshot, info.getRoot(0).getLeash());
+                startTransaction.setPosition(mSnapshot, left, top);
+                startTransaction.setLayer(mSnapshot, Integer.MAX_VALUE);
+            } else {
+                // Keep the task leash invisible until the TaskView surface is ready.
+                startTransaction.setAlpha(mTaskLeash, 0f);
+            }
 
             startTransaction.apply();
 
@@ -1817,13 +1837,20 @@ public class BubbleTransitions {
             final boolean animate = mExpandedViewAnimator.canExpandView(mBubble);
             if (animate) {
                 mPriorBubble = mExpandedViewAnimator.prepareConvertedView(mBubble);
+            } else if (mExpandedViewAnimator.isExpanded()) {
+                // BubbleStackView may have already expanded mBubble synchronously during
+                // notificationEntryUpdated(); mark ready so TransitionProgress completes cleanly.
+                mTransitionProgress.setReadyToExpand();
             }
+            mPreparedConvertedView = mPriorBubble != null;
             ProtoLog.d(WM_SHELL_BUBBLES_NOISY, "ConvertToBubble.startExpandAnim(): "
                     + "readyToAnimate=%b", mTransitionProgress.isReadyToAnimate());
             if (mPriorBubble != null) {
                 // TODO: an animation. For now though, just remove it.
                 final BubbleBarExpandedView priorView = mPriorBubble.getBubbleBarExpandedView();
-                mExpandedViewAnimator.removeViewFromTransition(priorView);
+                if (priorView != null) {
+                    mExpandedViewAnimator.removeViewFromTransition(priorView);
+                }
                 mPriorBubble = null;
             }
             if (mTransitionProgress.isReadyToAnimate()) {
@@ -1854,11 +1881,30 @@ public class BubbleTransitions {
         }
 
         private void playAnimation(boolean animate) {
+            if (mFinishCb == null) {
+                return;
+            }
             ProtoLog.d(WM_SHELL_BUBBLES_NOISY, "ConvertToBubble.playAnimation()");
             final TaskViewTaskController tv = mBubble.getTaskView().getController();
             final SurfaceControl.Transaction startT = new SurfaceControl.Transaction();
             // Set task position to 0,0 as it will be placed inside the TaskView
             startT.setPosition(mTaskLeash, 0, 0);
+            final boolean canAnimateConvert = animate && mSnapshot != null
+                    && (mExpandedViewAnimator instanceof BubbleBarLayerView
+                            || mPreparedConvertedView);
+            if (!canAnimateConvert) {
+                final SurfaceControl tvSurface = mBubble.getTaskView().getSurfaceControl();
+                if (tvSurface != null && tvSurface.isValid()) {
+                    startT.reparent(mTaskLeash, tvSurface);
+                }
+                startT.setAlpha(mTaskLeash, 1f)
+                        .show(mTaskLeash);
+                if (mSnapshot != null) {
+                    startT.remove(mSnapshot);
+                    mSnapshot.release();
+                    mSnapshot = null;
+                }
+            }
             mTaskViewTransitions.prepareOpenAnimation(tv, true /* new */, startT, mFinishT,
                     (ActivityManager.RunningTaskInfo) mTaskInfo, mTaskLeash, mFinishWct);
             // Add the task view task listener manually since we aren't going through
@@ -1869,7 +1915,7 @@ public class BubbleTransitions {
                 mFinishWct = null;
             }
 
-            if (animate) {
+            if (canAnimateConvert) {
                 float startScale = mDragData != null ? mDragData.getTaskScale() : 1f;
                 mExpandedViewAnimator.animateConvert(startT,
                         mStartBounds,
@@ -1877,8 +1923,10 @@ public class BubbleTransitions {
                         mSnapshot,
                         mTaskLeash,
                         () -> {
-                            mFinishCb.onTransitionFinished(mFinishWct);
-                            mFinishCb = null;
+                            if (mFinishCb != null) {
+                                mFinishCb.onTransitionFinished(mFinishWct);
+                                mFinishCb = null;
+                            }
                         });
             } else {
                 startT.apply();

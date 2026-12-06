@@ -4,9 +4,9 @@
  */
 package com.android.systemui.statusbar.phone
 
+import android.testing.TestableLooper.RunWithLooper
 import android.view.View
 import android.view.ViewGroup
-import android.testing.TestableLooper.RunWithLooper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.systemui.SysuiTestCase
@@ -82,13 +82,39 @@ class StatusIconContainerTest : SysuiTestCase() {
         assertThat(first.x + first.width).isAtMost(41f)
     }
 
-    private fun addIcon(slot: String): ModernStatusBarView {
+    @Test
+    fun overflowByWidth_hidesDirectlyWithoutDot() {
+        val first = addIcon("one")
+        val second = addIcon("two")
+        val third = addIcon("three")
+        measure(44)
+        container.layout(0, 0, container.measuredWidth, 24)
+        assertThat(first.getVisibleState()).isEqualTo(STATE_HIDDEN)
+        assertThat(second.getVisibleState()).isEqualTo(STATE_ICON)
+        assertThat(third.getVisibleState()).isEqualTo(STATE_ICON)
+        assertThat(second.x).isAtLeast(0f)
+        assertThat(second.x + second.width).isLessThan(third.x)
+        assertThat(third.x + third.width).isAtMost(44f)
+    }
+
+    @Test
+    fun overflowByMaxIcons_hidesDirectlyWithoutDot() {
+        val icons = (0 until 8).map { addIcon("slot_$it", width = 10) }
+        measure(200)
+        container.layout(0, 0, container.measuredWidth, 24)
+        assertThat(icons.first().getVisibleState()).isEqualTo(STATE_HIDDEN)
+        for (index in 1 until icons.size) {
+            assertThat(icons[index].getVisibleState()).isEqualTo(STATE_ICON)
+        }
+    }
+
+    private fun addIcon(slot: String, width: Int = 20): ModernStatusBarView {
         val binding = mock<ModernStatusBarViewBinding>()
         whenever(binding.getShouldIconBeVisible()).thenReturn(true)
         return ModernStatusBarView(context, null).also {
             it.initView(slot) { binding }
             it.setPadding(3, 0, 3, 0)
-            container.addView(it, ViewGroup.LayoutParams(20, 24))
+            container.addView(it, ViewGroup.LayoutParams(width, 24))
         }
     }
 

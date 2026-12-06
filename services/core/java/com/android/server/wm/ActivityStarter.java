@@ -1372,6 +1372,9 @@ class ActivityStarter {
             // The interception target shouldn't get any permission grants
             // intended for the original destination
             intentGrants = null;
+            if (mInterceptor.mAbort) {
+                abort = true;
+            }
         }
 
         if (abort) {

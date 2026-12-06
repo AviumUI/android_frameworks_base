@@ -331,14 +331,15 @@ sealed class BatteryViewModel(
 
     companion object {
         /**
-         * Status bar battery height, based on a 26.5x13 base canvas. Defined in [sp] so that the
-         * icon properly scales when the font size changes (consistent with other status bar icons)
+         * Status bar battery height, scaled from a 26.5x13 base canvas to 12sp. Defined in [sp] so
+         * that the icon properly scales when the font size changes (consistent with other status
+         * bar icons)
          */
         fun getStatusBarBatteryHeight(context: Context): TextUnit {
             return if (StatusBarConnectedDisplays.isEnabled) {
-                (13 * getScaleFactor(context)).sp
+                (12 * getScaleFactor(context)).sp
             } else {
-                13.sp
+                12.sp
             }
         }
 

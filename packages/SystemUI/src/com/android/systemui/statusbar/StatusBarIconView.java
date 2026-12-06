@@ -313,18 +313,23 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
     private void updateIconScaleForFixedSpaceSystemIcon() {
         int drawingSize = getFixedSpaceSystemIconDrawingSize();
         ViewGroup.LayoutParams lp = getLayoutParams();
-        int viewHeight = (lp != null && lp.height > 0) ? lp.height : mNewStatusBarIconSize;
+        int viewHeight = getHeight() > 0
+                ? Math.max(0, getHeight() - getPaddingTop() - getPaddingBottom())
+                : ((lp != null && lp.height > 0) ? lp.height : mNewStatusBarIconSize);
+        int viewWidth = getWidth() > 0
+                ? Math.max(0, getWidth() - getPaddingLeft() - getPaddingRight())
+                : drawingSize;
         float iconScale = 1.0f;
-        if (getDrawable() != null && drawingSize > 0 && viewHeight > 0) {
+        if (getDrawable() != null && drawingSize > 0 && viewWidth > 0 && viewHeight > 0) {
             int drawableWidth = getDrawable().getIntrinsicWidth();
             int drawableHeight = getDrawable().getIntrinsicHeight();
             if (drawableWidth > 0 && drawableHeight > 0) {
                 float fitScale = Math.min(
-                        (float) drawingSize / drawableWidth,
+                        (float) viewWidth / drawableWidth,
                         (float) viewHeight / drawableHeight);
-                float fittedHeight = drawableHeight * fitScale;
-                if (fittedHeight > drawingSize) {
-                    iconScale = drawingSize / fittedHeight;
+                float maxFitted = Math.max(drawableWidth * fitScale, drawableHeight * fitScale);
+                if (maxFitted > drawingSize) {
+                    iconScale = drawingSize / maxFitted;
                 }
             }
         }
@@ -712,6 +717,9 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
         if (mNumberBackground != null) {
             placeNumber();
         }
+        if (isFixedSpaceSystemIcon()) {
+            updateIconScaleForFixedSpaceSystemIcon();
+        }
     }
 
     @Override
@@ -739,13 +747,15 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
                         paintedWidth + getPaddingLeft() + getPaddingRight(),
                         widthMeasureSpec, 0), measuredHeight);
             } else if (isFixedSpaceSystemIcon()) {
-                // Fixed-space system icons (such as DND/mode icons) fit into their
-                // drawing size rather than the wider 22sp notification frame so they
-                // keep tight horizontal spacing beside other system icons.
+                // IconManager assigns FIXED_SPACE icons an exact mIconSize (22sp) layout width,
+                // which arrives here as MeasureSpec.EXACTLY. Measure directly to targetWidth
+                // (clamped only by AT_MOST) so mode/DND icons render at 12dp with tight spacing.
                 int targetWidth = getFixedSpaceSystemIconDrawingSize()
                         + getPaddingLeft() + getPaddingRight();
-                setMeasuredDimension(
-                        resolveSizeAndState(targetWidth, widthMeasureSpec, 0), measuredHeight);
+                int finalWidth = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.AT_MOST
+                        ? Math.min(targetWidth, MeasureSpec.getSize(widthMeasureSpec))
+                        : targetWidth;
+                setMeasuredDimension(finalWidth, measuredHeight);
             } else {
                 setMeasuredDimension((int) (measuredWidth * mScaleToFitNewIconSize),
                         measuredHeight);

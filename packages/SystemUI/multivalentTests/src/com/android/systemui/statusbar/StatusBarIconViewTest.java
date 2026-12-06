@@ -468,11 +468,16 @@ public class StatusBarIconViewTest extends SysuiTestCase {
         systemIcon.maybeUpdateIconScaleDimens();
 
         systemIcon.measure(
-                View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(spIconSize, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(spIconSize, View.MeasureSpec.EXACTLY));
 
         assertEquals(dpFixedSystemSize, systemIcon.getMeasuredWidth());
         assertEquals(1.0f, systemIcon.getIconScale(), 0.01f);
+
+        // If a parent still lays out wider than dpFixedSystemSize, canvas scaling keeps the
+        // painted glyph bounded to dpFixedSystemSize.
+        systemIcon.layout(0, 0, spIconSize, spIconSize);
+        assertEquals((float) dpFixedSystemSize / spIconSize, systemIcon.getIconScale(), 0.01f);
     }
 
     private static StatusBarNotification getMockSbn() {

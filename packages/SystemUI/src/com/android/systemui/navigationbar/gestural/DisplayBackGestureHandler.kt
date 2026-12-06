@@ -50,6 +50,10 @@ interface DisplayBackGestureHandler {
 
     fun setLongSwipeEnabled(enabled: Boolean)
 
+    fun setSidebarHoldReady(ready: Boolean)
+
+    fun showSidebarOrbAt(isLeft: Boolean, touchY: Float)
+
     fun setBatchingEnabled(enabled: Boolean)
 
     fun pilferPointers()
@@ -137,6 +141,11 @@ constructor(
     override fun setIsLeftPanel(isLeft: Boolean) = edgeBackPlugin.setIsLeftPanel(isLeft)
 
     override fun setLongSwipeEnabled(enabled: Boolean) = edgeBackPlugin.setLongSwipeEnabled(enabled)
+
+    override fun setSidebarHoldReady(ready: Boolean) = edgeBackPlugin.setSidebarHoldReady(ready)
+
+    override fun showSidebarOrbAt(isLeft: Boolean, touchY: Float) =
+        edgeBackPlugin.showSidebarOrbAt(isLeft, touchY)
 
     override fun setBatchingEnabled(enabled: Boolean) =
         inputEventReceiver.setBatchingEnabled(enabled)

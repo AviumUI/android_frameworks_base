@@ -74,6 +74,7 @@ private const val MIN_DURATION_INACTIVE_TO_ACTIVE_CONSIDERED_AS_FLING = 400L
 private const val POP_ON_FLING_DELAY = 60L
 private const val POP_ON_FLING_VELOCITY = 2f
 private const val POP_ON_COMMITTED_VELOCITY = 3f
+private const val POP_ON_SIDEBAR_ORB_VELOCITY = 2.2f
 private const val POP_ON_ENTRY_TO_ACTIVE_VELOCITY = 4.5f
 private const val POP_ON_INACTIVE_TO_ACTIVE_VELOCITY = 4.7f
 private const val POP_ON_INACTIVE_VELOCITY = -1.5f
@@ -161,6 +162,7 @@ constructor(
 
     private var longSwipeThreshold = 0f
     private var triggerLongSwipe = false
+    private var sidebarOrbOnly = false
     private var isLongSwipeEnabled = false
 
     internal enum class GestureState {
@@ -225,6 +227,12 @@ constructor(
             updateArrowState(GestureState.GONE)
         }
 
+    private val onEndHideSidebarOrbListener =
+        DelayedOnAnimationEndListener(mainHandler, runnableDelay = 0L) {
+            cancelFailsafe()
+            updateArrowState(GestureState.GONE, force = true)
+        }
+
     private val onAlphaEndSetGoneStateListener =
         DelayedOnAnimationEndListener(mainHandler, 0L) {
             updateRestingArrowDimens()
@@ -285,7 +293,9 @@ constructor(
                 // reset animation properties
                 startIsLeft = mView.isLeftPanel
                 hasPassedDragSlop = false
+                sidebarOrbOnly = false
                 mView.resetStretch()
+                mView.setSidebarOrbProgress(0f, animate = false)
                 mView.triggerLongSwipe = false
             }
             MotionEvent.ACTION_MOVE -> {
@@ -663,6 +673,71 @@ constructor(
         setTriggerLongSwipe(isLongSwipeEnabled && triggerLongSwipe)
     }
 
+    override fun setSidebarHoldReady(ready: Boolean) {
+        if (ready) {
+            if (currentState != GestureState.GONE || sidebarOrbOnly) {
+                mView.setSidebarOrbProgress(1f, animate = true)
+                mView.popScale(POP_ON_SIDEBAR_ORB_VELOCITY)
+            } else {
+                showSidebarOrbAt(mView.isLeftPanel, startY)
+            }
+        } else if (sidebarOrbOnly) {
+            dismissSidebarOrb()
+        } else {
+            mView.setSidebarOrbProgress(0f, animate = true)
+        }
+    }
+
+    override fun showSidebarOrbAt(isLeftPanel: Boolean, touchY: Float) {
+        cancelAllPendingAnimations()
+        setIsLeftPanel(isLeftPanel)
+        updateYStartPosition(touchY)
+        try {
+            windowManager.updateViewLayout(mView, layoutParams)
+        } catch (e: IllegalArgumentException) {
+            sidebarOrbOnly = false
+            return
+        }
+        sidebarOrbOnly = true
+        mView.setSpring(
+            scale = params.activeIndicator.scaleSpring,
+            horizontalTranslation = params.activeIndicator.horizontalTranslationSpring,
+            backgroundAlpha = params.entryIndicator.backgroundDimens.alphaSpring,
+            backgroundWidth = params.activeIndicator.backgroundDimens.widthSpring,
+            backgroundHeight = params.activeIndicator.backgroundDimens.heightSpring,
+            backgroundEdgeCornerRadius =
+                params.activeIndicator.backgroundDimens.edgeCornerRadiusSpring,
+            backgroundFarCornerRadius =
+                params.activeIndicator.backgroundDimens.farCornerRadiusSpring,
+        )
+        mView.setRestingDimens(params.entryIndicator, animate = false)
+        mView.resetStretch()
+        mView.backgroundAlpha.snapTo(0f)
+        mView.scale.snapTo(0.65f)
+        mView.setSidebarOrbProgress(1f, animate = false)
+        mView.isVisible = true
+        mView.setRestingDimens(params.activeIndicator, animate = true)
+        mView.backgroundAlpha.updateRestingPosition(1f, true)
+        mView.popOffEdge(POP_ON_ENTRY_TO_ACTIVE_VELOCITY)
+    }
+
+    private fun dismissSidebarOrb() {
+        sidebarOrbOnly = false
+        cancelAllPendingAnimations()
+        if (!mView.isVisible) {
+            mView.setSidebarOrbProgress(0f, animate = false)
+            return
+        }
+        mView.setSpring(
+            backgroundAlpha = params.cancelledIndicator.backgroundDimens.alphaSpring
+        )
+        mView.setRestingDimens(params.cancelledIndicator, animate = true)
+        mView.backgroundAlpha.updateRestingPosition(0f, true)
+        if (!mView.addAnimationEndListener(mView.backgroundAlpha, onEndHideSidebarOrbListener)) {
+            scheduleFailsafe()
+        }
+    }
+
     private fun setTriggerLongSwipe(enabled: Boolean) {
         if (triggerLongSwipe != enabled) {
             triggerLongSwipe = enabled
@@ -934,6 +1009,8 @@ constructor(
             // Transitioning to GONE never animates since the arrow is (presumably) already off the
             // screen
             GestureState.GONE -> {
+                sidebarOrbOnly = false
+                mView.setSidebarOrbProgress(0f, animate = false)
                 updateRestingArrowDimens()
                 mView.isVisible = false
             }

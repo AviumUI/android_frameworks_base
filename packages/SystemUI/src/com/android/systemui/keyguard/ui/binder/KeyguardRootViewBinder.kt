@@ -84,6 +84,7 @@ import kotlin.math.min
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 
@@ -217,10 +218,20 @@ object KeyguardRootViewBinder {
                     }
 
                     launch("$TAG#zoomOut") {
-                        viewModel.scaleFromZoomOut.collect { scaleFromZoomOut ->
-                            view.scaleX = scaleFromZoomOut
-                            view.scaleY = scaleFromZoomOut
+                        viewModel.rootScale.collect { rootScale ->
+                            view.scaleX = rootScale
+                            view.scaleY = rootScale
                         }
+                    }
+
+                    launch("$TAG#lockscreenToGoneTranslationY") {
+                        configuration
+                            .getDimensionPixelSize(R.dimen.disappear_y_translation)
+                            .collectLatest { disappearTranslationPx ->
+                                viewModel
+                                    .lockscreenToGoneTranslationY(disappearTranslationPx)
+                                    .collect { y -> view.translationY = y }
+                            }
                     }
 
                     launch("$TAG#translationY") {

@@ -12,6 +12,7 @@ import com.android.server.utils.TimingsTraceAndSlog;
 
 import ink.kaleidoscope.server.GmsManagerService;
 import org.avium.server.autostart.AutostartController;
+import org.avium.server.clipboard.ClipboardAccessController;
 import org.avium.server.sensors.SensorBlockController;
 
 public final class AviumSystemServer {
@@ -30,6 +31,10 @@ public final class AviumSystemServer {
 
         t.traceBegin("StartAutostartController");
         serviceManager.startService(AutostartController.class);
+        t.traceEnd();
+
+        t.traceBegin("StartClipboardAccessController");
+        serviceManager.startService(ClipboardAccessController.class);
         t.traceEnd();
     }
 }

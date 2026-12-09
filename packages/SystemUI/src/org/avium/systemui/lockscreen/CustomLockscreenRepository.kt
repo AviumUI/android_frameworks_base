@@ -32,6 +32,7 @@ import java.util.concurrent.Executor
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.avium.systemui.depthwallpaper.DepthWallpaperSetup
 import org.avium.systemui.lockscreen.util.CustomLockscreenSettings
 
 @SysUISingleton
@@ -65,6 +66,7 @@ constructor(
         lastConfig = raw
         _isEnabled.value = CustomLockscreenSettings.isEnabled()
         _settingsVersion.value += 1L
+        DepthWallpaperSetup.onSettingsChanged(context)
         // The AOD style controller still uses an internal invalidation broadcast.
         // Configuration itself is always read from Settings Provider.
         context.sendBroadcast(
@@ -82,6 +84,7 @@ constructor(
                         intent.action == ACTION_SETTINGS_CHANGED &&
                             !intent.getBooleanExtra("provider_update", false)
                     ) {
+                        DepthWallpaperSetup.onSettingsChanged(context)
                         _settingsVersion.value += 1L
                     }
                 }
@@ -105,6 +108,7 @@ constructor(
             },
             mainExecutor,
         )
+        DepthWallpaperSetup.startWatching(context)
         updateState()
     }
 

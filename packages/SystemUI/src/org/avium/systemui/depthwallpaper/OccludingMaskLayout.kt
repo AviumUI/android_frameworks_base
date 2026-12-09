@@ -60,6 +60,13 @@ class OccludingMaskLayout @JvmOverloads constructor(
     private val invalidateRunnable = Runnable {
         invalidate()
     }
+    private val depthFilesListener: () -> Unit = {
+        post {
+            lastBgMTime = 0L
+            lastMaskMTime = 0L
+            invalidate()
+        }
+    }
 
     init {
         setWillNotDraw(false)
@@ -70,6 +77,7 @@ class OccludingMaskLayout @JvmOverloads constructor(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         Log.d(TAG, "attached enabled=${DepthWallpaperSwitch.isEnabled(context)}")
+        DepthWallpaperSetup.addListener(depthFilesListener)
         DepthWallpaperSetup.applyIfNeeded(context)
         try {
             mStatusBarStateController = Dependency.get(StatusBarStateController::class.java)
@@ -83,6 +91,7 @@ class OccludingMaskLayout @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        DepthWallpaperSetup.removeListener(depthFilesListener)
         mStatusBarStateController?.removeCallback(this)
         mStatusBarStateController = null
         removeCallbacks(invalidateRunnable)
@@ -102,7 +111,7 @@ class OccludingMaskLayout @JvmOverloads constructor(
     override fun onDozingChanged(isDozing: Boolean) {}
 
     private fun updateScreenSize() {
-        val display = context.display
+        val display = runCatching { context.display }.getOrNull()
             ?: context.getSystemService(DisplayManager::class.java)
                 ?.getDisplay(Display.DEFAULT_DISPLAY)
         val p = Point()
@@ -168,6 +177,9 @@ class OccludingMaskLayout @JvmOverloads constructor(
             bgBitmap?.recycle()
             bgBitmap = newBg
             lastBgMTime = bgTime
+            if (newBg != null) {
+                DepthWallpaperSetup.applyIfNeeded(context)
+            }
         }
 
         val (newMask, maskTime) = loadBitmap(MASK_PATH, maskBitmap, lastMaskMTime)

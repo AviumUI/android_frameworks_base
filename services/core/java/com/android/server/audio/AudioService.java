@@ -1223,6 +1223,7 @@ public class AudioService extends IAudioService.Stub
     private PowerManager.WakeLock mAudioEventWakeLock;
 
     private final MediaFocusControl mMediaFocusControl;
+    private final AppVolumeKeyController mAppVolumeKeyController;
 
     // Pre-scale for Bluetooth Absolute Volume
     private float[] mPrescaleAbsoluteVolume = new float[] {
@@ -1687,6 +1688,9 @@ public class AudioService extends IAudioService.Stub
         mPlaybackMonitor.registerPlaybackCallback(mPlaybackActivityMonitor, true);
 
         mMediaFocusControl = new MediaFocusControl(mContext, mPlaybackMonitor);
+        mAppVolumeKeyController = new AppVolumeKeyController(
+                mContext, mSettings, mPlaybackMonitor);
+        mAppVolumeKeyController.refreshSettings(mContentResolver);
 
         readAndSetLowRamDevice();
 
@@ -3445,6 +3449,9 @@ public class AudioService extends IAudioService.Stub
         if (mMediaFocusControl != null) {
             mMediaFocusControl.refreshMultiAudioFocusSetting();
         }
+        if (mAppVolumeKeyController != null) {
+            mAppVolumeKeyController.refreshSettings(cr);
+        }
 
         // Each stream will read its own persisted settings
 
@@ -4198,6 +4205,11 @@ public class AudioService extends IAudioService.Stub
         if (streamTypeAlias == -1) {
             Log.e(TAG,
                     "adjustStreamVolume: no stream vol alias for stream type " + streamType);
+        }
+
+        if (mAppVolumeKeyController.maybeAdjustAppVolumeForKey(
+                streamTypeAlias, direction, flags, mVolumeController)) {
+            return;
         }
 
         VolumeStreamState streamState = getVssForStreamOrDefault(streamTypeAlias);
@@ -5789,6 +5801,21 @@ public class AudioService extends IAudioService.Stub
         }
 
         return true;
+    }
+
+    @Override
+    @android.annotation.EnforcePermission(MODIFY_AUDIO_ROUTING)
+    public void setVolumeControlApp(@Nullable String packageName) {
+        super.setVolumeControlApp_enforcePermission();
+        mAppVolumeKeyController.setVolumeControlApp(packageName);
+    }
+
+    @Override
+    @Nullable
+    @android.annotation.EnforcePermission(MODIFY_AUDIO_ROUTING)
+    public String getVolumeControlApp() {
+        super.getVolumeControlApp_enforcePermission();
+        return mAppVolumeKeyController.getVolumeControlApp();
     }
 
     /** @see AudioManager#forceVolumeControlStream(int) */
@@ -11370,6 +11397,7 @@ public class AudioService extends IAudioService.Stub
 
             mContentResolver.registerContentObserver(Settings.Secure.getUriFor(
                     Settings.Secure.VOICE_INTERACTION_SERVICE), false, this);
+            mAppVolumeKeyController.registerSettingsObserver(mContentResolver, this);
         }
 
         @Override
@@ -11391,6 +11419,7 @@ public class AudioService extends IAudioService.Stub
                 updateMasterMono(mContentResolver);
                 updateMasterBalance(mContentResolver);
             }
+            mAppVolumeKeyController.refreshSettings(mContentResolver);
 
             synchronized (mSurroundLock) {
                 updateEncodedSurroundOutput();
@@ -13767,6 +13796,9 @@ public class AudioService extends IAudioService.Stub
         }
 
         mVolumeController.setVisible(visible);
+        if (!visible) {
+            mAppVolumeKeyController.onVolumeControllerHidden();
+        }
         if (DEBUG_VOL) Log.d(TAG, "Volume controller visible: " + visible);
     }
 

@@ -847,4 +847,10 @@ interface IAudioService {
     @EnforcePermission("BLUETOOTH_PRIVILEGED")
     @JavaPassthrough(annotation="@android.annotation.RequiresPermission(android.Manifest.permission.BLUETOOTH_PRIVILEGED)")
     boolean isScoManagedByAudio();
+
+    @EnforcePermission("MODIFY_AUDIO_ROUTING")
+    oneway void setVolumeControlApp(in @nullable String packageName);
+
+    @EnforcePermission("MODIFY_AUDIO_ROUTING")
+    @nullable String getVolumeControlApp();
 }

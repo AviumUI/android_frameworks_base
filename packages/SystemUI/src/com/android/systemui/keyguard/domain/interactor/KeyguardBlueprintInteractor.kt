@@ -39,6 +39,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
+import org.avium.systemui.lockscreen.CustomLockscreenRepository
 
 @SysUISingleton
 class KeyguardBlueprintInteractor
@@ -50,6 +51,7 @@ constructor(
     @ShadeDisplayAware private val configurationInteractor: ConfigurationInteractor,
     private val fingerprintPropertyInteractor: FingerprintPropertyInteractor,
     private val smartspaceSection: SmartspaceSection,
+    private val customLockscreenRepository: CustomLockscreenRepository,
 ) : CoreStartable {
     /** The current blueprint for the lockscreen. */
     val blueprint: StateFlow<KeyguardBlueprint> = keyguardBlueprintRepository.blueprint
@@ -59,6 +61,10 @@ constructor(
      * optionally a transition should be fired to move to the rebuilt ConstraintSet.
      */
     val refreshTransition = keyguardBlueprintRepository.refreshTransition
+
+    // Keep configuration invalidation as state: refreshTransition is an event and
+    // may have no view collector while keyguard is detached.
+    val customLockscreenSettingsVersion = customLockscreenRepository.settingsVersion
 
     /** Current BlueprintId */
     val blueprintId =

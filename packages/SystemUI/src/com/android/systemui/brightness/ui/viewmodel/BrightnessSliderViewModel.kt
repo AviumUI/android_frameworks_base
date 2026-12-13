@@ -124,12 +124,6 @@ constructor(
         }
     }
 
-    fun onIconClick() {
-        val token = if (autoMode) MSDLToken.SWITCH_OFF else MSDLToken.SWITCH_ON
-        screenBrightnessInteractor.toggleBrightnessMode()
-        msdlPlayer.playToken(token)
-    }
-
     fun setIsDragging(dragging: Boolean) {
         if (supportsMirroring) {
             brightnessMirrorShowingInteractorLazy.get().setMirrorShowing(dragging)

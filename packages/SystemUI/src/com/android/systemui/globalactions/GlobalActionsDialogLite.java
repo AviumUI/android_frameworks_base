@@ -2130,9 +2130,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         private void onClick() {
             if (mDelegate != null) {
                 // don't dismiss the dialog if we're opening the power options menu
-                if (!(this instanceof PowerOptionsAction)
-                        && !(this instanceof RestartAction && shouldShowRestartSubmenu())
-                        && !(this instanceof UsersAction)) {
+                if (!(this instanceof PowerOptionsAction)) {
                     // Usually clicking an item shuts down the phone, locks, or starts an
                     // activity. We don't want to animate back into the power button when that
                     // happens, so we disable the dialog animation before dismissing.

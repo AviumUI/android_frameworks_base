@@ -42,6 +42,7 @@ fun Modifier.hideTextIfDoesNotFit(
     maxTextWidth: Dp,
     startPadding: Dp = 0.dp,
     endPadding: Dp = 0.dp,
+    ignoreMaxWidth: Boolean = false,
 ): Modifier {
     return this.then(
         HideTextIfDoesNotFitElement(
@@ -51,6 +52,7 @@ fun Modifier.hideTextIfDoesNotFit(
             maxTextWidth,
             startPadding,
             endPadding,
+            ignoreMaxWidth,
         )
     )
 }
@@ -62,6 +64,7 @@ private data class HideTextIfDoesNotFitElement(
     val maxTextWidth: Dp,
     val startPadding: Dp,
     val endPadding: Dp,
+    val ignoreMaxWidth: Boolean,
 ) : ModifierNodeElement<HideTextIfDoesNotFitNode>() {
     override fun create(): HideTextIfDoesNotFitNode {
         return HideTextIfDoesNotFitNode(
@@ -71,6 +74,7 @@ private data class HideTextIfDoesNotFitElement(
             maxTextWidth,
             startPadding,
             endPadding,
+            ignoreMaxWidth,
         )
     }
 
@@ -81,6 +85,7 @@ private data class HideTextIfDoesNotFitElement(
         node.maxTextWidth = maxTextWidth
         node.startPadding = startPadding
         node.endPadding = endPadding
+        node.ignoreMaxWidth = ignoreMaxWidth
     }
 }
 
@@ -91,6 +96,7 @@ private class HideTextIfDoesNotFitNode(
     var maxTextWidth: Dp,
     var startPadding: Dp,
     var endPadding: Dp,
+    var ignoreMaxWidth: Boolean,
 ) : Modifier.Node(), LayoutModifierNode {
     override fun MeasureScope.measure(
         measurable: Measurable,
@@ -103,7 +109,7 @@ private class HideTextIfDoesNotFitNode(
         val placeable = measurable.measure(constraints.copy(maxWidth = maxWidth))
 
         val intrinsicWidth = textMeasurer.measure(text, textStyle, softWrap = false).size.width
-        return if (intrinsicWidth <= maxWidth) {
+        return if (intrinsicWidth <= maxWidth || ignoreMaxWidth) {
             val height = placeable.height
             val width = placeable.width
             layout(width + horizontalPadding.roundToPx(), height) {

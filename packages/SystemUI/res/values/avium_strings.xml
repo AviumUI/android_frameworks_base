@@ -101,11 +101,22 @@
     <string name="default_song_artist">Waiting for You</string>
     <string name="webview_lockscreen_unlock_required">Please unlock your phone first</string>
 
+    <!-- 5G toggle in Internet Dialog -->
+    <string name="enable_fiveg">Enable 5G</string>
+
     <!-- Face unlock -->
     <string name="face_unlock_recognizing">Recognizing face...</string>
     <!-- Statusbar Icons -->
     <string name="status_bar_nfc">NFC</string>
-
     <!-- Notification counter -->
     <string name="status_bar_notification_info_overflow" translatable="false">\u221E</string>
+
+    <!-- USB function dialog - copied from Settings -->
+    <string name="usb_use_charging_only">No data transfer</string>
+    <string name="usb_use_file_transfers">File Transfer</string>
+    <string name="usb_use_photo_transfers">PTP</string>
+    <string name="usb_use_uvc_webcam">Webcam</string>
+    <string name="usb_use_tethering">USB tethering</string>
+    <string name="usb_use_MIDI">MIDI</string>
+    <string name="usb_use">Use USB for</string>
 </resources>

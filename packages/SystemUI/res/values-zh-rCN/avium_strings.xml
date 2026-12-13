@@ -105,6 +105,17 @@
     <string name="status_bar_nfc">NFC</string>
     <string name="webview_lockscreen_unlock_required">请先解锁您的手机</string>
 
+    <!-- 5G toggle in Internet Dialog -->
+    <string name="enable_fiveg">启用5G</string>
+
     <!-- Face unlock -->
     <string name="face_unlock_recognizing">识别人脸中...</string>
+    <!-- USB function dialog - copied from Settings -->
+    <string name="usb_use_charging_only">不用于数据传输</string>
+    <string name="usb_use_file_transfers">数据传输</string>
+    <string name="usb_use_photo_transfers">PTP</string>
+    <string name="usb_use_uvc_webcam">网络摄像头</string>
+    <string name="usb_use_tethering">USB 网络共享</string>
+    <string name="usb_use_MIDI">MIDI</string>
+    <string name="usb_use">将 USB 用于</string>
 </resources>

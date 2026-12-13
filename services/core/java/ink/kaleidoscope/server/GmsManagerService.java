@@ -27,6 +27,7 @@ import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.IPackageManager;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageInfoList;
 import android.content.pm.PackageManager;
 import android.content.pm.ParceledListSlice;
 import android.content.pm.UserInfo;
@@ -88,6 +89,24 @@ public final class GmsManagerService extends SystemService {
 
         return !enabled.booleanValue() &&
                 Arrays.stream(GMS_PACKAGES).anyMatch(packageName::equals);
+    }
+
+    public static PackageInfoList recreatePackageList(
+                            int userId, PackageInfoList list) {
+        Boolean enabled = sCachedSettings.get(userId);
+        if (enabled == null || enabled.booleanValue())
+            return list;
+
+        List<PackageInfo> oldList = list.getList();
+        ArrayList<PackageInfo> newList = new ArrayList<>();
+        for (PackageInfo info : oldList) {
+            if (info.packageName != null &&
+                    Arrays.stream(GMS_PACKAGES).anyMatch(info.packageName::equals))
+                continue;
+            newList.add(info);
+        }
+
+        return new PackageInfoList(newList);
     }
 
     public static ParceledListSlice<PackageInfo> recreatePackageList(

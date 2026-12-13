@@ -6245,8 +6245,8 @@ public final class Settings {
          * 4 = 180 degrees (inverted portrait)
          * 8 = 270 degrees (right)
          * Setting to 0 is effectively orientation lock
-         * @hide
          */
+        @Hide
         public static final String ACCELEROMETER_ROTATION_ANGLES = "accelerometer_rotation_angles";
 
         /**
@@ -6899,8 +6899,8 @@ public final class Settings {
          * 0 - Disabled
          * 1 - Volume up/down moves cursor left/right
          * 2 - Volume up/down moves cursor right/left
-         * @hide
          */
+        @Hide
         @Readable
         public static final String VOLUME_KEY_CURSOR_CONTROL = "volume_key_cursor_control";
 
@@ -13891,8 +13891,8 @@ public final class Settings {
          * Tethering.java
          * packages/modules/Connectivity/Tethering/src/com/android/networkstack/tethering/
          * UpstreamNetworkMonitor.java
-         * @hide
          */
+        @Hide
         public static final String TETHERING_ALLOW_VPN_UPSTREAMS = "tethering_allow_vpn_upstreams";
 
         /**
@@ -14157,9 +14157,8 @@ public final class Settings {
          *    <li> 0 = disabled </li>
          *    <li> 1 = enabled </li>
          * </ul>
-         *
-         * @hide
          */
+        @Hide
         @Readable
         public static final String STATUS_BAR_SHOW_LYRIC = "status_bar_show_lyric";
 
@@ -19628,9 +19627,8 @@ public final class Settings {
 
         /**
          * A list of uids that are allowed to use restricted networks.
-         *
-         * @hide
          */
+        @Hide
         public static final String UIDS_ALLOWED_ON_RESTRICTED_NETWORKS =
                 "uids_allowed_on_restricted_networks";
 
@@ -23047,6 +23045,10 @@ public final class Settings {
         @SdkConstant(SdkConstant.SdkConstantType.ACTIVITY_INTENT_ACTION)
         public static final String ACTION_VOLUME =
                 "android.settings.panel.action.VOLUME";
+
+        @Hide
+        public static final String ACTION_APP_VOLUME =
+                "android.settings.panel.action.APP_VOLUME";
     }
 
     /**

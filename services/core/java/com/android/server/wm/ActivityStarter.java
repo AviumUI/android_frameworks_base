@@ -887,7 +887,7 @@ class ActivityStarter {
                             origOptions != null,
                             origOptions != null
                                     ? origOptions.getLaunchWindowingMode()
-                                    : WINDOWING_MODE_UNDEFINED,
+                                    : WindowConfiguration.WINDOWING_MODE_UNDEFINED,
                             isFromNotification);
             PopUpViewManagerInternal.get().computeBeforeExecuteRequest(popUpReq);
             if (popUpReq.overrideLaunchWindowingMode) {

@@ -6905,6 +6905,45 @@ public final class Settings {
         public static final String VOLUME_KEY_CURSOR_CONTROL = "volume_key_cursor_control";
 
         /**
+         * Show app volume rows in volume panel
+         * @hide
+         */
+        @Hide
+        @Readable
+        public static final String SHOW_APP_VOLUME = "show_app_volume";
+
+        /**
+         * Per-app volume control UI style.
+         * 0 = bottom sheet panel (default)
+         * 1 = inline sliders expanded beside volume dialog
+         * @hide
+         */
+        @Hide
+        @Readable
+        public static final String APP_VOLUME_UI_STYLE = "app_volume_ui_style";
+
+        /**
+         * Whether per-app volume sliders expand automatically when volume dialog opens
+         * (used when APP_VOLUME_UI_STYLE == 1).
+         * @hide
+         */
+        @Hide
+        @Readable
+        public static final String APP_VOLUME_DEFAULT_EXPANDED = "app_volume_default_expanded";
+
+        /**
+         * Whether hardware volume keys default to adjusting the active playing app's volume
+         * instead of media volume (used when APP_VOLUME_UI_STYLE == 1).
+         * 0 = media volume (default)
+         * 1 = active app volume
+         * @hide
+         */
+        @Hide
+        @Readable
+        public static final String APP_VOLUME_KEY_CONTROL_ACTIVE_APP =
+                "app_volume_key_control_active_app";
+
+        /**
          * Per-package shake sensor block config.
          *
          * @hide

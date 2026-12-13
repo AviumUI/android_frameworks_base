@@ -1216,6 +1216,44 @@ public class AudioManager {
     }
 
     /**
+     * Set the target package name for hardware volume key adjustments while the volume dialog
+     * is visible.
+     * <ul>
+     *   <li>Non-empty package name: hardware volume keys adjust that app's volume.</li>
+     *   <li>Empty string ({@code ""}): hardware volume keys adjust system media volume.</li>
+     *   <li>{@code null}: revert to default behavior.</li>
+     * </ul>
+     * @hide
+     */
+    @Hide
+    @RequiresPermission(android.Manifest.permission.MODIFY_AUDIO_ROUTING)
+    public void setVolumeControlApp(@Nullable String packageName) {
+        final IAudioService service = getService();
+        try {
+            service.setVolumeControlApp(packageName);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Returns the package name currently targeted by hardware volume keys, or {@code null}
+     * if hardware volume keys are controlling system streams.
+     * @hide
+     */
+    @Hide
+    @Nullable
+    @RequiresPermission(android.Manifest.permission.MODIFY_AUDIO_ROUTING)
+    public String getVolumeControlApp() {
+        final IAudioService service = getService();
+        try {
+            return service.getVolumeControlApp();
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
      * Returns the current ringtone mode.
      *
      * @return The current ringtone mode, one of {@link #RINGER_MODE_NORMAL},

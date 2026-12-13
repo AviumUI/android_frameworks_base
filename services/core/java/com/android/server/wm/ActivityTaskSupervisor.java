@@ -1692,11 +1692,13 @@ public class ActivityTaskSupervisor implements RecentTasks.Callbacks {
                     // task.reparent() should already placed the task on top,
                     // still need moveTaskToFrontLocked() below for any transition settings.
                 }
-                // The resizeTask must be done after the task is moved to the correct root task,
-                // because Task's setBounds() also updates dim layer's bounds, but that has
-                // dependency on the root task.
                 final Rect bounds = options.getLaunchBounds();
-                task.setBounds(bounds);
+                // PopUp launches can select a root task without supplying bounds. In that case
+                // keep the bounds initialized by PopUpWindowController.
+                if (bounds != null) {
+                    // Apply explicit bounds after reparenting so the dim layer uses the new root.
+                    task.setBounds(bounds);
+                }
             }
 
             if (!reparented) {

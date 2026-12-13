@@ -80,6 +80,9 @@ constructor(
     private val _selectedAppPackage = MutableStateFlow<String?>(null)
     val selectedAppPackage: StateFlow<String?> = _selectedAppPackage.asStateFlow()
 
+    private val _showPercentage = MutableStateFlow(false)
+    val showPercentage: StateFlow<Boolean> = _showPercentage.asStateFlow()
+
     init {
         val initialItems = loadAppVolumes(respectUserEditGrace = false)
         val enabled = isShowAppVolumeEnabled()
@@ -88,6 +91,7 @@ constructor(
 
         _appVolumes.value = initialItems
         _isVisible.value = enabled && initialItems.isNotEmpty()
+        _showPercentage.value = isShowPercentageEnabled()
 
         if (enabled && inlineStyle && initialItems.isNotEmpty()) {
             if (!initialKeyApp.isNullOrEmpty() &&
@@ -144,6 +148,12 @@ constructor(
             )
             cr.registerContentObserver(
                 Settings.System.getUriFor(Settings.System.APP_VOLUME_KEY_CONTROL_ACTIVE_APP),
+                false,
+                observer,
+                UserHandle.USER_CURRENT,
+            )
+            cr.registerContentObserver(
+                Settings.System.getUriFor(APP_VOLUME_SHOW_PERCENTAGE),
                 false,
                 observer,
                 UserHandle.USER_CURRENT,
@@ -300,6 +310,7 @@ constructor(
     }
 
     private fun refreshState(respectUserEditGrace: Boolean) {
+        _showPercentage.value = isShowPercentageEnabled()
         val enabled = isShowAppVolumeEnabled()
         val inlineStyle = isInlineExpandStyle()
         if (!enabled) {
@@ -440,8 +451,17 @@ constructor(
             UserHandle.USER_CURRENT,
         ) == 1
 
+    private fun isShowPercentageEnabled(): Boolean =
+        Settings.System.getIntForUser(
+            context.contentResolver,
+            APP_VOLUME_SHOW_PERCENTAGE,
+            0,
+            UserHandle.USER_CURRENT,
+        ) == 1
+
     companion object {
         private const val APP_VOLUME_UI_STYLE_EXPANDED = 1
+        private const val APP_VOLUME_SHOW_PERCENTAGE = "app_volume_show_percentage"
         private const val USER_EDIT_GRACE_MS = 400L
     }
 }

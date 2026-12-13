@@ -401,21 +401,7 @@ constructor(
                     )
                 }
             val durationDesc = formatTimeContentDescription(duration)
-            val contentDescription =
-                if (artist.isNullOrBlank()) {
-                    applicationContext.getString(
-                        R.string.controls_media_playing_item_description_no_artist,
-                        song,
-                        app,
-                    )
-                } else {
-                    applicationContext.getString(
-                        R.string.controls_media_playing_item_description,
-                        song,
-                        artist,
-                        app,
-                    )
-                }
+            val contentDescription = buildContentDescription(song, artist, app)
             MediaDataModel(
                 instanceId = instanceId,
                 appUid = appUid,
@@ -640,6 +626,13 @@ constructor(
                             val duration =
                                 metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
                             if (duration <= 0L) {
+                                currentMedia
+                                    .find { it.instanceId == instanceId }
+                                    ?.let { latestModel ->
+                                        updateMediaModelInStateLocked(latestModel) { model ->
+                                            model.withUpdatedMetadata(metadata)
+                                        }
+                                    }
                                 checkMetadataUpdate(controller, instanceId)
                             } else {
                                 currentMedia
@@ -651,7 +644,7 @@ constructor(
                                             val playbackState = controller.playbackState
                                             val durationDesc =
                                                 formatTimeContentDescription(duration)
-                                            model.copy(
+                                            model.withUpdatedMetadata(metadata).copy(
                                                 canBeScrubbed = isSeekAvailable(playbackState),
                                                 canShowSeekbar =
                                                     canShowSeekbar(playbackState, duration),
@@ -701,7 +694,7 @@ constructor(
                             .find { it.instanceId == instanceId }
                             ?.let { latestModel ->
                                 updateMediaModelInStateLocked(latestModel) { model ->
-                                    model.copy(
+                                    model.withUpdatedMetadata(latestMetadata).copy(
                                         canBeScrubbed = isSeekAvailable(playbackState),
                                         canShowSeekbar =
                                             canShowSeekbar(playbackState, latestDuration),
@@ -719,6 +712,49 @@ constructor(
                     }
                 }
         }
+    }
+
+    private fun buildContentDescription(
+        title: CharSequence?,
+        subtitle: CharSequence?,
+        appName: CharSequence?,
+    ): String {
+        return if (subtitle.isNullOrBlank()) {
+            applicationContext.getString(
+                R.string.controls_media_playing_item_description_no_artist,
+                title,
+                appName,
+            )
+        } else {
+            applicationContext.getString(
+                R.string.controls_media_playing_item_description,
+                title,
+                subtitle,
+                appName,
+            )
+        }
+    }
+
+    private fun MediaDataModel.withUpdatedMetadata(metadata: MediaMetadata?): MediaDataModel {
+        if (metadata == null) return this
+        val newTitle =
+            metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)?.takeIf {
+                it.isNotBlank()
+            }
+                ?: metadata.getString(MediaMetadata.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }
+                ?: title
+        val newSubtitle =
+            if (metadata.containsKey(MediaMetadata.METADATA_KEY_ARTIST)) {
+                metadata.getString(MediaMetadata.METADATA_KEY_ARTIST)
+            } else {
+                subtitle
+            }
+        if (newTitle == title && newSubtitle == subtitle) return this
+        return copy(
+            title = newTitle,
+            subtitle = newSubtitle,
+            contentDescription = buildContentDescription(newTitle, newSubtitle, appName),
+        )
     }
 
     private fun updatePollingState(

@@ -127,6 +127,8 @@ import com.android.server.dataleakprevention.DataLeakPreventionManagerInternal;
 import com.android.server.uri.UriGrantsManagerInternal;
 import com.android.server.wm.WindowManagerInternal;
 
+import org.avium.server.clipboard.ClipboardAccessHook;
+
 import java.io.FileDescriptor;
 import java.io.PrintWriter;
 import java.util.HashSet;
@@ -1755,7 +1757,13 @@ public class ClipboardService extends SystemService {
             appOpsResult = mAppOps.checkOp(op, uid, callingPackage);
         }
 
-        return appOpsResult == AppOpsManager.MODE_ALLOWED;
+        if (appOpsResult != AppOpsManager.MODE_ALLOWED) {
+            return false;
+        }
+        return ClipboardAccessHook.checkAccess(
+                op, callingPackage, uid, userId, shouldNoteOp,
+                isDefaultDeviceAndUidFocused(intendingDeviceId, uid)
+                        || isVirtualDeviceAndUidFocused(intendingDeviceId, uid));
     }
 
     private boolean isDefaultDeviceAndUidFocused(int intendingDeviceId, int uid) {
@@ -1825,6 +1833,9 @@ public class ClipboardService extends SystemService {
     private boolean showAccessNotificationLocked(String callingPackage, int uid,
             @UserIdInt int userId, Clipboard clipboard, int accessDeviceId, int flags) {
         if (clipboard.primaryClip == null) {
+            return false;
+        }
+        if (ClipboardAccessHook.shouldSuppressAospNotification(callingPackage, uid, userId)) {
             return false;
         }
         if (flags != 0) {

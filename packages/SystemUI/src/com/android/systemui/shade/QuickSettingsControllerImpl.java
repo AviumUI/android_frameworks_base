@@ -2339,9 +2339,22 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                     setExpansionHeight(qsHeight);
                 }
 
+                boolean inLockscreenDrawer =
+                        mNotificationStackScrollLayoutController.getView() != null
+                                && mNotificationStackScrollLayoutController.getView()
+                                        .isLockscreenDrawerEnabled();
                 boolean hasNotifications =
                         mActiveNotificationsInteractor.getAreAnyNotificationsPresentValue();
-                if (!hasNotifications && !mMediaDataManager.hasActiveMedia()) {
+                if (inLockscreenDrawer) {
+                    // Notifications stay inside the closed custom lockscreen drawer with zeroed
+                    // top padding until SHADE_LOCKED takes over. Anchor the drag transition to
+                    // the QQS header height so QQS is revealed instead of clipped to 1px.
+                    if (isQsFragmentCreated()) {
+                        endPosition = getHeaderHeight()
+                                + mAmbientState.getStackTopMargin()
+                                        * mAmbientState.getExpansionFraction();
+                    }
+                } else if (!hasNotifications && !mMediaDataManager.hasActiveMedia()) {
                     // No notifications are visible, let's animate to the height of qs instead
                     if (isQsFragmentCreated()) {
                         // Let's interpolate to the header height instead of the top padding,

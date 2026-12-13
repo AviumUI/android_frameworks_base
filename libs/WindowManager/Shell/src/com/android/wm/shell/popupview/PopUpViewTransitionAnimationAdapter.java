@@ -5,8 +5,12 @@
 
 package com.android.wm.shell.popupview;
 
+import static android.view.WindowManager.TRANSIT_CHANGE;
+
 import static org.rising.DebugConstants.DEBUG_POP_UP;
 
+import android.app.ActivityManager.RunningTaskInfo;
+import android.app.WindowConfiguration;
 import android.graphics.Point;
 import android.graphics.Rect;
 import android.util.Slog;
@@ -87,6 +91,12 @@ class PopUpViewTransitionAnimationAdapter {
     }
 
     void onAnimationEnd(SurfaceControl.Transaction t) {
+        final RunningTaskInfo task = mChange.getTaskInfo();
+        if (mChange.getMode() == TRANSIT_CHANGE && task != null
+                && !WindowConfiguration.isPopUpWindowMode(task.getWindowingMode())) {
+            // The WM finish transaction has the final transform and crop after rotation.
+            return;
+        }
         onAnimationUpdate(t, mAnimation.getDuration());
     }
 

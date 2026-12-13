@@ -188,6 +188,15 @@ public final class TransitionInfo implements Parcelable {
     /** The first unused bit. This can be used by remotes to attach custom flags to this change. */
     public static final int FLAG_FIRST_CUSTOM = 1 << 27;
 
+    /** Pop-Up View transition change flags (bits 27..30, positive int range). */
+    public static final int FLAG_SCHEDULE_POP_UP_VIEW = FLAG_FIRST_CUSTOM;
+    public static final int FLAG_LAUNCH_POP_UP_VIEW_FROM_RECENTS = FLAG_FIRST_CUSTOM << 1;
+    public static final int FLAG_EXIT_POP_UP_VIEW_BY_DRAG = FLAG_FIRST_CUSTOM << 2;
+    public static final int FLAG_EXIT_POP_UP_VIEW_DISPLAY_ROTATION = FLAG_FIRST_CUSTOM << 3;
+    public static final int FLAG_POP_UP_VIEW = FLAG_SCHEDULE_POP_UP_VIEW
+            | FLAG_LAUNCH_POP_UP_VIEW_FROM_RECENTS
+            | FLAG_EXIT_POP_UP_VIEW_BY_DRAG;
+
     /** The change belongs to a window that won't contain activities. */
     public static final int FLAGS_IS_NON_APP_WINDOW =
             FLAG_IS_WALLPAPER | FLAG_IS_INPUT_METHOD | FLAG_IS_SYSTEM_WINDOW;
@@ -226,6 +235,11 @@ public final class TransitionInfo implements Parcelable {
             FLAG_CHANGED_INTERACTIVE,
             FLAG_INVISIBLE,
             FLAG_FIRST_CUSTOM,
+            FLAG_SCHEDULE_POP_UP_VIEW,
+            FLAG_LAUNCH_POP_UP_VIEW_FROM_RECENTS,
+            FLAG_EXIT_POP_UP_VIEW_BY_DRAG,
+            FLAG_EXIT_POP_UP_VIEW_DISPLAY_ROTATION,
+            FLAG_POP_UP_VIEW,
     })
     public @interface ChangeFlags {}
 
@@ -570,6 +584,18 @@ public final class TransitionInfo implements Parcelable {
         if ((flags & FLAG_INVISIBLE) != 0) {
             sb.append(sb.length() == 0 ? "" : "|").append("FLAG_INVISIBLE");
         }
+        if ((flags & FLAG_SCHEDULE_POP_UP_VIEW) != 0) {
+            sb.append(sb.length() == 0 ? "" : "|").append("SCHEDULE_POP_UP_VIEW");
+        }
+        if ((flags & FLAG_LAUNCH_POP_UP_VIEW_FROM_RECENTS) != 0) {
+            sb.append(sb.length() == 0 ? "" : "|").append("LAUNCH_POP_UP_VIEW_FROM_RECENTS");
+        }
+        if ((flags & FLAG_EXIT_POP_UP_VIEW_BY_DRAG) != 0) {
+            sb.append(sb.length() == 0 ? "" : "|").append("EXIT_POP_UP_VIEW_BY_DRAG");
+        }
+        if ((flags & FLAG_EXIT_POP_UP_VIEW_DISPLAY_ROTATION) != 0) {
+            sb.append(sb.length() == 0 ? "" : "|").append("EXIT_POP_UP_VIEW_DISPLAY_ROTATION");
+        }
         return sb.toString();
     }
 
@@ -721,6 +747,8 @@ public final class TransitionInfo implements Parcelable {
         private AnimationOptions mAnimationOptions = null;
         private IBinder mTaskFragmentToken = null;
 
+        public PopUpView mPopUpView = new PopUpView();
+
         public Change(@Nullable WindowContainerToken container, @NonNull SurfaceControl leash) {
             mContainer = container;
             mLeash = leash;
@@ -753,6 +781,8 @@ public final class TransitionInfo implements Parcelable {
             mTopActivityCompatInfo = in.readTypedObject(TopActivityCompatInfo.CREATOR);
             mAnimationOptions = in.readTypedObject(AnimationOptions.CREATOR);
             mTaskFragmentToken = in.readStrongBinder();
+            PopUpView popUpView = in.readTypedObject(PopUpView.CREATOR);
+            mPopUpView = popUpView != null ? popUpView : new PopUpView();
         }
 
         private Change localRemoteCopy() {
@@ -784,6 +814,7 @@ public final class TransitionInfo implements Parcelable {
             }
             out.mAnimationOptions = mAnimationOptions;
             out.mTaskFragmentToken = mTaskFragmentToken;
+            out.mPopUpView = mPopUpView;
             return out;
         }
 
@@ -912,6 +943,28 @@ public final class TransitionInfo implements Parcelable {
          */
         public void setTaskFragmentToken(@Nullable IBinder token) {
             mTaskFragmentToken = token;
+        }
+
+        /** Sets Pop-Up View transition metadata. */
+        public void setPopUpViewInfo(
+                Point startPos,
+                Point endPos,
+                float startScale,
+                float endScale,
+                float startCornerRadius,
+                float endCornerRadius,
+                Rect appBounds,
+                Rect windowCrop,
+                Rect startDragBounds) {
+            mPopUpView.mStartPos = startPos != null ? startPos : new Point();
+            mPopUpView.mEndPos = endPos != null ? endPos : new Point();
+            mPopUpView.mStartScale = startScale;
+            mPopUpView.mEndScale = endScale;
+            mPopUpView.mStartCornerRadius = startCornerRadius;
+            mPopUpView.mEndCornerRadius = endCornerRadius;
+            mPopUpView.mAppBounds = appBounds != null ? appBounds : new Rect();
+            mPopUpView.mWindowCrop = windowCrop != null ? windowCrop : new Rect();
+            mPopUpView.mStartDragBounds = startDragBounds != null ? startDragBounds : new Rect();
         }
 
         /** @return the container that is changing. */
@@ -1154,6 +1207,7 @@ public final class TransitionInfo implements Parcelable {
             dest.writeTypedObject(mTopActivityCompatInfo, flags);
             dest.writeTypedObject(mAnimationOptions, flags);
             dest.writeStrongBinder(mTaskFragmentToken);
+            dest.writeTypedObject(mPopUpView, flags);
         }
 
         @NonNull
@@ -1245,6 +1299,89 @@ public final class TransitionInfo implements Parcelable {
             }
             sb.append('}');
             return sb.toString();
+        }
+
+        public static final class PopUpView implements Parcelable {
+            public Point mStartPos;
+            public Point mEndPos;
+            public float mStartScale;
+            public float mEndScale;
+            public float mStartCornerRadius;
+            public float mEndCornerRadius;
+            public Rect mAppBounds;
+            public Rect mWindowCrop;
+            public Rect mStartDragBounds;
+
+            public PopUpView() {
+                mStartPos = new Point();
+                mEndPos = new Point();
+                mAppBounds = new Rect();
+                mWindowCrop = new Rect();
+                mStartDragBounds = new Rect();
+            }
+
+            private PopUpView(Parcel in) {
+                mStartPos = new Point();
+                mEndPos = new Point();
+                mAppBounds = new Rect();
+                mWindowCrop = new Rect();
+                mStartDragBounds = new Rect();
+                mStartPos.readFromParcel(in);
+                mEndPos.readFromParcel(in);
+                mStartScale = in.readFloat();
+                mEndScale = in.readFloat();
+                mStartCornerRadius = in.readFloat();
+                mEndCornerRadius = in.readFloat();
+                mAppBounds.readFromParcel(in);
+                mWindowCrop.readFromParcel(in);
+                mStartDragBounds.readFromParcel(in);
+            }
+
+            @Override
+            public void writeToParcel(Parcel dest, int flags) {
+                mStartPos.writeToParcel(dest, flags);
+                mEndPos.writeToParcel(dest, flags);
+                dest.writeFloat(mStartScale);
+                dest.writeFloat(mEndScale);
+                dest.writeFloat(mStartCornerRadius);
+                dest.writeFloat(mEndCornerRadius);
+                mAppBounds.writeToParcel(dest, flags);
+                mWindowCrop.writeToParcel(dest, flags);
+                mStartDragBounds.writeToParcel(dest, flags);
+            }
+
+            @NonNull
+            public static final Creator<PopUpView> CREATOR =
+                    new Creator<PopUpView>() {
+                        @Override
+                        public PopUpView createFromParcel(Parcel in) {
+                            return new PopUpView(in);
+                        }
+
+                        @Override
+                        public PopUpView[] newArray(int size) {
+                            return new PopUpView[size];
+                        }
+                    };
+
+            @Override
+            public int describeContents() {
+                return 0;
+            }
+
+            @Override
+            public String toString() {
+                return "{mStartPos=" + mStartPos
+                        + " mEndPos=" + mEndPos
+                        + " mStartScale=" + mStartScale
+                        + " mEndScale=" + mEndScale
+                        + " mStartCornerRadius=" + mStartCornerRadius
+                        + " mEndCornerRadius=" + mEndCornerRadius
+                        + " mAppBounds=" + mAppBounds
+                        + " mWindowCrop=" + mWindowCrop
+                        + " mStartDragBounds=" + mStartDragBounds
+                        + "}";
+            }
         }
     }
 

@@ -20,4 +20,14 @@ public class ContextExt {
      * @see org.avium.hardware.SensorBlockManager
      */
     public static final String SENSOR_BLOCK_MANAGER_SERVICE = "sensor_block";
+
+    /**
+     * Use with {@link #getSystemService} to retrieve an
+     * {@link org.avium.app.AutostartManager} for managing per-app boot autostart rules.
+     *
+     * @hide
+     * @see #getSystemService
+     * @see org.avium.app.AutostartManager
+     */
+    public static final String AUTOSTART_MANAGER_SERVICE = "avium_autostart";
 }

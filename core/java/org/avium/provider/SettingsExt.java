@@ -18,4 +18,13 @@ public class SettingsExt {
          */
         public static final String SHAKE_SENSORS_BLACKLIST_CONFIG = "shake_sensors_blacklist_config";
     }
+
+    public static class Secure {
+        /**
+         * Per-user JSON map of autostart-blocked packages and their APK signing digests.
+         * @hide
+         */
+        public static final String AVIUM_AUTOSTART_BLOCKED_PACKAGES =
+                "avium_autostart_blocked_packages";
+    }
 }

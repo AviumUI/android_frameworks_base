@@ -46,6 +46,8 @@ import android.util.Slog;
 
 import com.android.internal.util.ArrayUtils;
 
+import org.avium.server.autostart.AutostartBroadcastHook;
+
 import java.util.Objects;
 
 /**
@@ -132,6 +134,14 @@ public class BroadcastSkipPolicy {
                 r.callingPid, r.resolvedType, receiverUid)) {
             return "Firewall blocked: broadcasting "
                     + broadcastDescription(r, component);
+        }
+        final String autostartSkip = AutostartBroadcastHook.getSkipReason(
+                r.intent, info.activityInfo.applicationInfo.packageName,
+                info.activityInfo.applicationInfo.uid,
+                UserHandle.getUserId(info.activityInfo.applicationInfo.uid),
+                info.activityInfo.applicationInfo);
+        if (autostartSkip != null) {
+            return autostartSkip;
         }
         int perm = checkComponentPermission(info.activityInfo.permission,
                 r.callingPid, r.callingUid, receiverUid, info.activityInfo.exported);
@@ -387,6 +397,12 @@ public class BroadcastSkipPolicy {
                     + " from " + r.callerPackage + " (pid=" + r.callingPid
                     + ", uid=" + r.callingUid + ") to " + filter.packageName + " through "
                     + filter;
+        }
+        final String autostartSkip = AutostartBroadcastHook.getSkipReason(
+                r.intent, filter.packageName, filter.owningUid, filter.owningUserId,
+                filter.receiverList.app != null ? filter.receiverList.app.info : null);
+        if (autostartSkip != null) {
+            return autostartSkip;
         }
         // Check that the sender has permission to send to this receiver
         if (filter.requiredPermission != null) {

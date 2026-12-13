@@ -29,16 +29,21 @@ import android.content.pm.ActivityInfo;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.content.res.Resources;
+import android.database.ContentObserver;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.Typeface;
 import android.graphics.drawable.AdaptiveIconDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
+import android.net.Uri;
+import android.os.Handler;
 import android.os.Trace;
 import android.os.UserHandle;
+import android.provider.Settings;
 import android.service.notification.StatusBarNotification;
 import android.text.TextUtils;
 import android.util.FloatProperty;
@@ -69,6 +74,7 @@ import com.android.systemui.util.drawable.DrawableSize;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
+import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 
@@ -139,6 +145,7 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
 
     private int mStatusBarIconDrawingSizeIncreased = 1;
     @VisibleForTesting int mStatusBarIconDrawingSize = 1;
+    @VisibleForTesting int mFixedSpaceSystemIconSize = 1;
 
     @VisibleForTesting int mOriginalStatusBarIconSize = 1;
     @VisibleForTesting int mNewStatusBarIconSize = 1;
@@ -148,6 +155,11 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
     @ViewDebug.ExportedProperty private String mSlot;
     @Nullable private StatusBarNotification mNotification;
     @Nullable private BundleEntry mBundleEntry;
+    private Drawable mNumberBackground;
+    private Paint mNumberPain;
+    private int mNumberX;
+    private int mNumberY;
+    private String mNumberText;
     private final boolean mBlocked;
     private Configuration mConfiguration;
     private boolean mNightMode;
@@ -182,6 +194,9 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
     private boolean mShowsConversation;
     private float mDozeAmount;
     private final NotificationDozeHelper mDozer;
+    private boolean mNewIconStyle;
+    private boolean mShowNotificationCount;
+    private SettingsObserver mSettingsObserver;
 
     public StatusBarIconView(Context context, String slot, StatusBarNotification sbn) {
         this(context, slot, sbn, false);
@@ -199,6 +214,14 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
         mDozer = new NotificationDozeHelper();
         mBlocked = blocked;
         mSlot = slot;
+        updateSettings();
+        setupSettingsObserver();
+        mNumberPain = new Paint();
+        mNumberPain.setTextAlign(Paint.Align.CENTER);
+        mNumberPain.setColor(context.getColor(R.color.notification_number_text_color));
+        mNumberPain.setAntiAlias(true);
+        mNumberPain.setTypeface(Typeface.DEFAULT_BOLD);
+        mNumberPain.setTextSize(8 * getResources().getDisplayMetrics().density);
         setNotification(sbn);
         setScaleType(ScaleType.CENTER);
         mConfiguration = new Configuration(context.getResources().getConfiguration());
@@ -211,19 +234,105 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
         setCropToPadding(true);
     }
 
+    private void updateSettings() {
+        mNewIconStyle = Settings.System.getIntForUser(getContext().getContentResolver(),
+            Settings.System.STATUSBAR_COLORED_ICONS, 0, UserHandle.USER_CURRENT) == 1;
+        mShowNotificationCount = Settings.System.getIntForUser(getContext().getContentResolver(),
+            Settings.System.STATUSBAR_NOTIF_COUNT, 0, UserHandle.USER_CURRENT) == 1;
+    }
+
+    private void setupSettingsObserver() {
+        if (mSettingsObserver == null) {
+            mSettingsObserver = new SettingsObserver(new Handler());
+            getContext().getContentResolver().registerContentObserver(
+                Settings.System.getUriFor(Settings.System.STATUSBAR_COLORED_ICONS),
+                false, mSettingsObserver, UserHandle.USER_ALL);
+            getContext().getContentResolver().registerContentObserver(
+                Settings.System.getUriFor(Settings.System.STATUSBAR_NOTIF_COUNT),
+                false, mSettingsObserver, UserHandle.USER_ALL);
+        }
+    }
+
+    private class SettingsObserver extends ContentObserver {
+        public SettingsObserver(Handler handler) {
+            super(handler);
+        }
+
+        @Override
+        public void onChange(boolean selfChange, Uri uri) {
+            boolean oldIconStyle = mNewIconStyle;
+            boolean oldShowCount = mShowNotificationCount;
+
+            updateSettings();
+
+            if (oldIconStyle != mNewIconStyle) {
+                post(() -> {
+                    updateDrawable();
+                    setStaticDrawableColor(mDrawableColor);
+                });
+            }
+
+            if (oldShowCount != mShowNotificationCount && mIcon != null) {
+                post(() -> set(mIcon, true));
+            }
+        }
+    }
+
+    public void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        if (mSettingsObserver != null) {
+            getContext().getContentResolver().unregisterContentObserver(mSettingsObserver);
+            mSettingsObserver = null;
+        }
+    }
+
     /** Should always be preceded by {@link #reloadDimens()} */
     @VisibleForTesting
     public void maybeUpdateIconScaleDimens() {
-        // We scale notification icons (on the left) plus icons on the right that explicitly
-        // want FIXED_SPACE.
-        boolean useNonSystemIconScaling = isShownWithNotifications()
-                || (mIcon != null && mIcon.shape == Shape.FIXED_SPACE);
-
-        if (useNonSystemIconScaling) {
+        if (isFixedSpaceSystemIcon()) {
+            updateIconScaleForFixedSpaceSystemIcon();
+        } else if (isShownWithNotifications()) {
             updateIconScaleForNonSystemIcons();
         } else {
             updateIconScaleForSystemIcons();
         }
+    }
+
+    private boolean isFixedSpaceSystemIcon() {
+        return !isShownWithNotifications()
+                && mIcon != null
+                && mIcon.shape == Shape.FIXED_SPACE;
+    }
+
+    private int getFixedSpaceSystemIconDrawingSize() {
+        return Math.round(mFixedSpaceSystemIconSize * mScaleToFitNewIconSize);
+    }
+
+    private void updateIconScaleForFixedSpaceSystemIcon() {
+        int drawingSize = getFixedSpaceSystemIconDrawingSize();
+        ViewGroup.LayoutParams lp = getLayoutParams();
+        int viewHeight = getHeight() > 0
+                ? Math.max(0, getHeight() - getPaddingTop() - getPaddingBottom())
+                : ((lp != null && lp.height > 0) ? lp.height : mNewStatusBarIconSize);
+        int viewWidth = getWidth() > 0
+                ? Math.max(0, getWidth() - getPaddingLeft() - getPaddingRight())
+                : drawingSize;
+        float iconScale = 1.0f;
+        if (getDrawable() != null && drawingSize > 0 && viewWidth > 0 && viewHeight > 0) {
+            int drawableWidth = getDrawable().getIntrinsicWidth();
+            int drawableHeight = getDrawable().getIntrinsicHeight();
+            if (drawableWidth > 0 && drawableHeight > 0) {
+                float fitScale = Math.min(
+                        (float) viewWidth / drawableWidth,
+                        (float) viewHeight / drawableHeight);
+                float maxFitted = Math.max(drawableWidth * fitScale, drawableHeight * fitScale);
+                if (maxFitted > drawingSize) {
+                    iconScale = drawingSize / maxFitted;
+                }
+            }
+        }
+        mIconScale = iconScale;
+        updatePivot();
     }
 
     private void updateIconScaleForNonSystemIcons() {
@@ -348,6 +457,8 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
                 res.getDimensionPixelSize(R.dimen.status_bar_icon_drawing_size_dark);
         mStatusBarIconDrawingSize =
                 res.getDimensionPixelSize(R.dimen.status_bar_icon_drawing_size);
+        mFixedSpaceSystemIconSize =
+                res.getDimensionPixelSize(R.dimen.status_bar_fixed_space_system_icon_size);
         if (applyRadius) {
             mDotRadius = mStaticDotRadius;
         }
@@ -400,31 +511,74 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
                 return false;
         }
     }
+
+    public void setIconStyle(boolean iconStyle) {
+        mNewIconStyle = iconStyle;
+    }
+
+    public void setShowCount(boolean showCount) {
+        mShowNotificationCount = showCount;
+    }
+
     /**
      * Returns whether the set succeeded.
      */
     public boolean set(StatusBarIcon icon) {
+        return set(icon, false);
+    }
+
+    public boolean updateIconForced() {
+        return set(mIcon, true);
+    }
+
+    private boolean set(StatusBarIcon icon, boolean force) {
         final boolean iconEquals = mIcon != null && equalIcons(mIcon.icon, icon.icon);
         final boolean levelEquals = iconEquals
                 && mIcon.iconLevel == icon.iconLevel;
         final boolean visibilityEquals = mIcon != null
                 && mIcon.visible == icon.visible;
+        final boolean numberEquals = mIcon != null
+                && mIcon.number == icon.number;
+        if (icon == null) {
+            return false;
+        }
+        final boolean shapeChanged = mIcon == null || mIcon.shape != icon.shape;
         mIcon = icon.clone();
         setContentDescription(icon.contentDescription);
-        if (!iconEquals) {
+        if (!iconEquals || force) {
             if (!updateDrawable(false /* no clear */)) return false;
             // we have to clear the grayscale tag since it may have changed
             setTag(R.id.icon_is_grayscale, null);
             // Maybe set scale based on icon height
             maybeUpdateIconScaleDimens();
+        } else if (shapeChanged) {
+            maybeUpdateIconScaleDimens();
         }
-        if (!levelEquals) {
+        if (!levelEquals || force) {
             setImageLevel(icon.iconLevel);
         }
-        if (icon.shape == Shape.FIXED_SPACE) {
+        if (!isShownWithNotifications()) {
+            setScaleType(icon.shape == Shape.FIXED_SPACE ? ScaleType.FIT_CENTER : ScaleType.CENTER);
+            // Wrap-content icons are measured at their painted size. Do not clip
+            // their intrinsic drawable before the outer canvas scale is applied.
+            setCropToPadding(icon.shape == Shape.FIXED_SPACE);
+        } else if (icon.shape == Shape.FIXED_SPACE) {
             setScaleType(ScaleType.FIT_CENTER);
         }
-        if (!visibilityEquals) {
+        if (!numberEquals || force) {
+            if (icon.number > 0 && mShowNotificationCount) {
+                if (mNumberBackground == null) {
+                    mNumberBackground = getContext().getResources().getDrawable(
+                            R.drawable.ic_notification_overlay);
+                }
+                placeNumber();
+            } else {
+                mNumberBackground = null;
+                mNumberText = null;
+            }
+            invalidate();
+        }
+        if (!visibilityEquals || force) {
             setVisibility(icon.visible && !mBlocked ? VISIBLE : GONE);
         }
         return true;
@@ -511,6 +665,19 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
 
     @Nullable
     private Drawable loadDrawable(Context context, StatusBarIcon statusBarIcon) {
+        Drawable icon;
+        String pkgName = statusBarIcon.pkg;
+        try {
+            icon = pkgName.contains("systemui") || !mNewIconStyle ?
+                                getIcon(context, statusBarIcon)
+                               : context.getPackageManager().getApplicationIcon(pkgName);
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            icon = getIcon(context, statusBarIcon);
+        }
+        return icon;
+    }
+
+    private Drawable getIcon(Context context, StatusBarIcon statusBarIcon) {
         if (statusBarIcon.preloadedIcon != null) {
             Drawable.ConstantState cached = statusBarIcon.preloadedIcon.getConstantState();
             if (cached != null) {
@@ -552,6 +719,17 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
     }
 
     @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (mNumberBackground != null) {
+            placeNumber();
+        }
+        if (isFixedSpaceSystemIcon()) {
+            updateIconScaleForFixedSpaceSystemIcon();
+        }
+    }
+
+    @Override
     public void onRtlPropertiesChanged(int layoutDirection) {
         super.onRtlPropertiesChanged(layoutDirection);
         if (!SceneContainerFlag.isEnabled()
@@ -565,12 +743,30 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
 
         if (!isShownWithNotifications()) {
-            // for system icons, calculated measured width from super is for image drawable real
-            // width (17dp). We may scale the image with font scale, so we also need to scale the
-            // measured width so that scaled measured width and image width would be fit.
             int measuredWidth = getMeasuredWidth();
             int measuredHeight = getMeasuredHeight();
-            setMeasuredDimension((int) (measuredWidth * mScaleToFitNewIconSize), measuredHeight);
+            if (mIcon != null && mIcon.shape == Shape.WRAP_CONTENT && getDrawable() != null) {
+                // System assets are scaled in onDraw, but ImageView measures their
+                // unscaled intrinsic width. Reserve the painted width so narrow
+                // icons (such as location) do not leave an invisible frame around them.
+                int paintedWidth = Math.round(getDrawable().getIntrinsicWidth() * mIconScale);
+                setMeasuredDimension(resolveSizeAndState(
+                        paintedWidth + getPaddingLeft() + getPaddingRight(),
+                        widthMeasureSpec, 0), measuredHeight);
+            } else if (isFixedSpaceSystemIcon()) {
+                // IconManager assigns FIXED_SPACE icons an exact mIconSize (22sp) layout width,
+                // which arrives here as MeasureSpec.EXACTLY. Measure directly to targetWidth
+                // (clamped only by AT_MOST) so mode/DND icons render at 12dp with tight spacing.
+                int targetWidth = getFixedSpaceSystemIconDrawingSize()
+                        + getPaddingLeft() + getPaddingRight();
+                int finalWidth = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.AT_MOST
+                        ? Math.min(targetWidth, MeasureSpec.getSize(widthMeasureSpec))
+                        : targetWidth;
+                setMeasuredDimension(finalWidth, measuredHeight);
+            } else {
+                setMeasuredDimension((int) (measuredWidth * mScaleToFitNewIconSize),
+                        measuredHeight);
+            }
         }
     }
 
@@ -586,6 +782,11 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
                     (float) px, (float) py);
             super.onDraw(canvas);
             canvas.restore();
+        }
+
+        if (mNumberBackground != null) {
+            mNumberBackground.draw(canvas);
+            canvas.drawText(mNumberText, mNumberX, mNumberY, mNumberPain);
         }
 
         if (mDotAppearAmount != 0.0f) {
@@ -613,6 +814,38 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
         super.debug(depth);
         Log.d("View", debugIndent(depth) + "slot=" + mSlot);
         Log.d("View", debugIndent(depth) + "icon=" + mIcon);
+    }
+
+    void placeNumber() {
+        final String str;
+        final int tooBig = getContext().getResources().getInteger(
+                R.integer.status_bar_notification_info_maxnum);
+        if (mIcon.number > tooBig) {
+            str = getContext().getResources().getString(
+                        R.string.status_bar_notification_info_overflow);
+        } else {
+            NumberFormat f = NumberFormat.getIntegerInstance();
+            str = f.format(mIcon.number);
+        }
+        mNumberText = str;
+        final int w = getWidth();
+        final int h = getHeight();
+        final Rect r = new Rect();
+        mNumberPain.getTextBounds(str, 0, str.length(), r);
+        final int tw = r.right - r.left;
+        final int th = r.bottom - r.top;
+        mNumberBackground.getPadding(r);
+        int dw = r.left + tw + r.right;
+        if (dw < mNumberBackground.getMinimumWidth()) {
+            dw = mNumberBackground.getMinimumWidth();
+        }
+        mNumberX = w-r.right-((dw-r.right-r.left)/2);
+        int dh = r.top + th + r.bottom;
+        if (dh < mNumberBackground.getMinimumWidth()) {
+            dh = mNumberBackground.getMinimumWidth();
+        }
+        mNumberY = h-r.bottom-((dh-r.top-th-r.bottom)/2);
+        mNumberBackground.setBounds(w-dw, h-dh, w, h);
     }
 
     @Override

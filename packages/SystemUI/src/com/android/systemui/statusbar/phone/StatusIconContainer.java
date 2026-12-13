@@ -16,7 +16,6 @@
 
 package com.android.systemui.statusbar.phone;
 
-import static com.android.systemui.statusbar.StatusBarIconView.STATE_DOT;
 import static com.android.systemui.statusbar.StatusBarIconView.STATE_HIDDEN;
 import static com.android.systemui.statusbar.StatusBarIconView.STATE_ICON;
 
@@ -32,6 +31,7 @@ import android.util.AttributeSet;
 import android.util.Log;
 import android.view.View;
 
+import com.android.app.animation.Interpolators;
 import com.android.keyguard.AlphaOptimizedLinearLayout;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.StatusIconDisplayable;
@@ -58,17 +58,9 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
     private static final boolean DEBUG_OVERFLOW = false;
     // Max 8 status icons including battery
     private static final int MAX_ICONS = 7;
-    private static final int MAX_DOTS = 1;
 
-    private int mDotPadding;
     private int mIconSpacing;
-    private int mStaticDotDiameter;
-    private int mUnderflowWidth;
-    private int mUnderflowStart = 0;
-    // Whether or not we can draw into the underflow space
-    private boolean mNeedsUnderflow;
-    // Individual StatusBarIconViews draw their etc dots centered in this width
-    private int mIconDotFrameWidth;
+    private int mEffectiveIconSpacing;
     private boolean mQsExpansionTransitioning;
     private boolean mShouldRestrictIcons = true;
     // Used to count which states want to be visible during layout
@@ -109,14 +101,7 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
     }
 
     private void reloadDimens() {
-        // This is the same value that StatusBarIconView uses
-        mIconDotFrameWidth = getResources().getDimensionPixelSize(
-                com.android.internal.R.dimen.status_bar_icon_size_sp);
-        mDotPadding = getResources().getDimensionPixelSize(R.dimen.overflow_icon_dot_padding);
         mIconSpacing = getResources().getDimensionPixelSize(R.dimen.status_bar_system_icon_spacing);
-        int radius = getResources().getDimensionPixelSize(R.dimen.overflow_dot_radius);
-        mStaticDotDiameter = 2 * radius;
-        mUnderflowWidth = mIconDotFrameWidth + (MAX_DOTS - 1) * (mStaticDotDiameter + mDotPadding);
     }
 
     @Override
@@ -148,11 +133,6 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
 
             // Show bounding box
             canvas.drawRect(getPaddingStart(), 0, getWidth() - getPaddingEnd(), getHeight(), paint);
-
-            // Show etc box
-            paint.setColor(Color.GREEN);
-            canvas.drawRect(
-                    mUnderflowStart, 0, mUnderflowStart + mUnderflowWidth, getHeight(), paint);
         }
     }
 
@@ -172,30 +152,42 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
         }
 
         int visibleCount = mMeasureViews.size();
-        int maxVisible = visibleCount <= MAX_ICONS ? MAX_ICONS : MAX_ICONS - 1;
-        int totalWidth = mPaddingLeft + mPaddingRight;
-        boolean trackWidth = true;
+        int paddingWidth = mPaddingLeft + mPaddingRight;
 
         // Measure all children so that they report the correct width
         int childWidthSpec = MeasureSpec.makeMeasureSpec(specWidth, MeasureSpec.UNSPECIFIED);
-        mNeedsUnderflow = mShouldRestrictIcons && visibleCount > MAX_ICONS;
+        int maxCandidates = mShouldRestrictIcons
+                ? Math.min(visibleCount, MAX_ICONS) : visibleCount;
+        int fitCount = 0;
+        int fitContentWidth = 0;
+        boolean canFitMore = true;
         for (int i = 0; i < visibleCount; i++) {
-            // Walking backwards
+            // Walking backwards (end -> start, highest priority icons first)
             View child = mMeasureViews.get(visibleCount - i - 1);
             measureChild(child, childWidthSpec, heightMeasureSpec);
-            int spacing = i == visibleCount - 1 ? 0 : mIconSpacing;
-            if (mShouldRestrictIcons) {
-                if (i < maxVisible && trackWidth) {
-                    totalWidth += getViewTotalMeasuredWidth(child) + spacing;
-                } else if (trackWidth) {
-                    // We've hit the icon limit; add space for dots
-                    totalWidth += mUnderflowWidth;
-                    trackWidth = false;
+            if (i < maxCandidates && canFitMore) {
+                int childWidth = getViewTotalMeasuredWidth(child);
+                if (widthMode == MeasureSpec.UNSPECIFIED
+                        || paddingWidth + fitContentWidth + childWidth <= specWidth) {
+                    fitContentWidth += childWidth;
+                    fitCount++;
+                } else {
+                    canFitMore = false;
                 }
-            } else {
-                totalWidth += getViewTotalMeasuredWidth(child) + spacing;
             }
         }
+        int gaps = Math.max(0, fitCount - 1);
+        // Adaptively tighten gaps as icons appear, even when wrap_content still has room.
+        // Position animations below interpolate changes to this measured spacing.
+        mEffectiveIconSpacing = Math.round(mIconSpacing * Math.min(1f,
+                3f / Math.max(1, fitCount)));
+        if (widthMode != MeasureSpec.UNSPECIFIED && gaps > 0) {
+            // Compress spacing down to zero before hiding overflowing icons directly. Use the
+            // same spacing during layout so a width change cannot shift icons outside the bounds.
+            int available = Math.max(0, specWidth - paddingWidth - fitContentWidth);
+            mEffectiveIconSpacing = Math.min(mEffectiveIconSpacing, available / gaps);
+        }
+        int totalWidth = paddingWidth + fitContentWidth + gaps * mEffectiveIconSpacing;
         setMeasuredDimension(
                 getMeasuredWidth(widthMode, specWidth, totalWidth),
                 getMeasuredHeight(heightMeasureSpec, mMeasureViews));
@@ -215,15 +207,10 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
 
     private int getMeasuredWidth(int widthMode, int specWidth, int totalWidth) {
         if (widthMode == MeasureSpec.EXACTLY) {
-            if (!mNeedsUnderflow && totalWidth > specWidth) {
-                mNeedsUnderflow = true;
-            }
             return specWidth;
+        } else if (widthMode == MeasureSpec.AT_MOST) {
+            return Math.min(specWidth, totalWidth);
         } else {
-            if (widthMode == MeasureSpec.AT_MOST && totalWidth > specWidth) {
-                mNeedsUnderflow = true;
-                totalWidth = specWidth;
-            }
             return totalWidth;
         }
     }
@@ -324,8 +311,10 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
         float contentStart = getPaddingStart();
         int childCount = getChildCount();
         // Underflow === don't show content until that index
-        if (DEBUG) Log.d(TAG, "calculateIconTranslations: start=" + translationX
-                + " width=" + width + " underflow=" + mNeedsUnderflow);
+        if (DEBUG) {
+            Log.d(TAG, "calculateIconTranslations: start=" + translationX
+                    + " width=" + width + " spacing=" + mEffectiveIconSpacing);
+        }
 
         // Collect all of the states which want to be visible
         for (int i = childCount - 1; i >= 0; i--) {
@@ -347,48 +336,27 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
             childState.setXTranslation(translationX);
             mLayoutStates.add(0, childState);
 
-            // Shift translationX over by mIconSpacing for the next view.
-            translationX -= mIconSpacing;
+            // Leave the measured gap for the next visible view.
+            translationX -= mEffectiveIconSpacing;
         }
 
-        // Show either 1-MAX_ICONS icons, or (MAX_ICONS - 1) icons + overflow
+        // Hide overflowing icons directly without showing an overflow dot.
         int totalVisible = mLayoutStates.size();
-        int maxVisible = totalVisible <= MAX_ICONS ? MAX_ICONS : MAX_ICONS - 1;
-
-        // Init mUnderflowStart value with the offset to let the dot be placed next to battery icon.
-        // This is to prevent if the underflow happens at rightest(totalVisible - 1) child then
-        // break the for loop with mUnderflowStart staying 0(initial value), causing the dot be
-        // placed at the leftest side.
-        mUnderflowStart = (int) Math.max(contentStart, width - getPaddingEnd() - mUnderflowWidth);
         int visible = 0;
-        int firstUnderflowIndex = -1;
+        int firstHiddenIndex = -1;
         for (int i = totalVisible - 1; i >= 0; i--) {
             StatusIconState state = mLayoutStates.get(i);
-            // Allow room for underflow if we found we need it in onMeasure
-            if ((mNeedsUnderflow && (state.getXTranslation() < (contentStart + mUnderflowWidth)))
-                    || (mShouldRestrictIcons && (visible >= maxVisible))) {
-                firstUnderflowIndex = i;
+            if (state.getXTranslation() < contentStart
+                    || (mShouldRestrictIcons && visible >= MAX_ICONS)) {
+                firstHiddenIndex = i;
                 break;
             }
-            mUnderflowStart = (int) Math.max(
-                    contentStart, state.getXTranslation() - mUnderflowWidth - mIconSpacing);
             visible++;
         }
 
-        if (firstUnderflowIndex != -1) {
-            int totalDots = 0;
-            int dotWidth = mStaticDotDiameter + mDotPadding;
-            int dotOffset = mUnderflowStart + mUnderflowWidth - mIconDotFrameWidth;
-            for (int i = firstUnderflowIndex; i >= 0; i--) {
-                StatusIconState state = mLayoutStates.get(i);
-                if (totalDots < MAX_DOTS) {
-                    state.setXTranslation(dotOffset);
-                    state.visibleState = STATE_DOT;
-                    dotOffset -= dotWidth;
-                    totalDots++;
-                } else {
-                    state.visibleState = STATE_HIDDEN;
-                }
+        if (firstHiddenIndex != -1) {
+            for (int i = firstHiddenIndex; i >= 0; i--) {
+                mLayoutStates.get(i).visibleState = STATE_HIDDEN;
             }
         }
 
@@ -407,8 +375,8 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
             View child = getChildAt(i);
             StatusIconState vs = getViewStateFromChild(child);
             if (vs != null) {
-                vs.applyToView(child);
                 vs.qsExpansionTransitioning = mQsExpansionTransitioning;
+                vs.applyToView(child);
             }
         }
     }
@@ -431,12 +399,14 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
         return (StatusIconState) child.getTag(R.id.status_bar_view_state_tag);
     }
 
+    // View width already includes padding. Counting it twice creates phantom gaps,
+    // particularly for connectivity icons, and makes overflow occur too early.
     private static int getViewTotalMeasuredWidth(View child) {
-        return child.getMeasuredWidth() + child.getPaddingStart() + child.getPaddingEnd();
+        return child.getMeasuredWidth();
     }
 
     private static int getViewTotalWidth(View child) {
-        return child.getWidth() + child.getPaddingStart() + child.getPaddingEnd();
+        return child.getWidth();
     }
 
     /** A {@link ViewState} that also stores the icon's visibility state. */
@@ -452,7 +422,7 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
         public boolean qsExpansionTransitioning = false;
 
         // How far we are from the end of the view actually is the most relevant for animation
-        float distanceToViewEnd = -1;
+        float mDistanceToViewEnd = -1;
 
         @Override
         public void applyToView(View view) {
@@ -471,8 +441,8 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
             boolean animateVisibility = true;
 
             // Figure out which properties of the state transition (if any) we need to animate
-            if (justAdded
-                    || icon.getVisibleState() == STATE_HIDDEN && visibleState == STATE_ICON) {
+            if (visibleState == STATE_ICON
+                    && (justAdded || icon.getVisibleState() == STATE_HIDDEN)) {
                 // Icon is appearing, fade it in by putting it where it will be and animating alpha
                 super.applyToView(view);
                 view.setAlpha(0.f);
@@ -486,7 +456,7 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
                     // all other transitions (to/from dot, etc)
                     animationProperties = ANIMATE_ALL_PROPERTIES;
                 }
-            } else if (visibleState != STATE_HIDDEN && distanceToViewEnd != currentDistanceToEnd) {
+            } else if (visibleState != STATE_HIDDEN && mDistanceToViewEnd != currentDistanceToEnd) {
                 // Visibility isn't changing, just animate position
                 animationProperties = X_ANIMATION_PROPERTIES;
             }
@@ -500,7 +470,7 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
 
             qsExpansionTransitioning = false;
             justAdded = false;
-            distanceToViewEnd = currentDistanceToEnd;
+            mDistanceToViewEnd = currentDistanceToEnd;
 
         }
     }
@@ -512,7 +482,8 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
         public AnimationFilter getAnimationFilter() {
             return mAnimationFilter;
         }
-    }.setDuration(200).setDelay(50);
+    }.setDuration(160).setDelay(0)
+            .setCustomInterpolator(View.ALPHA, Interpolators.LINEAR_OUT_SLOW_IN);
 
     private static final AnimationProperties X_ANIMATION_PROPERTIES = new AnimationProperties() {
         private AnimationFilter mAnimationFilter = new AnimationFilter().animateX();
@@ -521,7 +492,8 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
         public AnimationFilter getAnimationFilter() {
             return mAnimationFilter;
         }
-    }.setDuration(200);
+    }.setDuration(180)
+            .setCustomInterpolator(View.TRANSLATION_X, Interpolators.FAST_OUT_SLOW_IN);
 
     private static final AnimationProperties ANIMATE_ALL_PROPERTIES = new AnimationProperties() {
         private AnimationFilter mAnimationFilter = new AnimationFilter().animateX().animateY()

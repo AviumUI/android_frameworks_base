@@ -1200,31 +1200,46 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
     private void buildFinishTransaction(SurfaceControl.Transaction t, TransitionInfo info,
             DisplayContent[] participantDisplays) {
         for (int i = mTargets.size() - 1; i >= 0; --i) {
-            final WindowContainer<?> target = mTargets.get(i).mContainer;
+            final ChangeInfo targetInfo = mTargets.get(i);
+            final WindowContainer<?> target = targetInfo.mContainer;
             if (target.getParent() == null) continue;
             final SurfaceControl targetLeash = getLeashSurface(target, null /* t */);
             final SurfaceControl origParent = getOrigParentSurface(target);
-            if ((mTargets.get(i).mFlags & ChangeInfo.FLAG_CHANGE_SHOULD_SKIP_TRANSITIONS) != 0) {
-                if (mTargets.get(i).mIsKeyguardGoingAway) {
+            if ((targetInfo.mFlags & ChangeInfo.FLAG_CHANGE_SHOULD_SKIP_TRANSITIONS) != 0) {
+                if (targetInfo.mIsKeyguardGoingAway) {
                     t.reparent(targetLeash, origParent);
                     t.setLayer(targetLeash, target.getLastLayer());
                 }
                 if (DEBUG_POP_UP) {
-                    Slog.d(TAG, "skip buildFinishTransaction, target=" + mTargets.get(i));
+                    Slog.d(TAG, "skip buildFinishTransaction, target=" + targetInfo);
                 }
                 continue;
             }
             // Ensure surfaceControls are re-parented back into the hierarchy.
             t.reparent(targetLeash, origParent);
             t.setLayer(targetLeash, target.getLastLayer());
-            t.setCornerRadius(targetLeash, 0);
             t.setShadowRadius(targetLeash, 0);
+            final Task task = target.asTask();
+            if (task != null && task.isRootTask() && task.mRemoteToken != null
+                    && task.getWindowConfiguration().isPinnedExtWindowMode()
+                    && !WindowConfiguration.isPinnedExtWindowMode(targetInfo.mWindowingMode)) {
+                final TransitionInfo.Change change =
+                        info.getChange(task.mRemoteToken.toWindowContainerToken());
+                final TaskWindowSurfaceInfo surfaceInfo =
+                        task.mWindowContainerExt.getTaskWindowSurfaceInfo();
+                if (change != null && change.getMode() == TRANSIT_TO_FRONT && surfaceInfo != null) {
+                    // The PopUp runner has no TO_FRONT animation to restore this transform.
+                    surfaceInfo.applyPinnedSurfaceGeometryForTransition(t, targetLeash);
+                    continue;
+                }
+            }
+            t.setCornerRadius(targetLeash, 0);
             t.setAlpha(targetLeash, 1);
             // For config-at-end, the end-transform will be reset after the config is actually
             // applied in the client (since the transform depends on config). The other properties
             // remain here because shell might want to persistently override them.
             if (target.asActivityRecord() == null
-                    || (mTargets.get(i).mFlags & ChangeInfo.FLAG_CHANGE_CONFIG_AT_END) == 0) {
+                    || (targetInfo.mFlags & ChangeInfo.FLAG_CHANGE_CONFIG_AT_END) == 0) {
                 resetSurfaceTransform(t, target, targetLeash);
             }
         }

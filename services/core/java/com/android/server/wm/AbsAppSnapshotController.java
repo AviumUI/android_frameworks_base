@@ -163,6 +163,9 @@ abstract class AbsAppSnapshotController<TYPE extends WindowContainer<?>,
      */
     @VisibleForTesting
     SnapshotSupplier captureSnapshot(TYPE source, boolean allowAppTheme) {
+        if (source.getWindowConfiguration().isPopUpWindowMode()) {
+            return null;
+        }
         final SnapshotSupplier supplier = new SnapshotSupplier();
         switch (getSnapshotMode(source)) {
             case SNAPSHOT_MODE_APP_THEME:
@@ -192,6 +195,9 @@ abstract class AbsAppSnapshotController<TYPE extends WindowContainer<?>,
             return null;
         }
         final SnapshotSupplier supplier = captureSnapshot(source, allowAppTheme);
+        if (supplier == null) {
+            return null;
+        }
         supplier.setConsumer(t -> {
             synchronized (mService.mGlobalLock) {
                 if (!source.isAttached()) {

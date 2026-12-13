@@ -1121,7 +1121,7 @@ class TransitionController {
         transition.collectVisibleChange(wc);
         // Collect all visible tasks.
         wc.forAllLeafTasks(task -> {
-            if (task.isVisible()) {
+            if (task.isVisible() && !task.getWindowConfiguration().isPopUpWindowMode()) {
                 transition.collect(task);
             }
         }, true /* traverseTopToBottom */);
@@ -1237,6 +1237,7 @@ class TransitionController {
             mAtm.mWindowManager.mAnimator.addSurfaceVisibilityUpdate(
                     record.mTargets.get(i).mContainer);
         }
+        PopUpViewManagerInternal.get().onFinishTransition();
     }
 
     /** Called by {@link Transition#finishTransition} if it committed invisible to any activities */

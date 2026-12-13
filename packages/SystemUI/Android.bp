@@ -514,6 +514,7 @@ android_library {
     }),
     defaults: ["SystemUI-srcs-defaults"],
     static_libs: [
+        "avium-popupview-shell",
         "//frameworks/libs/systemui/mechanics/compose:mechanics-compose",
         "//frameworks/libs/systemui:SystemUI-compile-constants",
         "//frameworks/libs/systemui:com_android_systemui_shared_flags_lib",

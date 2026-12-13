@@ -185,6 +185,10 @@ abstract class CrossActivityBackAnimation(
             )
             return
         }
+        if (enteringTarget?.windowConfiguration?.isPopUpWindowMode() == true
+            || closingTarget?.windowConfiguration?.isPopUpWindowMode() == true) {
+            return
+        }
         swipeEdge = backMotionEvent.swipeEdge
         triggerBack = backMotionEvent.triggerBack
         initialTouchPos.set(backMotionEvent.touchX, backMotionEvent.touchY)

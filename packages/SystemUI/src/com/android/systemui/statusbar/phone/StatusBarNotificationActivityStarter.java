@@ -17,6 +17,7 @@
 package com.android.systemui.statusbar.phone;
 
 import static android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED;
+import static android.app.WindowConfiguration.WINDOWING_MODE_MINI_WINDOW_EXT;
 import static android.service.notification.NotificationListenerService.REASON_CLICK;
 
 import static com.android.systemui.statusbar.phone.ActivityStarterUtilsKt.addCookieIfNeeded;
@@ -166,6 +167,13 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
     private final NotificationLaunchAnimatorControllerProvider mNotificationAnimationProvider;
     private final PowerInteractor mPowerInteractor;
     private final UserTracker mUserTracker;
+    private final org.avium.systemui.popupview.PopUpViewController mPopUpViewController;
+    private final UserTracker.Callback mPopUpUserChangedCallback = new UserTracker.Callback() {
+        @Override
+        public void onUserChanged(int newUser, @NonNull Context userContext) {
+            mPopUpViewController.onUserChanged(newUser);
+        }
+    };
     private final FrameworkStatsLogWrapper mFrameworkStatsLogWrapper;
     private final OnUserInteractionCallback mOnUserInteractionCallback;
 
@@ -245,6 +253,9 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
         mNotificationAnimationProvider = notificationAnimationProvider;
         mPowerInteractor = powerInteractor;
         mUserTracker = userTracker;
+        mPopUpViewController = new org.avium.systemui.popupview.PopUpViewController(
+                context, mainThreadHandler, userTracker.getUserId());
+        mUserTracker.addCallback(mPopUpUserChangedCallback, mainThreadHandler::post);
         mFrameworkStatsLogWrapper = frameworkStatsLogWrapper;
 
         launchFullScreenIntentProvider.registerListener(entry -> launchFullScreenIntent(entry));
@@ -570,23 +581,37 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
   private int sendPendingIntent(
       PendingIntent intent, Intent fillInIntent, Bundle options, NotificationEntry entry)
       throws PendingIntent.CanceledException {
+        mPopUpViewController.onConfigChanged(mContext.getResources().getConfiguration());
+        final String pkg = entry.getSbn().getPackageName();
+        final boolean useMiniWindow = !mKeyguardStateController.isShowing()
+                && mPopUpViewController.shouldJumpNotificationWithPopUp(pkg);
+        if (useMiniWindow) {
+            final ActivityOptions popUpOptions = options != null
+                    ? ActivityOptions.fromBundle(options)
+                    : ActivityOptions.makeBasic();
+            popUpOptions.setLaunchWindowingMode(WINDOWING_MODE_MINI_WINDOW_EXT);
+            options = popUpOptions.toBundle();
+        }
+        final Bundle finalOptions = options;
 
         if (Flags.asyncNotificationLaunchIpc()) {
             mUiBgExecutor.execute(() -> {
                 try {
                     int result = intent.sendAndReturnResult(mContext, 0, fillInIntent,
-                            null, null, null, options);
+                            null, null, null, finalOptions);
                     mLogger.logSendPendingIntent(entry, intent, result);
                 } catch (PendingIntent.CanceledException e) {
                     mLogger.logSendingIntentFailed(e);
                 }
             });
-            return ActivityManager.START_SUCCESS;
+            return useMiniWindow
+                    ? ActivityManager.START_DELIVERED_TO_TOP
+                    : ActivityManager.START_SUCCESS;
         } else {
             int result = intent.sendAndReturnResult(mContext, 0, fillInIntent,
-                    null, null, null, options);
+                    null, null, null, finalOptions);
             mLogger.logSendPendingIntent(entry, intent, result);
-            return result;
+            return useMiniWindow ? ActivityManager.START_DELIVERED_TO_TOP : result;
         }
     }
 

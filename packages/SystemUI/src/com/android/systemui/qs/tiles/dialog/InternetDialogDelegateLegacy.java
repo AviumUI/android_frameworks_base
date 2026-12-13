@@ -51,6 +51,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import com.android.settingslib.Utils;
 
 import androidx.annotation.MainThread;
 import androidx.annotation.NonNull;
@@ -166,6 +167,11 @@ public class InternetDialogDelegateLegacy implements
     private TextView mAirplaneModeSummaryText;
     private CompoundButton mMobileDataToggle;
     private View mMobileToggleDivider;
+    private LinearLayout mFivegLayout;
+    private ImageView mFivegIcon;
+    private TextView mFivegTitleText;
+    private CompoundButton mFivegToggle;
+    private View mFivegToggleDivider;
     private CompoundButton mWiFiToggle;
     private Button mDoneButton;
 
@@ -207,6 +213,9 @@ public class InternetDialogDelegateLegacy implements
     private TroubleshootingViewModel mTroubleshootingViewModel;
     private Job mTroubleshootingJob;
     private final JavaAdapter mJavaAdapter;
+
+    // 5g toggle
+    private final boolean mShouldShowFivegToggle;
 
     @AssistedFactory
     public interface Factory {
@@ -268,6 +277,7 @@ public class InternetDialogDelegateLegacy implements
                 userRepository,
                 mTroubleshootingViewModel);
         mJavaAdapter = javaAdapter;
+        mShouldShowFivegToggle = mInternetDetailsContentController.isFivegSupported();
     }
 
     @Override
@@ -341,6 +351,11 @@ public class InternetDialogDelegateLegacy implements
         mAirplaneModeSummaryText = mDialogView.requireViewById(R.id.airplane_mode_summary);
         mMobileToggleDivider = mDialogView.requireViewById(R.id.mobile_toggle_divider);
         mMobileDataToggle = mDialogView.requireViewById(R.id.mobile_toggle);
+        mFivegLayout = mDialogView.requireViewById(R.id.fiveg_layout);
+        mFivegIcon = mDialogView.requireViewById(R.id.fiveg_icon);
+        mFivegTitleText = mDialogView.requireViewById(R.id.fiveg_title);
+        mFivegToggleDivider = mDialogView.requireViewById(R.id.fiveg_toggle_divider);
+        mFivegToggle = mDialogView.requireViewById(R.id.fiveg_toggle);
         mWiFiToggle = mDialogView.requireViewById(R.id.wifi_toggle);
         mBackgroundOn = context.getDrawable(R.drawable.settingslib_switch_bar_bg_on);
         mInternetDialogTitle.setText(getDialogTitleText());
@@ -392,6 +407,8 @@ public class InternetDialogDelegateLegacy implements
         mLifecycleRegistry.setCurrentState(Lifecycle.State.DESTROYED);
         mMobileNetworkLayout.setOnClickListener(null);
         mMobileNetworkLayout.setOnLongClickListener(null);
+        mMobileDataToggle.setOnClickListener(null);
+        mFivegToggle.setOnCheckedChangeListener(null);
         mMobileDataToggle.setOnClickListener(null);
         mConnectedWifListLayout.setOnClickListener(null);
         if (mSecondaryMobileNetworkLayout != null) {
@@ -450,6 +467,11 @@ public class InternetDialogDelegateLegacy implements
 
         updateEthernet(internetContent);
         setMobileDataLayout(internetContent);
+        final boolean showFiveg = mShouldShowFivegToggle && mCanConfigMobileData
+                && internetContent.mHasActiveSubIdOnDds;
+        mFivegLayout.setVisibility(showFiveg ? View.VISIBLE : View.GONE);
+        mFivegToggle.setChecked(internetContent.mIsFivegEnabled);
+        mFivegToggle.setEnabled(showFiveg && !internetContent.mIsAirplaneModeEnabled);
 
         if (!mCanConfigWifi) {
             return;
@@ -477,6 +499,8 @@ public class InternetDialogDelegateLegacy implements
         internetContent.mIsWifiEnabled = mInternetDetailsContentController.isWifiEnabled();
         internetContent.mHasActiveSubIdOnDds =
                 mInternetDetailsContentController.hasActiveSubIdOnDds();
+        internetContent.mIsFivegEnabled = internetContent.mHasActiveSubIdOnDds
+                && mInternetDetailsContentController.isFivegEnabled();
         internetContent.mIsDeviceLocked = mInternetDetailsContentController.isDeviceLocked();
         internetContent.mIsWifiScanEnabled = mInternetDetailsContentController.isWifiScanEnabled();
         internetContent.mActiveAutoSwitchNonDdsSubId =
@@ -496,6 +520,8 @@ public class InternetDialogDelegateLegacy implements
         internetContent.mInternetDialogTitleString = getDialogTitleText();
         internetContent.mInternetDialogSubTitle = getSubtitleText();
         internetContent.mIsWifiEnabled = mInternetDetailsContentController.isWifiEnabled();
+        internetContent.mIsFivegEnabled = internetContent.mHasActiveSubIdOnDds
+                && mInternetDetailsContentController.isFivegEnabled();
         internetContent.mIsDeviceLocked = mInternetDetailsContentController.isDeviceLocked();
         return internetContent;
     }
@@ -537,6 +563,21 @@ public class InternetDialogDelegateLegacy implements
                 mInternetDetailsContentController.setMobileDataEnabled(
                         dialog.getContext(), mDefaultDataSubId, isChecked, false);
             }
+        });
+        mFivegToggle.setOnClickListener(v -> {
+            final boolean enabled = mFivegToggle.isChecked();
+            mFivegToggle.setEnabled(false);
+            mBackgroundExecutor.execute(() -> {
+                try {
+                    mInternetDetailsContentController.setFivegEnabled(enabled);
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "Unable to change 5G network preference", e);
+                } finally {
+                    // The telephony USER policy is the persisted source of truth. Read it back
+                    // even if the modem does not emit a service-state change immediately.
+                    mDataInternetContent.postValue(getInternetContent(true));
+                }
+            });
         });
         mConnectedWifListLayout.setOnClickListener(this::onClickConnectedWifi);
         mSeeAllLayout.setOnClickListener(this::onClickSeeMoreButton);
@@ -780,6 +821,14 @@ public class InternetDialogDelegateLegacy implements
                         R.style.TextAppearance_InternetDialog_Active
                         : R.style.TextAppearance_InternetDialog);
                 mMobileSummaryText.setTextAppearance(secondaryRes);
+                mFivegIcon.getDrawable().setTint(
+                        isNetworkConnected
+                                ? context.getColor(R.color.connected_network_primary_color)
+                                : Utils.getColorAttrDefaultColor(
+                                        context, android.R.attr.textColorTertiary));
+                mFivegTitleText.setTextAppearance(isNetworkConnected
+                        ? R.style.TextAppearance_InternetDialog_Active
+                        : R.style.TextAppearance_InternetDialog);
             }
 
             if (mSecondaryMobileNetworkLayout != null) {
@@ -1194,6 +1243,7 @@ public class InternetDialogDelegateLegacy implements
         boolean mIsCarrierNetworkActive = false;
         boolean mIsWifiEnabled = false;
         boolean mHasActiveSubIdOnDds = false;
+        boolean mIsFivegEnabled = false;
         boolean mIsDeviceLocked = false;
         boolean mIsWifiScanEnabled = false;
         int mActiveAutoSwitchNonDdsSubId = SubscriptionManager.INVALID_SUBSCRIPTION_ID;

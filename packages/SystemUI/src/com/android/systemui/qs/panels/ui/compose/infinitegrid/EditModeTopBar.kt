@@ -62,6 +62,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.android.systemui.common.ui.icons.MoreVert
@@ -130,7 +131,7 @@ fun EditModeExpandableTopBar(
 private fun Title(style: TextStyle, modifier: Modifier = Modifier) {
     Text(
         text = stringResource(id = R.string.qs_edit_tiles),
-        style = style,
+        style = style.copy(fontWeight = FontWeight.Bold),
         modifier = modifier.semantics { heading() },
         overflow = TextOverflow.Ellipsis,
         maxLines = 2,

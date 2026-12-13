@@ -82,6 +82,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.android.compose.modifiers.fadedEndEdge
@@ -223,7 +224,8 @@ fun LargeTileLabels(
     Column(verticalArrangement = Arrangement.Center, modifier = modifier) {
         TileLabel(
             text = label,
-            style = MaterialTheme.typography.titleSmallEmphasized,
+            style =
+                MaterialTheme.typography.titleSmallEmphasized.copy(fontWeight = FontWeight.Bold),
             color = { animatedLabelColor },
             isVisible = isVisible,
         )

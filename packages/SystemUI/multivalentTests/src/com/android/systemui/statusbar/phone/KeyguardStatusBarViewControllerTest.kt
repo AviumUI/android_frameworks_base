@@ -715,6 +715,20 @@ class KeyguardStatusBarViewControllerTest : SysuiTestCase() {
         assertThat(keyguardStatusBarView.visibility).isEqualTo(View.INVISIBLE)
     }
 
+    @Test
+    @DisableSceneContainer
+    fun updateViewStateWithExplicitAlpha_cancelsRunningAnimationAndResetsAnimateAlpha() {
+        controller.onViewAttached()
+        updateStateToKeyguard()
+
+        controller.animateKeyguardStatusBarIn()
+        controller.updateViewState(1f, View.VISIBLE)
+        controller.updateViewState()
+
+        assertThat(keyguardStatusBarView.visibility).isEqualTo(View.VISIBLE)
+        assertThat(keyguardStatusBarView.alpha).isEqualTo(1f)
+    }
+
     @DisableSceneContainer
     @DisableFlags(Flags.FLAG_GLANCEABLE_HUB_V2)
     fun animateToGlanceableHub_v2Disabled_affectsAlpha() =

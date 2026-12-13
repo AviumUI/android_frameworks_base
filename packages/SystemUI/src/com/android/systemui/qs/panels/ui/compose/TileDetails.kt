@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -224,7 +225,10 @@ fun TileDetails(
                         text = title,
                         modifier = Modifier.align(Alignment.CenterVertically),
                         textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        style =
+                            MaterialTheme.typography.titleMediumEmphasized.copy(
+                                fontWeight = FontWeight.Bold
+                            ),
                         color = colors.onSurface,
                     )
                     if (showSettings) {

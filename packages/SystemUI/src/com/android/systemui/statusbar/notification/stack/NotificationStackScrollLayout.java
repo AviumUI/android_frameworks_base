@@ -349,6 +349,11 @@ public class NotificationStackScrollLayout
         requestChildrenUpdate();
     }
 
+    /** True while the stack is hosted inside the custom lockscreen notification drawer. */
+    public boolean isLockscreenDrawerEnabled() {
+        return mLockscreenDrawer;
+    }
+
     /** True only while the custom keyguard drawer owns notification touch gestures. */
     public boolean isLockscreenDrawerShowing() {
         return mLockscreenDrawer && mLockscreenDrawerShowing;

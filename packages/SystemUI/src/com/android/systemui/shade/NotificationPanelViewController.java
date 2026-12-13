@@ -3560,10 +3560,11 @@ public final class NotificationPanelViewController implements
 
             boolean fromShadeToKeyguard = statusBarState == KEYGUARD
                     && (oldState == SHADE || oldState == SHADE_LOCKED);
-            if (mSplitShadeEnabled && fromShadeToKeyguard) {
-                // user can go to keyguard from different shade states and closing animation
-                // may not fully run - we always want to make sure we close QS when that happens
-                // as we never need QS open in fresh keyguard state
+            if (fromShadeToKeyguard) {
+                // User can go to keyguard from different shade states while QS is still
+                // collapsing or at the non-keyguard min height. Always update min height and
+                // close QS so stale QS expansion does not dim KeyguardStatusBarView on keyguard.
+                mQsController.updateMinHeight();
                 mQsController.closeQs();
             }
 

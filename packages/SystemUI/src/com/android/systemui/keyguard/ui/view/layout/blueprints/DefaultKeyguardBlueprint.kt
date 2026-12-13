@@ -40,6 +40,9 @@ import java.util.Optional
 import javax.inject.Inject
 import javax.inject.Named
 import kotlin.jvm.optionals.getOrNull
+import org.avium.systemui.lockscreen.sections.CustomClockSection
+import org.avium.systemui.lockscreen.sections.NotificationIconsSection
+import org.avium.systemui.lockscreen.CustomLockscreenRepository
 
 /**
  * Positions elements of the lockscreen to the default position.
@@ -51,46 +54,62 @@ import kotlin.jvm.optionals.getOrNull
 class DefaultKeyguardBlueprint
 @Inject
 constructor(
-    accessibilityActionsSection: AccessibilityActionsSection,
-    defaultIndicationAreaSection: DefaultIndicationAreaSection,
-    defaultDeviceEntrySection: DefaultDeviceEntrySection,
-    defaultShortcutsSection: DefaultShortcutsSection,
+    private val accessibilityActionsSection: AccessibilityActionsSection,
+    private val defaultIndicationAreaSection: DefaultIndicationAreaSection,
+    private val defaultDeviceEntrySection: DefaultDeviceEntrySection,
+    private val defaultShortcutsSection: DefaultShortcutsSection,
     @Named(KEYGUARD_AMBIENT_INDICATION_AREA_SECTION)
-    defaultAmbientIndicationAreaSection: Optional<KeyguardSection>,
-    defaultSettingsPopupMenuSection: DefaultSettingsPopupMenuSection,
+    private val defaultAmbientIndicationAreaSection: Optional<KeyguardSection>,
+    private val defaultSettingsPopupMenuSection: DefaultSettingsPopupMenuSection,
     @Named(KEYGUARD_BATTERY_CHARGING_SECTION)
-    batteryChargingPopupMenuSection: Optional<KeyguardSection>,
-    defaultStatusBarSection: DefaultStatusBarSection,
-    defaultNotificationStackScrollLayoutSection: DefaultNotificationStackScrollLayoutSection,
-    aodPromotedNotificationSection: AodPromotedNotificationSection,
-    aodNotificationIconsSection: AodNotificationIconsSection,
-    aodBurnInSection: AodBurnInSection,
-    clockSection: ClockSection,
-    smartspaceSection: SmartspaceSection,
-    keyguardSliceViewSection: KeyguardSliceViewSection,
-    udfpsAccessibilityOverlaySection: DefaultUdfpsAccessibilityOverlaySection,
+    private val batteryChargingPopupMenuSection: Optional<KeyguardSection>,
+    private val defaultStatusBarSection: DefaultStatusBarSection,
+    private val defaultNotificationStackScrollLayoutSection: DefaultNotificationStackScrollLayoutSection,
+    private val aodPromotedNotificationSection: AodPromotedNotificationSection,
+    private val aodNotificationIconsSection: AodNotificationIconsSection,
+    private val aodPromotedNotificationSection: AodPromotedNotificationSection,
+    private val aodBurnInSection: AodBurnInSection,
+    private val clockSection: ClockSection,
+    private val smartspaceSection: SmartspaceSection,
+    private val keyguardSliceViewSection: KeyguardSliceViewSection,
+    private val udfpsAccessibilityOverlaySection: DefaultUdfpsAccessibilityOverlaySection,
+    private val customClockSection: CustomClockSection,
+    private val notificationIconsSection: NotificationIconsSection,
+    private val customLockscreenRepository: CustomLockscreenRepository,
 ) : KeyguardBlueprint {
     override val id: String = DEFAULT
 
-    override val sections =
-        listOfNotNull(
-            accessibilityActionsSection,
-            defaultIndicationAreaSection,
-            defaultShortcutsSection,
-            defaultAmbientIndicationAreaSection.getOrNull(),
-            defaultSettingsPopupMenuSection,
-            batteryChargingPopupMenuSection.getOrNull(),
-            defaultStatusBarSection,
-            defaultNotificationStackScrollLayoutSection,
-            aodNotificationIconsSection,
-            aodPromotedNotificationSection,
-            smartspaceSection,
-            aodBurnInSection,
-            clockSection,
-            keyguardSliceViewSection,
-            defaultDeviceEntrySection,
-            udfpsAccessibilityOverlaySection, // Add LAST: Intentionally has z-order above others
-        )
+    override val sections: List<KeyguardSection>
+        get() {
+            val allSections =
+                listOfNotNull(
+                    accessibilityActionsSection,
+                    defaultIndicationAreaSection,
+                    defaultShortcutsSection,
+                    defaultAmbientIndicationAreaSection.getOrNull(),
+                    defaultSettingsPopupMenuSection,
+                    batteryChargingPopupMenuSection.getOrNull(),
+                    defaultStatusBarSection,
+                    defaultNotificationStackScrollLayoutSection,
+                    aodNotificationIconsSection,
+                    aodPromotedNotificationSection,
+                    smartspaceSection,
+                    aodBurnInSection,
+                    clockSection,
+                    keyguardSliceViewSection,
+                    defaultDeviceEntrySection,
+                    udfpsAccessibilityOverlaySection, // Add LAST: Intentionally has z-order above others
+                )
+
+            return if (customLockscreenRepository.isEnabled.value) {
+                allSections.filterNot {
+                    it is ClockSection || it is SmartspaceSection ||
+                        it is KeyguardSliceViewSection || it is AodNotificationIconsSection
+                } + customClockSection + notificationIconsSection
+            } else {
+                allSections
+            }
+        }
 
     companion object {
         const val DEFAULT = "default"

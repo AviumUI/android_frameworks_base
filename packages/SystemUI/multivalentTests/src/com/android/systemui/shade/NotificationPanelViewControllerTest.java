@@ -65,6 +65,14 @@ public class NotificationPanelViewControllerTest extends NotificationPanelViewCo
     }
 
     @Test
+    public void customClock_doesNotReplaceNativeNotificationHeightListener() {
+        when(mCustomLockscreenClockManager.isEnabled()).thenReturn(true);
+        givenViewAttached();
+        verify(mNotificationStackScrollLayoutController, times(1))
+                .setOnHeightChangedListener(any());
+    }
+
+    @Test
     public void onStatusBarLongPress_shadeExpands() {
         //TODO(b/394977231) delete this temporary workaround used only by tests
         Assume.assumeFalse(Build.HARDWARE.equals("cutf_cvm"));

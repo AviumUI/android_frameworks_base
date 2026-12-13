@@ -296,6 +296,9 @@ public class NotificationPanelViewControllerBaseTest extends SysuiTestCase {
     protected View.OnLayoutChangeListener mLayoutChangeListener;
     protected ShadeRepository mShadeRepository;
     protected FakeMSDLPlayer mMSDLPlayer = mKosmos.getMsdlPlayer();
+    @Mock
+    protected org.avium.systemui.lockscreen.CustomLockscreenClockManager
+            mCustomLockscreenClockManager;
     protected WindowRootViewBlurInteractor mWindowRootViewBlurInteractor;
     protected HeadsUpNotificationInteractor mHeadsUpNotificationInteractor;
 
@@ -577,6 +580,7 @@ public class NotificationPanelViewControllerBaseTest extends SysuiTestCase {
                 mBrightnessMirrorShowingRepository,
                 new BlurConfig(0f, 0f),
                 () -> mKosmos.getFakeShadeDisplaysRepository(),
+                mCustomLockscreenClockManager,
                 mWindowRootViewBlurInteractor,
                 mHeadsUpNotificationInteractor);
         mNotificationPanelViewController.initDependencies(

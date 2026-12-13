@@ -32,6 +32,9 @@
     <protected-broadcast android:name="org.avium.aviumuseful.SCREEN_NEED_RELIGHT" />
     <!-- Avium add: prevent third-parties from spoofing this clipboard broadcast -->
     <protected-broadcast android:name="org.avium.CLIPBOARD_LISTEN" />
+    <protected-broadcast android:name="org.avium.systemui.lockscreen.SETTINGS_CHANGED" />
+    <protected-broadcast android:name="org.avium.lockscreen.THEME_CHANGED" />
+    <protected-broadcast android:name="org.avium.lockscreen.APPLY_THEME" />
     <protected-broadcast android:name="android.intent.action.SCREEN_OFF" />
     <protected-broadcast android:name="android.intent.action.SCREEN_ON" />
     <protected-broadcast android:name="android.intent.action.USER_PRESENT" />

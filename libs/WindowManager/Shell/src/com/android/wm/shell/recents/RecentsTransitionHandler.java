@@ -32,6 +32,7 @@ import static android.view.WindowManager.TRANSIT_PIP;
 import static android.view.WindowManager.TRANSIT_SLEEP;
 import static android.view.WindowManager.TRANSIT_TO_BACK;
 import static android.view.WindowManager.TRANSIT_TO_FRONT;
+import static android.window.TransitionInfo.FLAG_EXIT_POP_UP_VIEW_DISPLAY_ROTATION;
 import static android.window.TransitionInfo.FLAG_MOVED_TO_TOP;
 import static android.window.TransitionInfo.FLAG_TRANSLUCENT;
 
@@ -518,6 +519,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
         private IBinder mTransition = null;
         private boolean mKeyguardLocked = false;
         private boolean mWillFinishToHome = false;
+        private boolean mHasExitPopUpViewDisplayRotate = false;
         private Transitions.TransitionHandler mTakeoverHandler = null;
 
         /** The animation is idle, waiting for the user to choose a task to switch to. */
@@ -1429,6 +1431,9 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                         closingTasks.add(change);
                     }
                 } else if (change.getMode() == TRANSIT_CHANGE) {
+                    if (change.hasFlags(FLAG_EXIT_POP_UP_VIEW_DISPLAY_ROTATION)) {
+                        mHasExitPopUpViewDisplayRotate = true;
+                    }
 
                     // Finish recents animation if the display is changed, so the default
                     // transition handler can play the animation such as rotation effect.
@@ -1952,6 +1957,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
             boolean returningToApp = !toHome
                     && !mWillFinishToHome
                     && mPausingTasks != null
+                    && !mHasExitPopUpViewDisplayRotate
                     && mState == STATE_NORMAL;
             ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
                     "[%d] RecentsController.finishInner: toHome=%b userLeave=%b "

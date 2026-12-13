@@ -100,4 +100,7 @@
     <string name="default_song_title">Enjoy Your Time</string>
     <string name="default_song_artist">Waiting for You</string>
     <string name="webview_lockscreen_unlock_required">Please unlock your phone first</string>
+
+    <!-- Face unlock -->
+    <string name="face_unlock_recognizing">Recognizing face...</string>
 </resources>

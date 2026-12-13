@@ -1903,7 +1903,7 @@ public class AudioService extends IAudioService.Stub
                 audioFocusDesktop() && mContext.getResources().getBoolean(
                         com.android.internal.R.bool.config_multi_audio_focus_enabled_default);
         return mSettings.getSystemIntForUser(cr, Settings.System.MULTI_AUDIO_FOCUS_ENABLED,
-                multiAudioFocusEnabledDefault ? 1 : 0, cr.getUserId()) != 0;
+                multiAudioFocusEnabledDefault ? 1 : 0, UserHandle.USER_CURRENT) != 0;
     }
 
     private void initVolumeStreamStates() {
@@ -3699,6 +3699,10 @@ public class AudioService extends IAudioService.Stub
         updateMasterMono(cr);
 
         updateMasterBalance(cr);
+
+        if (mMediaFocusControl != null) {
+            mMediaFocusControl.updateMultiAudioFocus(isMultiFocus());
+        }
 
         // Each stream will read its own persisted settings
 
@@ -12628,6 +12632,8 @@ public class AudioService extends IAudioService.Stub
                     Settings.System.MASTER_MONO), false, this, UserHandle.USER_ALL);
             mContentResolver.registerContentObserver(Settings.System.getUriFor(
                     Settings.System.MASTER_BALANCE), false, this, UserHandle.USER_ALL);
+            mContentResolver.registerContentObserver(Settings.System.getUriFor(
+                    Settings.System.MULTI_AUDIO_FOCUS_ENABLED), false, this, UserHandle.USER_ALL);
 
             mEncodedSurroundMode = mSettings.getGlobalInt(
                     mContentResolver, Settings.Global.ENCODED_SURROUND_OUTPUT,
@@ -12667,6 +12673,9 @@ public class AudioService extends IAudioService.Stub
                 readDockAudioSettings(mContentResolver);
                 updateMasterMono(mContentResolver);
                 updateMasterBalance(mContentResolver);
+                if (mMediaFocusControl != null) {
+                    mMediaFocusControl.updateMultiAudioFocus(isMultiFocus());
+                }
                 if (mShowNotificationSoundPreference) {
                     boolean enabled = mSettings.getSystemIntForUser(mContentResolver,
                             Settings.System.NOTIFICATION_SOUND_ENABLED,
@@ -17538,7 +17547,7 @@ public class AudioService extends IAudioService.Stub
             if (mafEnabled != enabled) {
                 final ContentResolver cr = mContext.getContentResolver();
                 mSettings.putSystemIntForUser(cr, Settings.System.MULTI_AUDIO_FOCUS_ENABLED,
-                        enabled ? 1 : 0, cr.getUserId());
+                        enabled ? 1 : 0, UserHandle.USER_CURRENT);
 
                 mMediaFocusControl.updateMultiAudioFocus(enabled);
                 if (!enabled) {

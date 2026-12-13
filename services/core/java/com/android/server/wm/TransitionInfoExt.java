@@ -72,13 +72,22 @@ public class TransitionInfoExt {
 
     void setupPopUpViewInfo(TaskWindowSurfaceInfo freezeInfo, TaskWindowSurfaceInfo info, DisplayInfo displayInfo) {
         mPopUpViewInfo.mStartScale = getPositionAndScaleFormInfo(freezeInfo, mPopUpViewInfo.mStartPos);
-        mPopUpViewInfo.mEndScale = getPositionAndScaleFormInfo(info, mPopUpViewInfo.mEndPos);
+        if (info.mTask != null && info.mTask.getWindowConfiguration().isPinnedExtWindowMode()) {
+            final Rect surfaceBounds = info.getTaskWindowSurfaceBounds();
+            final Rect contentBounds = info.getTaskSurfaceContentBounds();
+            mPopUpViewInfo.mEndPos.set(surfaceBounds.left, surfaceBounds.top);
+            mPopUpViewInfo.mEndScale = info.getWindowSurfaceRealScale();
+            mPopUpViewInfo.mWindowCrop.set(0, 0, contentBounds.width(), contentBounds.height());
+        } else {
+            mPopUpViewInfo.mEndScale = getPositionAndScaleFormInfo(info, mPopUpViewInfo.mEndPos);
+            if (info.mTask != null) {
+                info.mTask.getBounds(mPopUpViewInfo.mWindowCrop);
+            }
+        }
         mPopUpViewInfo.mStartCornerRadius = getCornerRadiusFromInfo(freezeInfo);
         mPopUpViewInfo.mEndCornerRadius = getCornerRadiusFromInfo(info);
         mPopUpViewInfo.mAppBounds.set(0, 0, displayInfo.appWidth, displayInfo.appHeight);
         if (info.mTask != null) {
-            info.mTask.getBounds(mPopUpViewInfo.mWindowCrop);
-
             try {
                 java.lang.reflect.Field freezerField = info.mTask.getClass().getDeclaredField("mSurfaceFreezer");
                 freezerField.setAccessible(true);

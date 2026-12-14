@@ -12024,10 +12024,10 @@ public final class ViewRootImpl implements ViewParent,
 
         @Override
         public void onInputEvent(InputEvent event) {
-            processRawInputEvent(event);
             if (event instanceof MotionEvent) {
                 mImplExt.onMotionEvent((MotionEvent) event);
             }
+            processRawInputEvent(event);
         }
 
         @Override

@@ -973,6 +973,9 @@ android_media_AudioSystem_getMasterBalance(JNIEnv *env, jobject thiz)
 static jint
 android_media_AudioSystem_setAppVolume(JNIEnv *env, jobject thiz, jstring packageName, jfloat value)
 {
+    if (packageName == nullptr) {
+        return (jint) AUDIO_JAVA_BAD_VALUE;
+    }
     const jchar* c_packageName = env->GetStringCritical(packageName, 0);
     String8 package8 = String8(reinterpret_cast<const char16_t*>(c_packageName),
             env->GetStringLength(packageName));
@@ -983,6 +986,9 @@ android_media_AudioSystem_setAppVolume(JNIEnv *env, jobject thiz, jstring packag
 static jint
 android_media_AudioSystem_setAppMute(JNIEnv *env, jobject thiz, jstring packageName, jboolean mute)
 {
+    if (packageName == nullptr) {
+        return (jint) AUDIO_JAVA_BAD_VALUE;
+    }
     const jchar* c_packageName = env->GetStringCritical(packageName, 0);
     String8 package8 = String8(reinterpret_cast<const char16_t*>(c_packageName),
             env->GetStringLength(packageName));

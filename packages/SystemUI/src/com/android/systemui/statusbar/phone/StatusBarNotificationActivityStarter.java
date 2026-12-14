@@ -589,6 +589,8 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
             final ActivityOptions popUpOptions = options != null
                     ? ActivityOptions.fromBundle(options)
                     : ActivityOptions.makeBasic();
+            popUpOptions.setRemoteTransition(null);
+            popUpOptions.setRemoteAnimationAdapter(null);
             popUpOptions.setLaunchWindowingMode(WINDOWING_MODE_MINI_WINDOW_EXT);
             options = popUpOptions.toBundle();
         }

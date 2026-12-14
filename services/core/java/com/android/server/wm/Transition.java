@@ -1377,8 +1377,21 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             // Ensure surfaceControls are re-parented back into the hierarchy.
             t.reparent(targetLeash, origParent);
             t.setLayer(targetLeash, target.getLastLayer());
-            t.setCornerRadius(targetLeash, 0);
             t.setShadowRadius(targetLeash, 0);
+            final Task popUpTask = target.asTask();
+            if (popUpTask != null && popUpTask.isRootTask() && popUpTask.mRemoteToken != null
+                    && popUpTask.getWindowConfiguration().isPinnedExtWindowMode()
+                    && !android.app.WindowConfiguration.isPinnedExtWindowMode(mTargets.get(i).mWindowingMode)) {
+                final TransitionInfo.Change change =
+                        info.getChange(popUpTask.mRemoteToken.toWindowContainerToken());
+                if (change != null && PopUpViewManagerInternal.get()
+                        .applyPinnedSurfaceGeometryForTransition(
+                                popUpTask, mTargets.get(i).mWindowingMode, change.getMode(),
+                                t, targetLeash)) {
+                    continue;
+                }
+            }
+            t.setCornerRadius(targetLeash, 0);
             t.setAlpha(targetLeash, 1);
             // For config-at-end, the end-transform will be reset after the config is actually
             // applied in the client (since the transform depends on config). The other properties

@@ -52,6 +52,7 @@ import android.os.Handler;
 import android.os.Process;
 import android.os.SystemClock;
 import android.os.UserHandle;
+import android.os.UserManager;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.ArrayMap;
@@ -99,11 +100,20 @@ public class ClipboardAccessController extends SystemService {
     private static final String PERMISSION_PACKAGE = "org.avium.permission";
     private static final String APPROVAL_ACTIVITY =
             "org.avium.permission.ui.clipboard.ClipboardApprovalActivity";
+    private static final String LIVE_NOTIF_RECEIVER =
+            "org.avium.permission.ui.clipboard.ClipboardLiveNotificationReceiver";
+    private static final String ACTION_SHOW_REPEATED_DENY_LIVE_NOTIFICATION =
+            "org.avium.permission.action.SHOW_CLIPBOARD_LIVE_NOTIFICATION";
+    private static final String ACTION_CANCEL_REPEATED_DENY_LIVE_NOTIFICATION =
+            "org.avium.permission.action.CANCEL_CLIPBOARD_LIVE_NOTIFICATION";
     private static final String LOG_FILE_NAME = "avium_clipboard_logs.json";
 
     private static final int MAX_LOG_ENTRIES = 500;
+    private static final int REPEATED_DISMISS_THRESHOLD = 2;
     private static final long PROMPT_IN_FLIGHT_TTL_MS = 20_000L;
     private static final long DENY_ONCE_COOLDOWN_MS = 3_000L;
+    private static final long REPEATED_DISMISS_WINDOW_MS = 120_000L;
+    private static final long REPEATED_DISMISS_COOLDOWN_MS = 10 * 60_000L;
     private static final long TOAST_THROTTLE_MS = 1_500L;
     private static final long LOG_DEDUP_WINDOW_MS = 500L;
 
@@ -159,6 +169,11 @@ public class ClipboardAccessController extends SystemService {
         }
     }
 
+    private static final class DismissState {
+        int count;
+        long firstElapsedMs;
+    }
+
     private final Object mLock = new Object();
 
     @GuardedBy("mLock")
@@ -187,6 +202,9 @@ public class ClipboardAccessController extends SystemService {
 
     @GuardedBy("mLock")
     private final ArrayMap<String, Long> mDenyCooldowns = new ArrayMap<>();
+
+    @GuardedBy("mLock")
+    private final ArrayMap<String, DismissState> mDismissStates = new ArrayMap<>();
 
     @GuardedBy("mLock")
     private final ArrayMap<String, Long> mLastToastTime = new ArrayMap<>();
@@ -845,21 +863,95 @@ public class ClipboardAccessController extends SystemService {
         }
     }
 
+    @GuardedBy("mLock")
+    private boolean recordUnansweredPromptLocked(@NonNull String key, long nowElapsed) {
+        DismissState state = mDismissStates.get(key);
+        if (state == null || (nowElapsed - state.firstElapsedMs) > REPEATED_DISMISS_WINDOW_MS) {
+            state = new DismissState();
+            state.count = 1;
+            state.firstElapsedMs = nowElapsed;
+            mDismissStates.put(key, state);
+            mDenyCooldowns.put(key, nowElapsed + DENY_ONCE_COOLDOWN_MS);
+            return false;
+        }
+        state.count++;
+        if (state.count >= REPEATED_DISMISS_THRESHOLD) {
+            mDismissStates.remove(key);
+            mDenyCooldowns.put(key, nowElapsed + REPEATED_DISMISS_COOLDOWN_MS);
+            return true;
+        }
+        mDenyCooldowns.put(key, nowElapsed + DENY_ONCE_COOLDOWN_MS);
+        return false;
+    }
+
+    private void sendLiveNotificationBroadcast(
+            @UserIdInt int userId,
+            @NonNull String pkg,
+            int op,
+            int tempMinutes,
+            boolean show) {
+        mHandler.post(() -> {
+            final long token = Binder.clearCallingIdentity();
+            try {
+                int notifUserId = userId;
+                final UserManager um = getContext().getSystemService(UserManager.class);
+                if (um != null) {
+                    final UserHandle parent = um.getProfileParent(UserHandle.of(userId));
+                    if (parent != null) {
+                        notifUserId = parent.getIdentifier();
+                    }
+                }
+                final Intent intent = new Intent(show
+                        ? ACTION_SHOW_REPEATED_DENY_LIVE_NOTIFICATION
+                        : ACTION_CANCEL_REPEATED_DENY_LIVE_NOTIFICATION);
+                intent.setComponent(new ComponentName(PERMISSION_PACKAGE, LIVE_NOTIF_RECEIVER));
+                intent.addFlags(Intent.FLAG_RECEIVER_INCLUDE_BACKGROUND
+                        | Intent.FLAG_RECEIVER_FOREGROUND);
+                intent.putExtra(EXTRA_PACKAGE_NAME, pkg);
+                intent.putExtra(EXTRA_USER_ID, userId);
+                intent.putExtra(EXTRA_OP, op);
+                if (show) {
+                    intent.putExtra(EXTRA_TEMP_MINUTES, tempMinutes);
+                }
+                getContext().sendBroadcastAsUser(
+                        intent,
+                        UserHandle.of(notifUserId),
+                        Manifest.permission.WRITE_SECURE_SETTINGS);
+            } catch (RuntimeException e) {
+                Slog.w(TAG, "Unable to send clipboard live notification broadcast for " + pkg, e);
+            } finally {
+                Binder.restoreCallingIdentity(token);
+            }
+        });
+    }
+
     private void maybeLaunchApprovalPrompt(
             @UserIdInt int userId, @NonNull String pkg, int op, long nowElapsed) {
         final String key = opKey(userId, pkg, op);
         final int tempMinutes;
+        boolean escalateToLiveNotification = false;
         synchronized (mLock) {
             final Long cooldownUntil = mDenyCooldowns.get(key);
             if (cooldownUntil != null && nowElapsed < cooldownUntil) {
                 return;
             }
             final Long activeSince = mActivePrompts.get(key);
-            if (activeSince != null && (nowElapsed - activeSince) < PROMPT_IN_FLIGHT_TTL_MS) {
-                return;
+            if (activeSince != null) {
+                if ((nowElapsed - activeSince) < PROMPT_IN_FLIGHT_TTL_MS) {
+                    return;
+                }
+                // Previous prompt expired without a choice; count as unanswered.
+                mActivePrompts.remove(key);
+                escalateToLiveNotification = recordUnansweredPromptLocked(key, nowElapsed);
             }
-            mActivePrompts.put(key, nowElapsed);
             tempMinutes = mTempDurationMinutes.get(userId, DEFAULT_TEMP_DURATION_MINUTES);
+            if (!escalateToLiveNotification) {
+                mActivePrompts.put(key, nowElapsed);
+            }
+        }
+        if (escalateToLiveNotification) {
+            sendLiveNotificationBroadcast(userId, pkg, op, tempMinutes, true);
+            return;
         }
 
         mHandler.post(() -> {
@@ -874,7 +966,23 @@ public class ClipboardAccessController extends SystemService {
                 intent.putExtra(EXTRA_USER_ID, userId);
                 intent.putExtra(EXTRA_OP, op);
                 intent.putExtra(EXTRA_TEMP_MINUTES, tempMinutes);
-                getContext().startActivityAsUser(intent, UserHandle.of(userId));
+                try {
+                    getContext().startActivityAsUser(intent, UserHandle.of(userId));
+                } catch (RuntimeException firstError) {
+                    int fallbackUserId = userId;
+                    final UserManager um = getContext().getSystemService(UserManager.class);
+                    if (um != null) {
+                        final UserHandle parent = um.getProfileParent(UserHandle.of(userId));
+                        if (parent != null) {
+                            fallbackUserId = parent.getIdentifier();
+                        }
+                    }
+                    if (fallbackUserId != userId) {
+                        getContext().startActivityAsUser(intent, UserHandle.of(fallbackUserId));
+                    } else {
+                        throw firstError;
+                    }
+                }
             } catch (RuntimeException e) {
                 Slog.w(TAG, "Unable to launch clipboard approval prompt for " + pkg, e);
                 synchronized (mLock) {
@@ -1210,6 +1318,7 @@ public class ClipboardAccessController extends SystemService {
                     final String encoded;
                     synchronized (mLock) {
                         mActivePrompts.remove(key);
+                        mDismissStates.remove(key);
                         mDenyCooldowns.put(key, nowElapsed + DENY_ONCE_COOLDOWN_MS);
                         final ArrayMap<String, RuleEntry> userRules = mRules.get(resolved);
                         final RuleEntry existing =
@@ -1260,6 +1369,7 @@ public class ClipboardAccessController extends SystemService {
                 synchronized (mLock) {
                     mActivePrompts.remove(key);
                     mDenyCooldowns.remove(key);
+                    mDismissStates.remove(key);
                     final ArrayMap<String, RuleEntry> current = mRules.get(resolved);
                     nextMap = new ArrayMap<>();
                     if (current != null) {
@@ -1294,6 +1404,7 @@ public class ClipboardAccessController extends SystemService {
                     synchronized (mLock) {
                         mRules.put(resolved, nextMap);
                     }
+                    sendLiveNotificationBroadcast(resolved, packageName, op, 0, false);
                 }
                 return saved;
             } finally {
@@ -1305,13 +1416,21 @@ public class ClipboardAccessController extends SystemService {
         public void reportPromptDismissed(String packageName, int op, int userId) {
             final int resolved = resolveUserId(userId);
             enforceManagePermission(resolved);
-            if (TextUtils.isEmpty(packageName) || resolved < 0) {
+            if (TextUtils.isEmpty(packageName) || resolved < 0
+                    || (op != OP_READ && op != OP_WRITE)) {
                 return;
             }
             final String key = opKey(resolved, packageName, op);
+            final long nowElapsed = SystemClock.elapsedRealtime();
+            final boolean escalate;
+            final int tempMinutes;
             synchronized (mLock) {
                 mActivePrompts.remove(key);
-                mDenyCooldowns.put(key, SystemClock.elapsedRealtime() + DENY_ONCE_COOLDOWN_MS);
+                escalate = recordUnansweredPromptLocked(key, nowElapsed);
+                tempMinutes = mTempDurationMinutes.get(resolved, DEFAULT_TEMP_DURATION_MINUTES);
+            }
+            if (escalate) {
+                sendLiveNotificationBroadcast(resolved, packageName, op, tempMinutes, true);
             }
         }
 

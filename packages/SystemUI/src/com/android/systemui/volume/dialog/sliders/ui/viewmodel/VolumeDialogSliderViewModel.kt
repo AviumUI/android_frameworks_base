@@ -23,6 +23,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import com.android.internal.logging.UiEventLogger
 import com.android.systemui.util.time.SystemClock
 import com.android.systemui.volume.Events
+import com.android.systemui.volume.dialog.appvolume.domain.VolumeDialogAppVolumeButtonInteractor
 import com.android.systemui.volume.dialog.dagger.scope.VolumeDialog
 import com.android.systemui.volume.dialog.domain.interactor.VolumeDialogVisibilityInteractor
 import com.android.systemui.volume.dialog.shared.VolumeDialogLogger
@@ -77,6 +78,13 @@ constructor(
     private val logger: VolumeDialogLogger,
     private val uiEventLogger: UiEventLogger,
 ) {
+
+    private var appVolumeButtonInteractor: VolumeDialogAppVolumeButtonInteractor? = null
+
+    @Inject
+    fun setAppVolumeButtonInteractor(interactor: VolumeDialogAppVolumeButtonInteractor) {
+        appVolumeButtonInteractor = interactor
+    }
 
     private val userVolumeUpdates = MutableStateFlow<VolumeUpdate?>(null)
     private val model: Flow<VolumeDialogStreamModel> = interactor.slider
@@ -151,6 +159,7 @@ constructor(
 
     fun setStreamVolume(volume: Float, fromUser: Boolean) {
         if (fromUser) {
+            appVolumeButtonInteractor?.onSystemSliderInteracted()
             visibilityInteractor.resetDismissTimeout()
             userVolumeUpdates.value =
                 VolumeUpdate(volume = volume, timestampMillis = getTimestampMillis())
@@ -158,6 +167,7 @@ constructor(
     }
 
     fun onSliderDragStarted() {
+        appVolumeButtonInteractor?.onSystemSliderInteracted()
         uiEventLogger.log(VolumeDialogUiEvent.VOLUME_DIALOG_SLIDER_STARTED_TRACKING_TOUCH)
     }
 
@@ -175,10 +185,12 @@ constructor(
     fun onTouchEvent(pointerEvent: PointerEvent) {
         val position: Offset = pointerEvent.changes.first().position
         when (pointerEvent.type) {
-            PointerEventType.Press ->
+            PointerEventType.Press -> {
+                appVolumeButtonInteractor?.onSystemSliderInteracted()
                 inputEventsInteractor.onTouchEvent(
                     SliderInputEvent.Touch.Start(position.x, position.y)
                 )
+            }
 
             PointerEventType.Move ->
                 inputEventsInteractor.onTouchEvent(

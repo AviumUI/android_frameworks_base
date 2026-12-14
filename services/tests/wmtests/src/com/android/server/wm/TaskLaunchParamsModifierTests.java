@@ -703,6 +703,47 @@ public class TaskLaunchParamsModifierTests extends
     }
 
     @Test
+    public void testBubbleTaskDoesNotInheritFullscreenModeFromSource() {
+        final TestDisplayContent fullscreenDisplay = createNewDisplayContent(
+                WINDOWING_MODE_FULLSCREEN);
+        final ActivityRecord source = createSourceActivity(fullscreenDisplay);
+        source.getTask().setWindowingMode(WINDOWING_MODE_FULLSCREEN);
+        final Task bubbleTask = new TaskBuilder(mSupervisor)
+                .setTaskDisplayArea(fullscreenDisplay.getDefaultTaskDisplayArea())
+                .setWindowingMode(WINDOWING_MODE_MULTI_WINDOW)
+                .build();
+        bubbleTask.mLaunchNextToBubble = true;
+
+        assertEquals(RESULT_CONTINUE,
+                new CalculateRequestBuilder().setSource(source).setTask(bubbleTask).calculate());
+
+        assertEquivalentWindowingMode(WINDOWING_MODE_MULTI_WINDOW, mResult.mWindowingMode,
+                WINDOWING_MODE_FULLSCREEN /* parentWindowingMode */);
+    }
+
+    @Test
+    public void testBubbleTaskRespectsExplicitLaunchWindowingModeOption() {
+        final TestDisplayContent fullscreenDisplay = createNewDisplayContent(
+                WINDOWING_MODE_FULLSCREEN);
+        final ActivityRecord source = createSourceActivity(fullscreenDisplay);
+        source.getTask().setWindowingMode(WINDOWING_MODE_FULLSCREEN);
+        final Task bubbleTask = new TaskBuilder(mSupervisor)
+                .setTaskDisplayArea(fullscreenDisplay.getDefaultTaskDisplayArea())
+                .setWindowingMode(WINDOWING_MODE_MULTI_WINDOW)
+                .build();
+        bubbleTask.mLaunchNextToBubble = true;
+        final ActivityOptions options = ActivityOptions.makeBasic();
+        options.setLaunchWindowingMode(WINDOWING_MODE_FULLSCREEN);
+
+        assertEquals(RESULT_CONTINUE,
+                new CalculateRequestBuilder().setSource(source).setTask(bubbleTask)
+                        .setOptions(options).calculate());
+
+        assertEquivalentWindowingMode(WINDOWING_MODE_FULLSCREEN, mResult.mWindowingMode,
+                WINDOWING_MODE_FULLSCREEN /* parentWindowingMode */);
+    }
+
+    @Test
     public void testInheritsSourceTaskWindowingModeWhenActivityIsInDifferentWindowingMode() {
         final TestDisplayContent fullscreenDisplay = createNewDisplayContent(
                 WINDOWING_MODE_FULLSCREEN);

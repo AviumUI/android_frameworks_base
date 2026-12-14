@@ -18,6 +18,7 @@ constructor(private val interactor: VolumeDialogAppVolumeButtonInteractor) {
     val isExpanded: StateFlow<Boolean> = interactor.isExpanded
     val appVolumes: StateFlow<List<VolumeDialogAppVolumeModel>> = interactor.appVolumes
     val selectedAppPackage: StateFlow<String?> = interactor.selectedAppPackage
+    val showPercentage: StateFlow<Boolean> = interactor.showPercentage
 
     fun onButtonClicked() {
         interactor.onButtonClicked()

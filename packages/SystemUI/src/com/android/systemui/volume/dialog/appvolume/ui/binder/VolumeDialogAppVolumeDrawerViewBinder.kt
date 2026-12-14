@@ -130,6 +130,7 @@ private fun AppVolumeDrawerContent(
     val isExpanded by viewModel.isExpanded.collectAsStateWithLifecycle()
     val items by viewModel.appVolumes.collectAsStateWithLifecycle()
     val selectedPackage by viewModel.selectedAppPackage.collectAsStateWithLifecycle()
+    val showPercentage by viewModel.showPercentage.collectAsStateWithLifecycle()
 
     if (!isExpanded || items.isEmpty()) {
         return
@@ -148,6 +149,7 @@ private fun AppVolumeDrawerContent(
                 AppVolumeSliderColumn(
                     item = item,
                     isSelected = item.packageName == selectedPackage,
+                    showPercentage = showPercentage,
                     hapticsViewModelFactory = hapticsViewModelFactory,
                     onSelected = { viewModel.onAppSelected(item.packageName) },
                     onVolumeChanged = { vol -> viewModel.onAppVolumeChanged(item.packageName, vol) },
@@ -163,6 +165,7 @@ private fun AppVolumeDrawerContent(
 private fun AppVolumeSliderColumn(
     item: VolumeDialogAppVolumeModel,
     isSelected: Boolean,
+    showPercentage: Boolean,
     hapticsViewModelFactory: SliderHapticsViewModel.Factory,
     onSelected: () -> Unit,
     onVolumeChanged: (Float) -> Unit,
@@ -214,44 +217,26 @@ private fun AppVolumeSliderColumn(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxHeight().padding(horizontal = 4.dp, vertical = 10.dp),
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier =
-                    Modifier.size(34.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onMuteToggled),
-            ) {
-                if (item.icon != null) {
-                    Icon(
-                        icon = SysUiIcon.Loaded(item.icon, contentDescription = null),
-                        tint = Color.Unspecified,
-                        modifier =
-                            Modifier.size(24.dp).alpha(if (item.isMuted) 0.4f else 1f),
-                    )
-                }
-                if (item.isMuted) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier =
-                            Modifier.align(Alignment.BottomEnd)
-                                .size(14.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.errorContainer),
-                    ) {
-                        Icon(
-                            icon =
-                                SysUiIcon.Resource(
-                                    R.drawable.ic_volume_media_mute,
-                                    contentDescription = null,
-                                ),
-                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.size(10.dp),
-                        )
-                    }
-                }
-            }
+            if (showPercentage) {
+                Text(
+                    text = "$percent%",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color =
+                        if (isSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    maxLines = 1,
+                    overflow = TextOverflow.Clip,
+                )
 
-            Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(6.dp))
+            }
 
             Slider(
                 value = displayVolume,
@@ -296,22 +281,42 @@ private fun AppVolumeSliderColumn(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            Text(
-                text = "$percent%",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.sp,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                    fontFeatureSettings = "tnum",
-                ),
-                color =
-                    if (isSelected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                maxLines = 1,
-                overflow = TextOverflow.Clip,
-            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                    Modifier.size(34.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onMuteToggled),
+            ) {
+                if (item.icon != null) {
+                    Icon(
+                        icon = SysUiIcon.Loaded(item.icon, contentDescription = null),
+                        tint = Color.Unspecified,
+                        modifier =
+                            Modifier.size(24.dp).alpha(if (item.isMuted) 0.4f else 1f),
+                    )
+                }
+                if (item.isMuted) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier =
+                            Modifier.align(Alignment.BottomEnd)
+                                .size(14.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.errorContainer),
+                    ) {
+                        Icon(
+                            icon =
+                                SysUiIcon.Resource(
+                                    R.drawable.ic_volume_media_mute,
+                                    contentDescription = null,
+                                ),
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(10.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }

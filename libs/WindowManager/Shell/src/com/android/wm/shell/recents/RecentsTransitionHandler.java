@@ -1431,7 +1431,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                         closingTasks.add(change);
                     }
                 } else if (change.getMode() == TRANSIT_CHANGE) {
-                    if (change.hasFlags(FLAG_EXIT_POP_UP_VIEW_DISPLAY_ROTATION)) {
+                    if (change.hasPopUpViewFlags(FLAG_EXIT_POP_UP_VIEW_DISPLAY_ROTATION)) {
                         mHasExitPopUpViewDisplayRotate = true;
                     }
 

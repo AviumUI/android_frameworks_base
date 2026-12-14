@@ -1379,15 +1379,14 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             t.setLayer(targetLeash, target.getLastLayer());
             t.setShadowRadius(targetLeash, 0);
             final Task popUpTask = target.asTask();
-            if (popUpTask != null && popUpTask.isRootTask() && popUpTask.mRemoteToken != null
-                    && popUpTask.getWindowConfiguration().isPinnedExtWindowMode()
-                    && !android.app.WindowConfiguration.isPinnedExtWindowMode(mTargets.get(i).mWindowingMode)) {
-                final TransitionInfo.Change change =
-                        info.getChange(popUpTask.mRemoteToken.toWindowContainerToken());
-                if (change != null && PopUpViewManagerInternal.get()
-                        .applyPinnedSurfaceGeometryForTransition(
-                                popUpTask, mTargets.get(i).mWindowingMode, change.getMode(),
-                                t, targetLeash)) {
+            if (popUpTask != null && popUpTask.isRootTask()
+                    && popUpTask.getWindowConfiguration().isPopUpWindowMode()) {
+                final TransitionInfo.Change change = popUpTask.mRemoteToken != null
+                        ? info.getChange(popUpTask.mRemoteToken.toWindowContainerToken()) : null;
+                final int changeMode = change != null ? change.getMode() : TRANSIT_CHANGE;
+                if (PopUpViewManagerInternal.get().applyPopUpSurfaceGeometryForTransition(
+                        popUpTask, mTargets.get(i).mWindowingMode, changeMode,
+                        t, targetLeash)) {
                     continue;
                 }
             }
@@ -3773,6 +3772,9 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                 info.mIsMoveTaskToBack = true;
             }
             change.setFlags(info.getChangeFlags(target));
+            if (info.mPopUpViewFlags != 0) {
+                change.setPopUpViewFlags(info.mPopUpViewFlags);
+            }
             change.setDisplayId(info.mDisplayId, getDisplayId(target));
 
             // Add FLAGS_IS_OCCLUDED to preventing from visible-translucent change which belows
@@ -4603,6 +4605,7 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
 
         boolean mIsKeyguardGoingAway;
         boolean mIsMoveTaskToBack;
+        int mPopUpViewFlags;
 
         ChangeInfo(@NonNull WindowContainer origState) {
             mContainer = origState;
@@ -4821,6 +4824,7 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                     mIsMoveTaskToBack,
                     flags,
                     popUpResult);
+            mPopUpViewFlags = popUpResult.popUpFlags;
             if (popUpResult.shouldSkipTransition) {
                 mFlags |= FLAG_CHANGE_SHOULD_SKIP_TRANSITIONS;
             }

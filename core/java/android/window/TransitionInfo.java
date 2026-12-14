@@ -188,11 +188,14 @@ public final class TransitionInfo implements Parcelable {
     /** The first unused bit. This can be used by remotes to attach custom flags to this change. */
     public static final int FLAG_FIRST_CUSTOM = 1 << 27;
 
-    /** Pop-Up View transition change flags (bits 27..30, positive int range). */
-    public static final int FLAG_SCHEDULE_POP_UP_VIEW = FLAG_FIRST_CUSTOM;
-    public static final int FLAG_LAUNCH_POP_UP_VIEW_FROM_RECENTS = FLAG_FIRST_CUSTOM << 1;
-    public static final int FLAG_EXIT_POP_UP_VIEW_BY_DRAG = FLAG_FIRST_CUSTOM << 2;
-    public static final int FLAG_EXIT_POP_UP_VIEW_DISPLAY_ROTATION = FLAG_FIRST_CUSTOM << 3;
+    /**
+     * Pop-Up View transition flags stored in {@link Change.PopUpView#mFlags} so they never
+     * collide with WMShell {@code TransitionUtil} custom bits on {@link Change#getFlags()}.
+     */
+    public static final int FLAG_SCHEDULE_POP_UP_VIEW = 1 << 0;
+    public static final int FLAG_LAUNCH_POP_UP_VIEW_FROM_RECENTS = 1 << 1;
+    public static final int FLAG_EXIT_POP_UP_VIEW_BY_DRAG = 1 << 2;
+    public static final int FLAG_EXIT_POP_UP_VIEW_DISPLAY_ROTATION = 1 << 3;
     public static final int FLAG_POP_UP_VIEW = FLAG_SCHEDULE_POP_UP_VIEW
             | FLAG_LAUNCH_POP_UP_VIEW_FROM_RECENTS
             | FLAG_EXIT_POP_UP_VIEW_BY_DRAG;
@@ -235,11 +238,6 @@ public final class TransitionInfo implements Parcelable {
             FLAG_CHANGED_INTERACTIVE,
             FLAG_INVISIBLE,
             FLAG_FIRST_CUSTOM,
-            FLAG_SCHEDULE_POP_UP_VIEW,
-            FLAG_LAUNCH_POP_UP_VIEW_FROM_RECENTS,
-            FLAG_EXIT_POP_UP_VIEW_BY_DRAG,
-            FLAG_EXIT_POP_UP_VIEW_DISPLAY_ROTATION,
-            FLAG_POP_UP_VIEW,
     })
     public @interface ChangeFlags {}
 
@@ -584,18 +582,7 @@ public final class TransitionInfo implements Parcelable {
         if ((flags & FLAG_INVISIBLE) != 0) {
             sb.append(sb.length() == 0 ? "" : "|").append("FLAG_INVISIBLE");
         }
-        if ((flags & FLAG_SCHEDULE_POP_UP_VIEW) != 0) {
-            sb.append(sb.length() == 0 ? "" : "|").append("SCHEDULE_POP_UP_VIEW");
-        }
-        if ((flags & FLAG_LAUNCH_POP_UP_VIEW_FROM_RECENTS) != 0) {
-            sb.append(sb.length() == 0 ? "" : "|").append("LAUNCH_POP_UP_VIEW_FROM_RECENTS");
-        }
-        if ((flags & FLAG_EXIT_POP_UP_VIEW_BY_DRAG) != 0) {
-            sb.append(sb.length() == 0 ? "" : "|").append("EXIT_POP_UP_VIEW_BY_DRAG");
-        }
-        if ((flags & FLAG_EXIT_POP_UP_VIEW_DISPLAY_ROTATION) != 0) {
-            sb.append(sb.length() == 0 ? "" : "|").append("EXIT_POP_UP_VIEW_DISPLAY_ROTATION");
-        }
+        // Pop-Up View flags live in Change.PopUpView.mFlags (independent of Change.mFlags).
         return sb.toString();
     }
 
@@ -946,6 +933,22 @@ public final class TransitionInfo implements Parcelable {
         }
 
         /** Sets Pop-Up View transition metadata. */
+            public int getPopUpViewFlags() {
+            return mPopUpView.mFlags;
+        }
+
+            public void setPopUpViewFlags(int flags) {
+            mPopUpView.mFlags = flags;
+        }
+
+            public void addPopUpViewFlags(int flags) {
+            mPopUpView.mFlags |= flags;
+        }
+
+            public boolean hasPopUpViewFlags(int flags) {
+            return (mPopUpView.mFlags & flags) != 0;
+        }
+
         public void setPopUpViewInfo(
                 Point startPos,
                 Point endPos,
@@ -1302,6 +1305,7 @@ public final class TransitionInfo implements Parcelable {
         }
 
         public static final class PopUpView implements Parcelable {
+            public int mFlags;
             public Point mStartPos;
             public Point mEndPos;
             public float mStartScale;
@@ -1326,6 +1330,7 @@ public final class TransitionInfo implements Parcelable {
                 mAppBounds = new Rect();
                 mWindowCrop = new Rect();
                 mStartDragBounds = new Rect();
+                mFlags = in.readInt();
                 mStartPos.readFromParcel(in);
                 mEndPos.readFromParcel(in);
                 mStartScale = in.readFloat();
@@ -1339,6 +1344,7 @@ public final class TransitionInfo implements Parcelable {
 
             @Override
             public void writeToParcel(Parcel dest, int flags) {
+                dest.writeInt(mFlags);
                 mStartPos.writeToParcel(dest, flags);
                 mEndPos.writeToParcel(dest, flags);
                 dest.writeFloat(mStartScale);
@@ -1371,7 +1377,8 @@ public final class TransitionInfo implements Parcelable {
 
             @Override
             public String toString() {
-                return "{mStartPos=" + mStartPos
+                return "{mFlags=0x" + Integer.toHexString(mFlags)
+                        + " mStartPos=" + mStartPos
                         + " mEndPos=" + mEndPos
                         + " mStartScale=" + mStartScale
                         + " mEndScale=" + mEndScale

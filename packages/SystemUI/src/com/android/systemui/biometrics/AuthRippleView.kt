@@ -102,12 +102,18 @@ class AuthRippleView(context: Context?, attrs: AttributeSet?) : View(context, at
 
     fun setSensorLocation(location: Point) {
         origin = location
-        radius = maxOf(location.x, location.y, width - location.x, height - location.y).toFloat()
+        val maxWidth = if (width > 0) width else resources.displayMetrics.widthPixels
+        val maxHeight = if (height > 0) height else resources.displayMetrics.heightPixels
+        radius =
+            maxOf(location.x, location.y, maxWidth - location.x, maxHeight - location.y).toFloat()
     }
 
     fun setFingerprintSensorLocation(location: Point, sensorRadius: Float) {
         origin = location
-        radius = maxOf(location.x, location.y, width - location.x, height - location.y).toFloat()
+        val maxWidth = if (width > 0) width else resources.displayMetrics.widthPixels
+        val maxHeight = if (height > 0) height else resources.displayMetrics.heightPixels
+        radius =
+            maxOf(location.x, location.y, maxWidth - location.x, maxHeight - location.y).toFloat()
         dwellOrigin = location
         dwellRadius = sensorRadius * 1.5f
     }

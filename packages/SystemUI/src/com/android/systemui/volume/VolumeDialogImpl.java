@@ -1268,7 +1268,7 @@ public class VolumeDialogImpl implements VolumeDialog, Dumpable,
         if (showAppVolume == 1) {
             AudioManager audioManager = mController.getAudioManager();
             for (AppVolume av : audioManager.listAppVolumes()) {
-                if (av.isActive()) {
+                if (av.isActive() || av.isMuted() || av.getVolume() < 0.99f) {
                     return true;
                 }
             }

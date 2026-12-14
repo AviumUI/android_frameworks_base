@@ -455,8 +455,9 @@ constructor(
             return true
         }
 
-        // on the keyguard, make sure we don't rotate if we're going to sleep or not occluded
-        return !(keyguardUpdateMonitor.isGoingToSleep || !keyguardStateController.isOccluded)
+        // The keyguard can rotate too; keep its touch overlay aligned with the display.
+        // Avoid changing orientation during the transition to sleep.
+        return !keyguardUpdateMonitor.isGoingToSleep
     }
 
     private fun assertIsUdfpsUiThread() {

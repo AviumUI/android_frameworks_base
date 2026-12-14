@@ -44,4 +44,11 @@ public interface ScreenBrightnessInteractor {
 
     /** Sets the brightness definitely. */
     public suspend fun setBrightness(gammaBrightness: GammaBrightness)
+
+    /** Whether adaptive/auto brightness mode is currently enabled. */
+    public val isAutoBrightnessEnabledFlow: StateFlow<Boolean>
+        get() = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    /** Toggles between automatic and manual brightness mode. */
+    public fun toggleBrightnessMode() {}
 }

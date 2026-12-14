@@ -118,4 +118,13 @@
     <string name="usb_use_tethering">USB 网络共享</string>
     <string name="usb_use_MIDI">MIDI</string>
     <string name="usb_use">将 USB 用于</string>
+
+    <!-- DataSwitch Tile -->
+    <string name="qs_data_switch_label">切换数据卡</string>
+
+    <!-- Adaptive brightness toggle -->
+    <string name="accessibility_adaptive_brightness">自动调节亮度</string>
+
+    <!-- Firewall status bar indicator -->
+    <string name="status_bar_firewall">防火墙</string>
 </resources>

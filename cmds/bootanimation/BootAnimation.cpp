@@ -595,12 +595,6 @@ ui::Size BootAnimation::getEffectiveResolution(const sp<IBinder>& displayToken,
     return result;
 }
 
-status_t BootAnimation::readyToRun() {
-    ATRACE_CALL();
-    mAssets.addDefaultAssets();
-    return initDisplaysAndSurfaces();
-}
-
 status_t BootAnimation::initDisplaysAndSurfaces() {
     std::vector<PhysicalDisplayId> displayIds = SurfaceComposerClient::getPhysicalDisplayIds();
     if (displayIds.empty()) {

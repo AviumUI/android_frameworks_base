@@ -34,12 +34,9 @@ import com.android.systemui.log.core.Logger
 import com.android.systemui.log.dagger.KeyguardBlueprintLog
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockViewIds
 import com.android.systemui.shared.R as sharedR
-<<<<<<< HEAD
 import com.android.systemui.util.kotlin.pairwise
 import com.android.systemui.utils.lifecycle.repeatOnLifecycle
-=======
 import kotlinx.coroutines.flow.combine
->>>>>>> 0e91f357647e (SystemUI: Observe custom lockscreen settings in the blueprint binder)
 import org.avium.systemui.lockscreen.sections.CustomClockSection
 
 object KeyguardBlueprintViewBinder {

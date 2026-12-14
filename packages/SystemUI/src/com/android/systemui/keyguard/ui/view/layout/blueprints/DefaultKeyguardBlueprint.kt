@@ -65,7 +65,6 @@ constructor(
     private val batteryChargingPopupMenuSection: Optional<KeyguardSection>,
     private val defaultStatusBarSection: DefaultStatusBarSection,
     private val defaultNotificationStackScrollLayoutSection: DefaultNotificationStackScrollLayoutSection,
-    private val aodPromotedNotificationSection: AodPromotedNotificationSection,
     private val aodNotificationIconsSection: AodNotificationIconsSection,
     private val aodPromotedNotificationSection: AodPromotedNotificationSection,
     private val aodBurnInSection: AodBurnInSection,

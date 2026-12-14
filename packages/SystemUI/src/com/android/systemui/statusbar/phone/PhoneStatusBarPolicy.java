@@ -447,7 +447,7 @@ public class PhoneStatusBarPolicy
 
     private NfcAdapter getAdapter() {
         if (mAdapter == null) {
-            mAdapter = NfcAdapter.getDefaultAdapter(mContext);
+            mAdapter = NfcAdapter.getDefaultAdapter(mUserTracker.getUserContext());
         }
         return mAdapter;
     }

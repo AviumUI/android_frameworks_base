@@ -852,6 +852,12 @@ public interface WindowManager extends ViewManager {
     int TAKE_SCREENSHOT_FULLSCREEN = 1;
 
     /**
+     * Invoke screenshot flow to capture a user-selected region.
+     */
+    @Hide
+    int TAKE_SCREENSHOT_SELECTED_REGION = 2;
+
+    /**
      * Invoke screenshot flow with an image provided by the caller.
      */
     @Hide
@@ -862,6 +868,7 @@ public interface WindowManager extends ViewManager {
      */
     @Hide
     @IntDef({TAKE_SCREENSHOT_FULLSCREEN,
+            TAKE_SCREENSHOT_SELECTED_REGION,
             TAKE_SCREENSHOT_PROVIDED_IMAGE})
     @interface ScreenshotType {}
 

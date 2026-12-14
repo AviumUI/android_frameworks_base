@@ -425,7 +425,8 @@ public:
     void setInteractionProviderService(jobject interactionProviderService);
 
     //Ext add
-    void interceptMotionBeforeQueueingExt(const MotionEvent& motionEvent, uint32_t& policyFlags) override;
+    void interceptMotionBeforeQueueingExt(const MotionEvent& motionEvent,
+                                          uint32_t& policyFlags) override;
 
     /* --- InputReaderPolicyInterface implementation --- */
 
@@ -486,7 +487,7 @@ public:
     std::optional<KeyEvent> dispatchUnhandledKey(const sp<IBinder>& token, const KeyEvent& keyEvent,
                                                  uint32_t policyFlags) override;
     void pokeUserActivity(nsecs_t eventTime, int32_t eventType,
-                          ui::LogicalDisplayId displayId) override;
+                          ui::LogicalDisplayId displayId, int32_t keyCode) override;
     void onPointerDownOutsideFocus(const sp<IBinder>& touchedToken) override;
     void setPointerCapture(const PointerCaptureRequest& request) override;
     void notifyDropWindow(const sp<IBinder>& token, vec2 location, vec2 rawLocation,
@@ -2055,7 +2056,7 @@ void NativeInputManager::interceptKeyBeforeQueueing(const KeyEvent& keyEvent,
 
 //Ext add
 void NativeInputManager::interceptMotionBeforeQueueingExt(const MotionEvent& motionEvent,
-        uint32_t& policyFlags) {
+                                                          uint32_t& policyFlags) {
     ATRACE_CALL();
 
     JNIEnv* env = jniEnv();
@@ -2086,6 +2087,7 @@ void NativeInputManager::interceptMotionBeforeQueueingExt(const MotionEvent& mot
         policyFlags |= POLICY_FLAG_SYSTEM_GESTURE_CANCELED;
     }
 }
+
 void NativeInputManager::interceptMotionBeforeQueueing(ui::LogicalDisplayId displayId,
                                                        uint32_t source, int32_t action,
                                                        nsecs_t when, uint32_t& policyFlags) {
@@ -2204,7 +2206,8 @@ std::optional<KeyEvent> NativeInputManager::dispatchUnhandledKey(const sp<IBinde
 }
 
 void NativeInputManager::pokeUserActivity(nsecs_t eventTime, int32_t eventType,
-                                          ui::LogicalDisplayId displayId) {
+                                          ui::LogicalDisplayId displayId,
+                                          int32_t /* keyCode */) {
     ATRACE_CALL();
     android_server_PowerManagerService_userActivity(eventTime, eventType, displayId);
 }

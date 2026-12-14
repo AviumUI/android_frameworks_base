@@ -133,8 +133,7 @@ constructor(
         val keyguardNotShowing =
             !keyguardStateController.isShowing &&
                 !keyguardStateController.isKeyguardGoingAway &&
-                !keyguardStateController.isKeyguardFadingAway &&
-                !biometricUnlockController.isBiometricUnlock
+                !keyguardStateController.isKeyguardFadingAway
         val unlockNotAllowed =
             !keyguardUpdateMonitor.isUnlockingWithBiometricAllowed(biometricSourceType)
         if (keyguardNotShowing || unlockNotAllowed) {

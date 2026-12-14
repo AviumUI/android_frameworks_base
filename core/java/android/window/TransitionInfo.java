@@ -175,11 +175,11 @@ public final class TransitionInfo implements Parcelable {
     /** The first unused bit. This can be used by remotes to attach custom flags to this change. */
     public static final int FLAG_FIRST_CUSTOM = 1 << 24;
 
-    /** Pop-Up View flags */
-    public static final int FLAG_SCHEDULE_POP_UP_VIEW = FLAG_FIRST_CUSTOM << 1;
-    public static final int FLAG_LAUNCH_POP_UP_VIEW_FROM_RECENTS = FLAG_FIRST_CUSTOM << 2;
-    public static final int FLAG_EXIT_POP_UP_VIEW_BY_DRAG = FLAG_FIRST_CUSTOM << 3;
-    public static final int FLAG_EXIT_POP_UP_VIEW_DISPLAY_ROTATION = FLAG_FIRST_CUSTOM << 4;
+    /** Pop-Up View flags (offset past Shell TransitionUtil custom bits 0..2). */
+    public static final int FLAG_SCHEDULE_POP_UP_VIEW = FLAG_FIRST_CUSTOM << 3;
+    public static final int FLAG_LAUNCH_POP_UP_VIEW_FROM_RECENTS = FLAG_FIRST_CUSTOM << 4;
+    public static final int FLAG_EXIT_POP_UP_VIEW_BY_DRAG = FLAG_FIRST_CUSTOM << 5;
+    public static final int FLAG_EXIT_POP_UP_VIEW_DISPLAY_ROTATION = FLAG_FIRST_CUSTOM << 6;
     public static final int FLAG_POP_UP_VIEW = FLAG_SCHEDULE_POP_UP_VIEW |
                                                FLAG_LAUNCH_POP_UP_VIEW_FROM_RECENTS |
                                                FLAG_EXIT_POP_UP_VIEW_BY_DRAG;

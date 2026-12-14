@@ -3839,7 +3839,7 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
         private static final int FLAG_BELOW_BACK_GESTURE_ANIMATION = 0x100;
 
         /** Whether this change should skip transitions. */
-        static final int FLAG_CHANGE_SHOULD_SKIP_TRANSITIONS = 0x80;
+        static final int FLAG_CHANGE_SHOULD_SKIP_TRANSITIONS = 0x200;
 
         @IntDef(prefix = { "FLAG_" }, value = {
                 FLAG_NONE,

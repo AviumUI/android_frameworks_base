@@ -204,6 +204,28 @@ class BLASTSyncEngine {
                         mSyncId, mDependencies);
                 return false;
             }
+            if (!mRootMembers.isEmpty()) {
+                final WindowContainer<?> firstMember = mRootMembers.valueAt(0);
+                final DisplayContent dc = firstMember.getDisplayContent();
+                final Task miniWindowTask = dc != null ? dc.getTask(t ->
+                        t.getWindowConfiguration().isMiniExtWindowMode()) : null;
+                if (miniWindowTask != null) {
+                    boolean miniWindowInTransition = false;
+                    for (int i = mRootMembers.size() - 1; i >= 0; --i) {
+                        final WindowContainer wc = mRootMembers.valueAt(i);
+                        if (wc == miniWindowTask
+                                || (wc.getParent() != null
+                                        && wc.getParent().asTask() == miniWindowTask)) {
+                            miniWindowInTransition = true;
+                            break;
+                        }
+                    }
+                    if (!miniWindowInTransition) {
+                        finishNow();
+                        return true;
+                    }
+                }
+            }
             for (int i = mRootMembers.size() - 1; i >= 0; --i) {
                 final WindowContainer wc = mRootMembers.valueAt(i);
                 if (!wc.isSyncFinished(this)) {

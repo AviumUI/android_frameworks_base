@@ -3353,6 +3353,16 @@ final class ActivityRecord extends WindowToken {
         return super.isFocusable() && canReceiveKeys();
     }
 
+    boolean isFocusableOrPopUpView() {
+        return super.isFocusable() && (canReceiveKeys() || isPopUpView());
+    }
+
+    boolean isPopUpView() {
+        return getWindowConfiguration().isPopUpWindowMode()
+                || (getRootTask() != null
+                        && getRootTask().getWindowConfiguration().isPopUpWindowMode());
+    }
+
     boolean canReceiveKeys() {
         return getWindowConfiguration().canReceiveKeys() && !mWaitForEnteringPinnedMode;
     }
@@ -3432,6 +3442,9 @@ final class ActivityRecord extends WindowToken {
 
     /** @return whether this activity is non-resizeable but is forced to be resizable. */
     boolean canForceResizeNonResizable(int windowingMode) {
+        if (getWindowConfiguration().isPopUpWindowMode()) {
+            return false;
+        }
         if (windowingMode == WINDOWING_MODE_PINNED && info.supportsPictureInPicture()) {
             return false;
         }
@@ -3893,6 +3906,7 @@ final class ActivityRecord extends WindowToken {
             }
 
             if (endTask) {
+                PopUpViewManagerInternal.get().onTaskSetFinishTopTask(task, true);
                 final TaskDisplayArea displayArea = getDisplayArea();
                 if (displayArea != null && rootTask == displayArea.mPreferredTopFocusableRootTask) {
                     displayArea.clearPreferredTopFocusableRootTask();
@@ -6446,7 +6460,8 @@ final class ActivityRecord extends WindowToken {
      */
     @VisibleForTesting
     boolean shouldPauseActivity(ActivityRecord activeActivity) {
-        return shouldMakeActive(activeActivity) && !isFocusable() && !isState(PAUSING, PAUSED)
+        return shouldMakeActive(activeActivity) && !isFocusableOrPopUpView()
+                && !isState(PAUSING, PAUSED)
                 // We will only allow pausing if results is null, otherwise it will cause this
                 // activity to resume before getting result
                 && (results == null);
@@ -6469,7 +6484,7 @@ final class ActivityRecord extends WindowToken {
      * - should be focusable
      */
     private boolean shouldBeResumed(ActivityRecord activeActivity) {
-        return shouldMakeActive(activeActivity) && isFocusable()
+        return shouldMakeActive(activeActivity) && isFocusableOrPopUpView()
                 && getTaskFragment().getVisibility(activeActivity)
                         == TASK_FRAGMENT_VISIBILITY_VISIBLE
                 && canResumeByCompat();
@@ -8531,6 +8546,11 @@ final class ActivityRecord extends WindowToken {
         computeConfigByResolveHint(getResolvedOverrideConfiguration(), newParentConfig);
         aspectRatioPolicy.setLetterboxBoundsForFixedOrientationAndAspectRatio(
                 new Rect(resolvedBounds));
+
+        if (newParentConfig.windowConfiguration.isPopUpWindowMode() || isPopUpView()) {
+            getResolvedOverrideConfiguration().unset();
+            return;
+        }
     }
 
     @Override
@@ -8606,6 +8626,7 @@ final class ActivityRecord extends WindowToken {
                     // as a part of WindowOrganizerController#finishTransition().
                     // If not checked the activity might be collected for the wrong transition,
                     // such as a TRANSIT_OPEN transition requested right after TRANSIT_PIP.
+                    && !isPopUpView()
                     && !(mWaitForEnteringPinnedMode
                     && mTransitionController.inFinishingTransition(this))) {
                 mTransitionController.collect(this);

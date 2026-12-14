@@ -922,6 +922,8 @@ public class InputManagerService extends IInputManager.Stub
     private InputChannel createSpyWindowGestureMonitor(IBinder monitorToken, String name,
             SurfaceControl sc, int displayId, int pid, int uid) {
         final InputChannel channel = createInputChannel(name);
+        // Avoid gesture monitors being disposed during parceling.
+        channel.setServerRetained(true);
 
         try {
             monitorToken.linkToDeath(() -> removeSpyWindowGestureMonitor(channel.getToken()), 0);

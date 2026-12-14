@@ -874,6 +874,33 @@ class ActivityStarter {
         String callerActivityName = null;
         ActivityRecord launchingRecord = null;
         try {
+            final ActivityOptions origOptions = mRequest.activityOptions != null
+                    ? mRequest.activityOptions.getOriginalOptions() : null;
+            final boolean isFromNotification = origOptions != null
+                    && origOptions.getSourceInfo() != null
+                    && origOptions.getSourceInfo().type
+                            == ActivityOptions.SourceInfo.TYPE_NOTIFICATION;
+            final PopUpViewManagerInternal.ActivityStartRequestData popUpReq =
+                    new PopUpViewManagerInternal.ActivityStartRequestData(
+                            mRequest.callingPackage,
+                            mRequest.intent,
+                            origOptions != null,
+                            origOptions != null
+                                    ? origOptions.getLaunchWindowingMode()
+                                    : WINDOWING_MODE_UNDEFINED,
+                            isFromNotification);
+            PopUpViewManagerInternal.get().computeBeforeExecuteRequest(popUpReq);
+            if (popUpReq.overrideLaunchWindowingMode) {
+                ActivityOptions targetOptions = origOptions;
+                if (targetOptions == null && popUpReq.createOptionsIfNull) {
+                    targetOptions = ActivityOptions.makeBasic();
+                    mRequest.activityOptions = new SafeActivityOptions(
+                            targetOptions, mRequest.callingPid, mRequest.callingUid);
+                }
+                if (targetOptions != null) {
+                    targetOptions.setLaunchWindowingMode(popUpReq.newLaunchWindowingMode);
+                }
+            }
             onExecutionStarted();
 
             if (mRequest.intent != null) {
@@ -2281,7 +2308,7 @@ class ActivityStarter {
                 mOptions, sourceRecord);
         if (mDoResume) {
             final ActivityRecord topTaskActivity = startedTask.topRunningActivityLocked();
-            if (!mTargetRootTask.isTopActivityFocusable()
+            if (!mTargetRootTask.isTopActivityFocusableOrPinWindow()
                     || (topTaskActivity != null && topTaskActivity.isTaskOverlay()
                     && mStartActivity != topTaskActivity)) {
                 // If the activity is not focusable, we can't resume it, but still would like to
@@ -2400,6 +2427,14 @@ class ActivityStarter {
             Task targetTask) {
         mSupervisor.getLaunchParamsController().calculate(targetTask, r.info.windowLayout, r,
                 sourceRecord, mOptions, mRequest, PHASE_BOUNDS, mLaunchParams);
+        if (PopUpViewManagerInternal.get().computeLaunchParams(
+                mLaunchParams.mWindowingMode, mOptions, targetTask)) {
+            mLaunchParams.mWindowingMode = android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
+            if (mOptions != null) {
+                mOptions.setLaunchWindowingMode(
+                        android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN);
+            }
+        }
         mPreferredTaskDisplayArea = getPreferredTaskDisplayAreaOrDefault();
         if (mLaunchParams.mNeedsSafeRegionBounds != null) {
             r.setNeedsSafeRegionBounds(mLaunchParams.mNeedsSafeRegionBounds);

@@ -214,6 +214,32 @@ class BackNavigationController {
                 window = wmService.getFocusedWindowLocked();
             }
 
+            if (window != null && window.getTask() != null
+                    && window.getTask().getWindowConfiguration().isMiniExtWindowMode()) {
+                final boolean miniHasInputFocus =
+                        PopUpViewManagerInternal.get().shouldMiniWindowHandleInput();
+                if (!miniHasInputFocus) {
+                    final Object bgObj =
+                            PopUpViewManagerInternal.get().getTopFullscreenTaskBelowMini();
+                    final Task backgroundTask = bgObj instanceof Task ? (Task) bgObj : null;
+                    if (backgroundTask != null) {
+                        final ActivityRecord backgroundActivity =
+                                backgroundTask.getTopVisibleActivity();
+                        final WindowState backgroundWindow = backgroundActivity != null
+                                ? backgroundActivity.findMainWindow(false) : null;
+                        if (backgroundWindow != null && backgroundWindow.isDrawn()) {
+                            window = backgroundWindow;
+                        } else {
+                            infoBuilder.setType(BackNavigationInfo.TYPE_CALLBACK);
+                            return infoBuilder.build();
+                        }
+                    } else {
+                        infoBuilder.setType(BackNavigationInfo.TYPE_CALLBACK);
+                        return infoBuilder.build();
+                    }
+                }
+            }
+
             if (window == null) {
                 // We don't have any focused window, fallback ont the top currentTask of the focused
                 // display.
@@ -511,6 +537,8 @@ class BackNavigationController {
                                     || backType == BackNavigationInfo.TYPE_CROSS_TASK
                                     || backType == BackNavigationInfo.TYPE_CROSS_ACTIVITY
                                     || backType == BackNavigationInfo.TYPE_DIALOG_CLOSE)
+                            && (currentTask == null
+                                    || !currentTask.getWindowConfiguration().isMiniExtWindowMode())
                             && (adapter != null && adapter.isAnimatable(backType));
 
             if (prepareAnimation) {

@@ -158,15 +158,15 @@
     <dimen name="status_bar_horizontal_padding">2.5sp</dimen>
 
     <!-- Height of the battery icon in the status bar. -->
-    <dimen name="status_bar_battery_icon_height">13.0sp</dimen>
+    <dimen name="status_bar_battery_icon_height">12.0sp</dimen>
 
     <!-- Width of the battery icon in the status bar. The battery drawable assumes a 12x20 canvas,
-    so the width of the icon should be 13.0sp * (12.0 / 20.0) -->
-    <dimen name="status_bar_battery_icon_width">7.8sp</dimen>
+    so the width of the icon should be 12.0sp * (12.0 / 20.0) -->
+    <dimen name="status_bar_battery_icon_width">7.2sp</dimen>
 
-    <!-- Original canvas is 24x14. These dimens reflect that ratio, with 12sp height instead  -->
-    <dimen name="status_bar_battery_unified_icon_width">20.6sp</dimen>
-    <dimen name="status_bar_battery_unified_icon_height">12sp</dimen>
+    <!-- Original canvas is 24x14. These dimens reflect that ratio, with 11sp height instead  -->
+    <dimen name="status_bar_battery_unified_icon_width">18.9sp</dimen>
+    <dimen name="status_bar_battery_unified_icon_height">11sp</dimen>
 
     <!-- The battery icon is 13sp tall, but the other system icons are 15sp tall (see
          @*android:dimen/status_bar_system_icon_size) with some top and bottom padding embedded in
@@ -190,10 +190,10 @@
     <dimen name="status_bar_left_clock_end_padding">2sp</dimen>
 
     <!-- Margins before/after the new wifi icon -->
-    <dimen name="status_bar_wifi_signal_horizontal_margin">3sp</dimen>
+    <dimen name="status_bar_wifi_signal_horizontal_margin">1sp</dimen>
 
     <!-- Spacing after the wifi signals that is present if there are any icons following it. -->
-    <dimen name="status_bar_wifi_signal_spacer_width">2.5sp</dimen>
+    <dimen name="status_bar_wifi_signal_spacer_width">1sp</dimen>
 
     <!-- Size of the view displaying the wifi inout icon in the status bar. -->
     <dimen name="status_bar_wifi_inout_container_size">17sp</dimen>
@@ -203,53 +203,53 @@
     <dimen name="status_bar_wifi_signal_height_updated">12sp</dimen>
 
     <!-- Size of the view displaying the mobile inout icon in the status bar. -->
-    <dimen name="status_bar_mobile_inout_container_size">17sp</dimen>
+    <dimen name="status_bar_mobile_inout_container_size">16sp</dimen>
     <!-- Size of the view displaying the mobile signal icon in the status bar. This value should
         match the core/status_bar_system_icon_size and change to sp unit -->
-    <dimen name="status_bar_mobile_signal_size">15sp</dimen>
-    <dimen name="status_bar_mobile_signal_size_updated">12sp</dimen>
+    <dimen name="status_bar_mobile_signal_size">14sp</dimen>
+    <dimen name="status_bar_mobile_signal_size_updated">11sp</dimen>
 
     <!-- Size of the view displaying the mobile signal icon in the status bar. This value should
         match the viewport height of mobile signal drawables such as ic_lte_mobiledata
         Note: can be removed once new_status_bar_icons is rolled out -->
-    <dimen name="status_bar_mobile_type_size">16sp</dimen>
+    <dimen name="status_bar_mobile_type_size">15sp</dimen>
     <!-- Size of the view that contains the network type. Should be equal to
         status_bar_mobile_type_size + 2, to account for 1sp top and bottom padding
         Note: can be removed once new_status_bar_icons is rolled out -->
-    <dimen name="status_bar_mobile_container_height">18sp</dimen>
+    <dimen name="status_bar_mobile_container_height">17sp</dimen>
     <!-- Corner radius for the background of the network type indicator. Should be equal to
         status_bar_mobile_container_height / 2
         Note: can be removed once new_status_bar_icons is rolled out -->
-    <dimen name="status_bar_mobile_container_corner_radius">9sp</dimen>
+    <dimen name="status_bar_mobile_container_corner_radius">8.5sp</dimen>
 
     <!-- Start-side margin for the mobile container (before the RAT or triangle) -->
-    <dimen name="status_bar_mobile_container_margin_start">3sp</dimen>
-    <dimen name="status_bar_mobile_container_margin_end">3sp</dimen>
+    <dimen name="status_bar_mobile_container_margin_start">1sp</dimen>
+    <dimen name="status_bar_mobile_container_margin_end">1sp</dimen>
 
     <!-- Size of the view displaying the mobile signal icon in the status bar. This value should
         match the viewport height of mobile signal drawables such as ic_lte_mobiledata -->
-    <dimen name="status_bar_mobile_type_size_updated">12sp</dimen>
+    <dimen name="status_bar_mobile_type_size_updated">11sp</dimen>
     <!-- Size of the view that contains the network type. Should be equal to
    status_bar_mobile_type_size + 2, to account for 1sp top and bottom padding -->
-    <dimen name="status_bar_mobile_container_height_updated">12sp</dimen>
+    <dimen name="status_bar_mobile_container_height_updated">11sp</dimen>
     <dimen name="status_bar_mobile_type_container_margin_end">6sp</dimen>
     <dimen name="status_bar_end_side_roam_icon_margin_start">2sp</dimen>
     <!-- Corner radius for the background of the network type indicator. Should be equal to
         status_bar_mobile_container_height / 2 -->
-    <dimen name="status_bar_mobile_container_corner_radius_updated">7sp</dimen>
+    <dimen name="status_bar_mobile_container_corner_radius_updated">6sp</dimen>
 
     <!-- Size of the view displaying the mobile roam icon in the status bar. This value should
         match the viewport size of drawable stat_sys_roaming -->
     <dimen name="status_bar_mobile_roam_size">8sp</dimen>
     <!-- Size of the roaming indicator. This indicator is positioned at the end of the mobile
         group -->
-    <dimen name="status_bar_mobile_roam_size_updated">10sp</dimen>
+    <dimen name="status_bar_mobile_roam_size_updated">9sp</dimen>
 
     <!-- Spacing before the airplane mode icon if there are any icons preceding it. -->
     <dimen name="status_bar_airplane_spacer_width">4sp</dimen>
 
     <!-- Spacing between system icons. -->
-    <dimen name="status_bar_system_icon_spacing">0sp</dimen>
+    <dimen name="status_bar_system_icon_spacing">3dp</dimen>
 
     <!-- The amount to scale each of the status bar icons by. A value of 1 means no scaling. -->
     <item name="status_bar_icon_scale_factor" format="float" type="dimen">1.0</item>
@@ -439,6 +439,9 @@
 
     <!-- size at which Notification icons will be drawn in the status bar -->
     <dimen name="status_bar_icon_drawing_size">15dp</dimen>
+
+    <!-- Drawing size for right-side FIXED_SPACE system icons (e.g. DND / priority modes). -->
+    <dimen name="status_bar_fixed_space_system_icon_size">12dp</dimen>
 
     <!-- size at which Notification icons will be drawn on Ambient Display -->
     <dimen name="status_bar_icon_drawing_size_dark">

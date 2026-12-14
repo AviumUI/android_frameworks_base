@@ -1371,7 +1371,7 @@ class ActivityStarter {
                 computeSuggestedLaunchDisplayArea(inTask, sourceRecord, checkedOptions);
         mInterceptor.setStates(userId, realCallingPid, realCallingUid, startFlags,
                 callingPackage,
-                callingFeatureId);
+                callingFeatureId, sourceRecord != null && sourceRecord.isResolverOrChildActivity());
         if (mInterceptor.intercept(intent, rInfo, aInfo, resolvedType, inTask, inTaskFragment,
                 callingPid, callingUid, checkedOptions, suggestedLaunchDisplayArea,
                 request.componentSpecified)) {
@@ -1389,6 +1389,9 @@ class ActivityStarter {
             // The interception target shouldn't get any permission grants
             // intended for the original destination
             intentGrants = null;
+            if (mInterceptor.mAbort) {
+                abort = true;
+            }
         }
 
         if (abort) {

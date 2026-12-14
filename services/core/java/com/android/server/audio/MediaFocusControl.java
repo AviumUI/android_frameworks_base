@@ -40,6 +40,7 @@ import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Message;
 import android.os.RemoteException;
+import android.os.UserHandle;
 import android.provider.Settings;
 import android.util.Log;
 
@@ -99,7 +100,7 @@ public class MediaFocusControl implements PlayerFocusEnforcer {
     private final Context mContext;
     private final AppOpsManager mAppOps;
     private final @NonNull PlayerFocusEnforcer mFocusEnforcer;
-    private boolean mMultiAudioFocusEnabled = false;
+    private volatile boolean mMultiAudioFocusEnabled = false;
 
     private boolean mRingOrCallActive = false;
 
@@ -107,17 +108,14 @@ public class MediaFocusControl implements PlayerFocusEnforcer {
     @GuardedBy("mExtFocusChangeLock")
     private long mExtFocusChangeCounter;
 
-    // Observer to work with per-app volume
-    private SettingsObserver mSettingsObserver;
-    private boolean mUpdatingFromObserver = false;
+    private final SettingsObserver mSettingsObserver;
 
     protected MediaFocusControl(Context cntxt, PlayerFocusEnforcer pfe) {
         mContext = cntxt;
         mAppOps = (AppOpsManager)mContext.getSystemService(Context.APP_OPS_SERVICE);
         mFocusEnforcer = pfe;
-        final ContentResolver cr = mContext.getContentResolver();
-        mSettingsObserver = new SettingsObserver();
         initFocusThreading();
+        mSettingsObserver = new SettingsObserver();
     }
 
     protected void dump(PrintWriter pw) {
@@ -1308,7 +1306,7 @@ public class MediaFocusControl implements PlayerFocusEnforcer {
                     boolean needAdd = true;
                     if (!mMultiAudioFocusList.isEmpty()) {
                         for (FocusRequester multifr : mMultiAudioFocusList) {
-                            if (multifr.getClientUid() == Binder.getCallingUid()) {
+                            if (multifr.getClientUid() == uid) {
                                 needAdd = false;
                                 break;
                             }
@@ -1539,24 +1537,94 @@ public class MediaFocusControl implements PlayerFocusEnforcer {
 
     public void updateMultiAudioFocus(boolean enabled) {
         Log.d(TAG, "updateMultiAudioFocus( " + enabled + " )");
-        mMultiAudioFocusEnabled = enabled;
         final ContentResolver cr = mContext.getContentResolver();
-        // Sync to both settings to keep them in sync
-        Settings.System.putIntForUser(cr,
-                Settings.System.MULTI_AUDIO_FOCUS_ENABLED, enabled ? 1 : 0, cr.getUserId());
-        // Only write to SHOW_APP_VOLUME if not called from observer to prevent loop
-        if (!mUpdatingFromObserver) {
+        final long token = Binder.clearCallingIdentity();
+        try {
             Settings.System.putIntForUser(cr,
-                    Settings.System.SHOW_APP_VOLUME, enabled ? 1 : 0, cr.getUserId());
+                    Settings.System.MULTI_AUDIO_FOCUS_ENABLED,
+                    enabled ? 1 : 0,
+                    UserHandle.USER_CURRENT);
+        } catch (SecurityException e) {
+            Settings.System.putIntForUser(cr,
+                    Settings.System.MULTI_AUDIO_FOCUS_ENABLED,
+                    enabled ? 1 : 0,
+                    cr.getUserId());
+        } finally {
+            Binder.restoreCallingIdentity(token);
         }
-        if (!mFocusStack.isEmpty()) {
-            final FocusRequester fr = mFocusStack.peek();
-            fr.handleFocusLoss(AudioManager.AUDIOFOCUS_LOSS, null, false);
+        applyMultiAudioFocusState(enabled);
+    }
+
+    public void refreshMultiAudioFocusSetting() {
+        applyMultiAudioFocusState(readMultiAudioFocusSetting());
+    }
+
+    private boolean getMultiAudioFocusDefault() {
+        return audioFocusDesktop()
+                && mContext.getResources().getBoolean(
+                        com.android.internal.R.bool.config_multi_audio_focus_enabled_default);
+    }
+
+    private boolean readMultiAudioFocusSetting() {
+        final ContentResolver cr = mContext.getContentResolver();
+        final int defaultVal = getMultiAudioFocusDefault() ? 1 : 0;
+        final long token = Binder.clearCallingIdentity();
+        try {
+            return Settings.System.getIntForUser(cr,
+                    Settings.System.MULTI_AUDIO_FOCUS_ENABLED,
+                    defaultVal,
+                    UserHandle.USER_CURRENT) != 0;
+        } catch (SecurityException e) {
+            return Settings.System.getIntForUser(cr,
+                    Settings.System.MULTI_AUDIO_FOCUS_ENABLED,
+                    defaultVal,
+                    cr.getUserId()) != 0;
+        } finally {
+            Binder.restoreCallingIdentity(token);
         }
-        if (!enabled) {
-            if (!mMultiAudioFocusList.isEmpty()) {
-                for (FocusRequester multifr : mMultiAudioFocusList) {
+    }
+
+    private void applyMultiAudioFocusState(boolean enabled) {
+        synchronized (mAudioFocusLock) {
+            if (mMultiAudioFocusEnabled == enabled) {
+                return;
+            }
+            Log.d(TAG, "applyMultiAudioFocusState( " + enabled + " )");
+            mMultiAudioFocusEnabled = enabled;
+            if (enabled) {
+                if (!mFocusStack.isEmpty()) {
+                    Iterator<FocusRequester> stackIterator = mFocusStack.iterator();
+                    while (stackIterator.hasNext()) {
+                        FocusRequester fr = stackIterator.next();
+                        if (fr.getGainRequest() == AudioManager.AUDIOFOCUS_GAIN
+                                && !isLockedFocusOwner(fr)) {
+                            stackIterator.remove();
+                            boolean alreadyPresent = false;
+                            for (FocusRequester multifr : mMultiAudioFocusList) {
+                                if (multifr.getClientUid() == fr.getClientUid()) {
+                                    alreadyPresent = true;
+                                    break;
+                                }
+                            }
+                            if (!alreadyPresent) {
+                                mMultiAudioFocusList.add(fr);
+                            }
+                        }
+                    }
+                }
+            } else if (!mMultiAudioFocusList.isEmpty()) {
+                final int lastIndex = mMultiAudioFocusList.size() - 1;
+                for (int i = 0; i < lastIndex; i++) {
+                    FocusRequester multifr = mMultiAudioFocusList.get(i);
                     multifr.handleFocusLoss(AudioManager.AUDIOFOCUS_LOSS, null, false);
+                    multifr.release();
+                }
+                FocusRequester lastFr = mMultiAudioFocusList.get(lastIndex);
+                if (mFocusStack.isEmpty()) {
+                    mFocusStack.push(lastFr);
+                } else {
+                    lastFr.handleFocusLoss(AudioManager.AUDIOFOCUS_LOSS, null, false);
+                    lastFr.release();
                 }
                 mMultiAudioFocusList.clear();
             }
@@ -1692,32 +1760,27 @@ public class MediaFocusControl implements PlayerFocusEnforcer {
     private class SettingsObserver extends ContentObserver {
 
         SettingsObserver() {
-            super(new Handler());
-            ContentResolver cr = mContext.getContentResolver();
-            cr.registerContentObserver(Settings.System.getUriFor(
-                    Settings.System.SHOW_APP_VOLUME), true, this);
-            // Read initial value
-            mMultiAudioFocusEnabled = Settings.System.getIntForUser(cr,
-                    Settings.System.SHOW_APP_VOLUME, 1, cr.getUserId()) != 0;
+            super(mFocusHandler);
+            final ContentResolver cr = mContext.getContentResolver();
+            try {
+                cr.registerContentObserver(
+                        Settings.System.getUriFor(Settings.System.MULTI_AUDIO_FOCUS_ENABLED),
+                        false,
+                        this,
+                        UserHandle.USER_ALL);
+            } catch (SecurityException e) {
+                cr.registerContentObserver(
+                        Settings.System.getUriFor(Settings.System.MULTI_AUDIO_FOCUS_ENABLED),
+                        false,
+                        this);
+            }
+            mMultiAudioFocusEnabled = readMultiAudioFocusSetting();
         }
 
         @Override
         public void onChange(boolean selfChange) {
             super.onChange(selfChange);
-            // Prevent recursive calls when updateMultiAudioFocus writes to SHOW_APP_VOLUME
-            if (mUpdatingFromObserver) {
-                return;
-            }
-            ContentResolver cr = mContext.getContentResolver();
-            boolean newValue = Settings.System.getIntForUser(cr,
-                    Settings.System.SHOW_APP_VOLUME, 1, cr.getUserId()) != 0;
-            // Only update if value actually changed
-            if (mMultiAudioFocusEnabled != newValue) {
-                mUpdatingFromObserver = true;
-                mMultiAudioFocusEnabled = newValue;
-                updateMultiAudioFocus(mMultiAudioFocusEnabled);
-                mUpdatingFromObserver = false;
-            }
+            refreshMultiAudioFocusSetting();
         }
     }
 }

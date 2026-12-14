@@ -6772,6 +6772,31 @@ public final class Settings {
         public static final String SHOW_APP_VOLUME = "show_app_volume";
 
         /**
+         * Per-app volume control UI style.
+         * 0 = bottom sheet panel (default)
+         * 1 = inline sliders expanded beside volume dialog
+         * @hide
+         */
+        public static final String APP_VOLUME_UI_STYLE = "app_volume_ui_style";
+
+        /**
+         * Whether per-app volume sliders expand automatically when volume dialog opens
+         * (used when APP_VOLUME_UI_STYLE == 1).
+         * @hide
+         */
+        public static final String APP_VOLUME_DEFAULT_EXPANDED = "app_volume_default_expanded";
+
+        /**
+         * Whether hardware volume keys default to adjusting the active playing app's volume
+         * instead of media volume (used when APP_VOLUME_UI_STYLE == 1).
+         * 0 = media volume (default)
+         * 1 = active app volume
+         * @hide
+         */
+        public static final String APP_VOLUME_KEY_CONTROL_ACTIVE_APP =
+                "app_volume_key_control_active_app";
+
+        /**
          * Whether StatusBar icons should use app icon
          * @hide
          */

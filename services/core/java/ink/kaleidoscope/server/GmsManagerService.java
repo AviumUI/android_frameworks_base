@@ -48,6 +48,7 @@ import java.lang.Integer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.List;
 
 public final class GmsManagerService extends SystemService {
@@ -66,7 +67,7 @@ public final class GmsManagerService extends SystemService {
 
     private static final String TAG = "GmsManagerService";
 
-    private static HashMap<Integer, Boolean> sCachedSettings = new HashMap<>();
+    private static ConcurrentHashMap<Integer, Boolean> sCachedSettings = new ConcurrentHashMap<>();
 
     private final Context mContext;
     private final IPackageManager mPM;

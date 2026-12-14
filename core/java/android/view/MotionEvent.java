@@ -2541,6 +2541,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
     @Override
     public final void recycle() {
         super.recycle();
+        mEventExt.reset();
 
         synchronized (gRecyclerLock) {
             if (gRecyclerUsed < MAX_RECYCLED) {

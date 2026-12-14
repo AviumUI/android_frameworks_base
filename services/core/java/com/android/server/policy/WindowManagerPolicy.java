@@ -35,6 +35,7 @@ import static android.view.WindowManager.LayoutParams.TYPE_DRAG;
 import static android.view.WindowManager.LayoutParams.TYPE_INPUT_CONSUMER;
 import static android.view.WindowManager.LayoutParams.TYPE_INPUT_METHOD;
 import static android.view.WindowManager.LayoutParams.TYPE_MINI_WINDOW_DIMMER;
+import static android.view.WindowManager.LayoutParams.TYPE_PINNED_WINDOW_DISMISS_HINT;
 import static android.view.WindowManager.LayoutParams.TYPE_INPUT_METHOD_DIALOG;
 import static android.view.WindowManager.LayoutParams.TYPE_KEYGUARD_DIALOG;
 import static android.view.WindowManager.LayoutParams.TYPE_MAGNIFICATION_OVERLAY;
@@ -560,6 +561,7 @@ public interface WindowManagerPolicy {
             case TYPE_QS_DIALOG:
             case TYPE_PHONE:
             case TYPE_MINI_WINDOW_DIMMER:
+            case TYPE_PINNED_WINDOW_DISMISS_HINT:
                 return  3;
             case TYPE_SEARCH_BAR:
                 return  4;

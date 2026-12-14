@@ -1303,4 +1303,97 @@ public class BubbleTransitionsTest extends ShellTestCase {
         verify(startT).reparent(expandedTaskLeash, expandedTaskViewLeash);
         verify(startT).apply();
     }
+
+    @Test
+    public void testExpandExistingBubbleForTransition_waitsForSurfaceAndCompletes() {
+        final TaskView taskView = setUpBubbleTaskView(mBubble);
+        final ActivityManager.RunningTaskInfo taskInfo = setupAppBubble(
+                mBubble, taskView, mTaskViewTaskController);
+        when(mBubble.getTaskId()).thenReturn(taskInfo.taskId);
+        // Simulate TaskView surface not yet created when collapsed bubble is expanded
+        when(taskView.getSurfaceControl()).thenReturn(null);
+
+        final IBinder transitionToken = mock(IBinder.class);
+        final SurfaceControl taskLeash =
+                new SurfaceControl.Builder().setName("existingBubbleTaskLeash").build();
+        final TransitionInfo info = new TransitionInfo(TRANSIT_TO_FRONT, 0);
+        final TransitionInfo.Change chg = new TransitionInfo.Change(taskInfo.token, taskLeash);
+        chg.setTaskInfo(taskInfo);
+        chg.setMode(TRANSIT_TO_FRONT);
+        info.addChange(chg);
+        info.addRoot(new TransitionInfo.Root(taskInfo.displayId, mock(SurfaceControl.class), 0, 0));
+
+        final SurfaceControl.Transaction startT = spy(new SurfaceControl.Transaction());
+        final SurfaceControl.Transaction finishT = spy(new SurfaceControl.Transaction());
+        doNothing().when(startT).apply();
+        doNothing().when(finishT).apply();
+        final boolean[] finishCalled = new boolean[]{false};
+        final Transitions.TransitionFinishCallback finishCb = wct -> finishCalled[0] = true;
+
+        final BubbleTransitions.ExpandExistingBubbleForTransition bt =
+                (BubbleTransitions.ExpandExistingBubbleForTransition) mBubbleTransitions
+                        .startExpandExistingBubbleForTransition(mBubble, transitionToken,
+                                handler -> handler.startAnimation(
+                                        transitionToken, info, startT, finishT, finishCb));
+        when(mBubble.getPreparingTransition()).thenReturn(bt);
+        mBubbleTransitions.mEnterTransitions.put(transitionToken, bt);
+        bt.start();
+
+        verify(mBubbleData).setSelectedBubbleAndExpandStack(eq(mBubble), isNull());
+        verify(mBubble).setPreparingTransition(bt);
+        verify(startT).setAlpha(taskLeash, 0f);
+        assertThat(finishCalled[0]).isFalse();
+        assertThat(mTaskViewTransitions.hasPending()).isTrue();
+
+        final SurfaceControl tvSurface =
+                new SurfaceControl.Builder().setName("taskViewSurface").build();
+        when(taskView.getSurfaceControl()).thenReturn(tvSurface);
+        bt.surfaceCreated();
+
+        assertThat(finishCalled[0]).isTrue();
+        assertThat(mTaskViewTransitions.hasPending()).isFalse();
+        assertThat(mBubbleTransitions.mEnterTransitions).doesNotContainKey(transitionToken);
+        verify(mBubble).setPreparingTransition(isNull());
+    }
+
+    @Test
+    public void testConvertToBubble_backgroundTaskNoSnapshotOnStackView() {
+        when(mTransitions.startTransition(anyInt(), any(), any())).thenReturn(mock(IBinder.class));
+        final ActivityManager.RunningTaskInfo taskInfo = setupBubble();
+        when(mStackView.canExpandView(any())).thenReturn(false);
+        when(mStackView.isExpanded()).thenReturn(true);
+
+        final BubbleTransitions.BubbleTransition bt = mBubbleTransitions.startConvertToBubble(
+                mBubble, taskInfo, mExpandedViewManager, mTaskViewFactory, mBubblePositioner,
+                mStackView, null /* layerView */, mIconFactory, null /* homeIntentProvider */,
+                null /* dragData */, false /* inflateSync */);
+        final BubbleTransitions.ConvertToBubble ctb = (BubbleTransitions.ConvertToBubble) bt;
+        ctb.onInflated(mBubble);
+
+        verify(mHomeIntentProvider, never()).addLaunchHomePendingIntent(any(), anyInt(), anyInt());
+        verify(mTransitions).startTransition(eq(TRANSIT_CONVERT_TO_BUBBLE), any(), eq(ctb));
+
+        final SurfaceControl taskLeash =
+                new SurfaceControl.Builder().setName("bgTaskLeash").build();
+        final TransitionInfo info = new TransitionInfo(TRANSIT_CONVERT_TO_BUBBLE, 0);
+        final TransitionInfo.Change chg = new TransitionInfo.Change(taskInfo.token, taskLeash);
+        chg.setTaskInfo(taskInfo);
+        chg.setMode(TRANSIT_TO_FRONT);
+        chg.setStartAbsBounds(new Rect(0, 0, FULLSCREEN_TASK_WIDTH, FULLSCREEN_TASK_HEIGHT));
+        info.addChange(chg);
+        info.addRoot(new TransitionInfo.Root(0, mock(SurfaceControl.class), 0, 0));
+
+        final SurfaceControl.Transaction startT = mock(SurfaceControl.Transaction.class);
+        final SurfaceControl.Transaction finishT = mock(SurfaceControl.Transaction.class);
+        final boolean[] finishCalled = new boolean[]{false};
+        final Transitions.TransitionFinishCallback finishCb = wct -> finishCalled[0] = true;
+
+        ctb.startAnimation(ctb.mTransition, info, startT, finishT, finishCb);
+        verify(startT).setAlpha(taskLeash, 0f);
+        assertThat(finishCalled[0]).isFalse();
+
+        ctb.surfaceCreated();
+        assertThat(finishCalled[0]).isTrue();
+        verify(mBubble).setPreparingTransition(isNull());
+    }
 }

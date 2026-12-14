@@ -118,6 +118,8 @@ import com.android.server.contentcapture.ContentCaptureManagerInternal;
 import com.android.server.uri.UriGrantsManagerInternal;
 import com.android.server.wm.WindowManagerInternal;
 
+import org.avium.server.clipboard.ClipboardAccessHook;
+
 import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -1479,7 +1481,13 @@ public class ClipboardService extends SystemService {
             appOpsResult = mAppOps.checkOp(op, uid, callingPackage);
         }
 
-        return appOpsResult == AppOpsManager.MODE_ALLOWED;
+        if (appOpsResult != AppOpsManager.MODE_ALLOWED) {
+            return false;
+        }
+        return ClipboardAccessHook.checkAccess(
+                op, callingPackage, uid, userId, shouldNoteOp,
+                isDefaultDeviceAndUidFocused(intendingDeviceId, uid)
+                        || isVirtualDeviceAndUidFocused(intendingDeviceId, uid));
     }
 
     private boolean isDefaultDeviceAndUidFocused(int intendingDeviceId, int uid) {
@@ -1532,6 +1540,9 @@ public class ClipboardService extends SystemService {
     private void showAccessNotificationLocked(String callingPackage, int uid, @UserIdInt int userId,
             Clipboard clipboard, int accessDeviceId) {
         if (clipboard.primaryClip == null) {
+            return;
+        }
+        if (ClipboardAccessHook.shouldSuppressAospNotification(callingPackage, uid, userId)) {
             return;
         }
         // Don't notify if a trusted component has confirmed the user decided on clip access.

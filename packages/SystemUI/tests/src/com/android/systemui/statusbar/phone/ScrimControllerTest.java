@@ -1693,6 +1693,21 @@ public class ScrimControllerTest extends SysuiTestCase {
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_NOTIFICATION_SHADE_BLUR)
+    public void notificationAlpha_blurEnabled_scalesWithShadeLockedNotifAlphaWhileDragging() {
+        mScrimController.setClipsQsScrim(false);
+        mScrimController.legacyTransitionTo(ScrimState.KEYGUARD);
+        finishAnimationsImmediately();
+
+        float progress = 0.5f;
+        float notificationExpansionProgress = 0.8f;
+        mScrimController.setTransitionToFullShadeProgress(progress, notificationExpansionProgress);
+
+        float expected = SHADE_LOCKED.getNotifAlpha() * notificationExpansionProgress;
+        assertThat(mNotificationsScrim.getViewAlpha()).isWithin(0.01f).of(expected);
+    }
+
+    @Test
     public void setNotificationsOverScrollAmount_setsTranslationYOnNotificationsScrim() {
         int overScrollAmount = 10;
 

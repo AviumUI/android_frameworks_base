@@ -26,7 +26,8 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.location.flags.Flags;
+import com.android.systemui.privacy.PrivacyConfig;
+import com.android.internal.util.PrivacyIndicatorUtils;
 import android.media.AudioManager;
 import android.media.AudioRecordingConfiguration;
 import android.os.Handler;
@@ -77,7 +78,7 @@ public class AppOpsControllerImpl extends BroadcastReceiver implements AppOpsCon
     // notified to listeners.
     private static final long NOTED_OP_TIME_DELAY_MS = 5000;
     // This is the minimum time that we will keep AppOps that are noted on record for location only.
-    private static final long NOTED_OP_TIME_LOCATION_ONLY_DELAY_MS = 10_000;
+    private static final long NOTED_OP_TIME_LOCATION_ONLY_DELAY_MS = 1_000;
     // LINT.ThenChange(/packages/SystemUI/src/com/android/systemui/privacy/PrivacyItemController.kt, /core/java/android/permission/PermissionUsageHelper.java)
     private static final String TAG = "AppOpsControllerImpl";
     private static final boolean DEBUG = false;
@@ -374,7 +375,7 @@ public class AppOpsControllerImpl extends BroadcastReceiver implements AppOpsCon
         // We should keep this so we make sure it cannot time out.
         mBGHandler.removeCallbacksAndMessages(item);
         final long delay =
-                (Flags.locationIndicatorsEnabled() && isOpLocation(code))
+                (PrivacyConfig.locationIndicatorsEnabled() && isOpLocation(code))
                         ? NOTED_OP_TIME_LOCATION_ONLY_DELAY_MS
                         : NOTED_OP_TIME_DELAY_MS;
         mBGHandler.scheduleRemoval(item, delay);
@@ -382,7 +383,8 @@ public class AppOpsControllerImpl extends BroadcastReceiver implements AppOpsCon
     }
 
     private boolean isUserVisible(String packageName) {
-        return PermissionManager.shouldShowPackageForIndicatorCached(mContext, packageName);
+        return PrivacyIndicatorUtils.showSystemApps(mContext)
+                || PermissionManager.shouldShowPackageForIndicatorCached(mContext, packageName);
     }
 
     @WorkerThread
@@ -472,6 +474,17 @@ public class AppOpsControllerImpl extends BroadcastReceiver implements AppOpsCon
         }
         boolean activeChanged = updateActives(code, uid, packageName, active);
         if (!activeChanged) return; // early return
+        // An explicit end of location access supersedes any transient noted record.
+        // Otherwise the status icon remains visible after the app releases its request.
+        if (!active && isOpLocation(code)) {
+            synchronized (mNotedItems) {
+                AppOpItem noted = getAppOpItemLocked(mNotedItems, code, uid, packageName);
+                if (noted != null) {
+                    mBGHandler.removeCallbacksAndMessages(noted);
+                    mNotedItems.remove(noted);
+                }
+            }
+        }
         // Check if the item is also noted, in that case, there's no update.
         boolean alsoNoted;
         synchronized (mNotedItems) {

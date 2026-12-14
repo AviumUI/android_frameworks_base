@@ -31,6 +31,7 @@ import androidx.annotation.MainThread
 import androidx.annotation.WorkerThread
 import androidx.core.view.isVisible
 import com.android.internal.logging.UiEventLogger
+import com.android.internal.util.PrivacyIndicatorUtils
 import com.android.systemui.animation.DialogTransitionAnimator
 import com.android.systemui.appops.AppOpsController
 import com.android.systemui.dagger.SysUISingleton
@@ -123,7 +124,6 @@ class PrivacyDialogControllerV2(
             }
         }
 
-    @WorkerThread
     private fun closeApp(packageName: String, userId: Int) {
         uiEventLogger.log(
             PrivacyDialogEvent.PRIVACY_DIALOG_ITEM_CLICKED_TO_CLOSE_APP,
@@ -131,7 +131,13 @@ class PrivacyDialogControllerV2(
             packageName
         )
         privacyLogger.logCloseAppFromDialog(packageName, userId)
-        ActivityManager.getService().stopAppForUser(packageName, userId)
+        backgroundExecutor.execute {
+            try {
+                ActivityManager.getService().forceStopPackage(packageName, userId)
+            } catch (e: android.os.RemoteException) {
+                android.util.Log.w("PrivacyDialogControllerV2", "Unable to close app", e)
+            }
+        }
     }
 
     @MainThread
@@ -235,7 +241,14 @@ class PrivacyDialogControllerV2(
                     val userInfo =
                         userInfos.firstOrNull { ui -> ui.id == UserHandle.getUserId(it.uid) }
                     if (
-                        isAvailable(it.permissionGroupName) && (userInfo != null || it.isPhoneCall)
+                        isAvailable(it.permissionGroupName) &&
+                            (userInfo != null || it.isPhoneCall) &&
+                            (it.isPhoneCall ||
+                                PrivacyIndicatorUtils.shouldShowApplication(
+                                    context,
+                                    it.packageName,
+                                    it.uid,
+                                ))
                     ) {
                         // Only try to get the app name if we actually need it
                         val appName =

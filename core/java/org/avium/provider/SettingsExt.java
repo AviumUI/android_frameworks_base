@@ -18,4 +18,34 @@ public class SettingsExt {
          */
         public static final String SHAKE_SENSORS_BLACKLIST_CONFIG = "shake_sensors_blacklist_config";
     }
+
+    public static class Secure {
+        /**
+         * Per-user JSON map of clipboard read/write permission policies.
+         * @hide
+         */
+        public static final String AVIUM_CLIPBOARD_RULES =
+                "avium_clipboard_rules";
+
+        /**
+         * Per-user JSON array of system app package names explicitly managed by clipboard control.
+         * @hide
+         */
+        public static final String AVIUM_CLIPBOARD_MANAGED_SYSTEM_APPS =
+                "avium_clipboard_managed_system_apps";
+
+        /**
+         * Per-user duration in minutes for temporary clipboard allow grants (default 30).
+         * @hide
+         */
+        public static final String AVIUM_CLIPBOARD_TEMP_DURATION_MINUTES =
+                "avium_clipboard_temp_duration_minutes";
+
+        /**
+         * Per-user flag (1/0) controlling whether clipboard access logs are recorded.
+         * @hide
+         */
+        public static final String AVIUM_CLIPBOARD_LOGGING_ENABLED =
+                "avium_clipboard_logging_enabled";
+    }
 }

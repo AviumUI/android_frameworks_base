@@ -441,10 +441,10 @@ class TaskLaunchParamsModifier implements LaunchParamsModifier {
             return false;
         }
 
-        // Bubble task can only inherit from the fullscreen source task.
+        // Keep an existing app bubble task in bubble mode instead of inheriting the source's
+        // windowing mode (e.g., fullscreen from Launcher or freeform).
         // TODO(b/407669465): Replace mLaunchNextToBubble with property check in root task approach.
-        if (sourceWindowingMode == WINDOWING_MODE_FREEFORM && targetTask != null
-                && targetTask.mLaunchNextToBubble) {
+        if (targetTask != null && targetTask.mLaunchNextToBubble) {
             return false;
         }
 

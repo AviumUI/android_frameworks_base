@@ -21,6 +21,7 @@
 package org.avium.systemui.di
 
 import android.content.Context
+import com.android.systemui.CoreStartable
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.qs.QsEventLogger
 import com.android.systemui.qs.pipeline.shared.TileSpec
@@ -35,9 +36,11 @@ import dagger.Binds
 import dagger.Lazy
 import dagger.Module
 import dagger.Provides
+import dagger.multibindings.ClassKey
 import dagger.multibindings.IntoMap
 import dagger.multibindings.StringKey
 import org.avium.systemui.aod.di.AviumAodModule
+import org.avium.systemui.bubbles.AviumBubbleLaunchController
 import org.avium.systemui.chips.di.AviumChipsModule
 import org.avium.systemui.keyguard.AviumMusicLockscreenController
 import org.avium.systemui.lockscreen.di.AviumLockscreenModule
@@ -55,6 +58,13 @@ abstract class AviumSystemUIModule {
     @IntoMap
     @StringKey(DataSwitchTile.TILE_SPEC)
     abstract fun bindDataSwitchTile(dataSwitchTile: DataSwitchTile): QSTileImpl<*>
+
+    @Binds
+    @IntoMap
+    @ClassKey(AviumBubbleLaunchController::class)
+    abstract fun bindAviumBubbleLaunchController(
+        controller: AviumBubbleLaunchController
+    ): CoreStartable
 
     companion object {
         @Provides

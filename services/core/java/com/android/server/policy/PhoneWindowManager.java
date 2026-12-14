@@ -6133,11 +6133,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
 
     private void sendTouchCoordinatesToApp(float x, float y, boolean isUp) {
         Intent intent = new Intent("org.avium.systemuiex.TOUCH_COORDINATES");
+        intent.setPackage("org.avium.systemuiex");
         intent.putExtra("x", x);
         intent.putExtra("y", y);
         intent.putExtra("isUp", isUp);
         intent.addFlags(Intent.FLAG_RECEIVER_INCLUDE_BACKGROUND);
-        mContext.sendBroadcast(intent);
+        mContext.sendBroadcastAsUser(intent, UserHandle.CURRENT);
     }
 
     private void onSideGestureDetected(boolean fromRight, float startX, float startY) {
@@ -6213,8 +6214,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         //Ext add
         updateGestureParams();
         IntentFilter gestureSettingsFilter = new IntentFilter("org.avium.UPDATE_GESTURE_SETTINGS");
-        mContext.registerReceiver(mGestureSettingsReceiver, gestureSettingsFilter,
-                Context.RECEIVER_NOT_EXPORTED);
+        mContext.registerReceiverForAllUsers(mGestureSettingsReceiver, gestureSettingsFilter,
+                android.Manifest.permission.WRITE_SECURE_SETTINGS, mHandler,
+                Context.RECEIVER_EXPORTED);
         mDisplayManager.registerDisplayListener(mDisplayListener, mHandler);
         mVrManagerInternal = LocalServices.getService(VrManagerInternal.class);
         if (mVrManagerInternal != null) {

@@ -467,7 +467,14 @@ public class PhoneStatusBarPolicy
 
     private NfcAdapter getAdapter() {
         if (mAdapter == null) {
-            mAdapter = NfcAdapter.getDefaultAdapter(mUserTracker.getUserContext());
+            final Context appContext = mContext != null ? mContext.getApplicationContext() : null;
+            if (appContext != null) {
+                try {
+                    mAdapter = NfcAdapter.getDefaultAdapter(appContext);
+                } catch (UnsupportedOperationException | IllegalArgumentException e) {
+                    if (DEBUG) Log.d(TAG, "Failed to get NfcAdapter", e);
+                }
+            }
         }
         return mAdapter;
     }

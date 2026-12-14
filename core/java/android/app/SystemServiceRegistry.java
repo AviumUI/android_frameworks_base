@@ -311,6 +311,8 @@ import com.android.modules.utils.ravenwood.RavenwoodHelper;
 import java.util.Map;
 import java.util.Objects;
 
+import org.avium.app.AutostartManager;
+import org.avium.app.IAutostartService;
 import org.avium.content.ContextExt;
 import org.avium.hardware.ISensorBlockService;
 import org.avium.hardware.SensorBlockManager;
@@ -770,6 +772,16 @@ public final class SystemServiceRegistry {
                         ContextExt.SENSOR_BLOCK_MANAGER_SERVICE);
                 ISensorBlockService service = ISensorBlockService.Stub.asInterface(binder);
                 return new SensorBlockManager(ctx.getOuterContext(), service);
+            }});
+
+        registerService(ContextExt.AUTOSTART_MANAGER_SERVICE, AutostartManager.class,
+                new CachedServiceFetcher<AutostartManager>() {
+            @Override
+            public AutostartManager createService(ContextImpl ctx) {
+                IBinder binder = ServiceManager.getService(
+                        ContextExt.AUTOSTART_MANAGER_SERVICE);
+                IAutostartService service = IAutostartService.Stub.asInterface(binder);
+                return new AutostartManager(ctx.getOuterContext(), service);
             }});
 
         registerService(Context.STATUS_BAR_SERVICE, StatusBarManager.class,

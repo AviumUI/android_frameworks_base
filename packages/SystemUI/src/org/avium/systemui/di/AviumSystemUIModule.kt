@@ -45,6 +45,11 @@ import org.avium.systemui.chips.di.AviumChipsModule
 import org.avium.systemui.keyguard.AviumMusicLockscreenController
 import org.avium.systemui.lockscreen.di.AviumLockscreenModule
 import org.avium.systemui.mistouch.di.MistouchModule
+import org.avium.systemui.qs.tiles.AntiFlickerTile
+import org.avium.systemui.qs.tiles.HighTouchPollingRateTile
+import org.avium.systemui.qs.tiles.LiveDisplayTile
+import org.avium.systemui.qs.tiles.PowerShareTile
+import org.avium.systemui.qs.tiles.ReadingModeTile
 
 @Module(includes = [
     AviumAodModule::class,
@@ -58,6 +63,31 @@ abstract class AviumSystemUIModule {
     @IntoMap
     @StringKey(DataSwitchTile.TILE_SPEC)
     abstract fun bindDataSwitchTile(dataSwitchTile: DataSwitchTile): QSTileImpl<*>
+
+    @Binds
+    @IntoMap
+    @StringKey(ReadingModeTile.TILE_SPEC)
+    abstract fun bindReadingModeTile(tile: ReadingModeTile): QSTileImpl<*>
+
+    @Binds
+    @IntoMap
+    @StringKey(AntiFlickerTile.TILE_SPEC)
+    abstract fun bindAntiFlickerTile(tile: AntiFlickerTile): QSTileImpl<*>
+
+    @Binds
+    @IntoMap
+    @StringKey(LiveDisplayTile.TILE_SPEC)
+    abstract fun bindLiveDisplayTile(tile: LiveDisplayTile): QSTileImpl<*>
+
+    @Binds
+    @IntoMap
+    @StringKey(PowerShareTile.TILE_SPEC)
+    abstract fun bindPowerShareTile(tile: PowerShareTile): QSTileImpl<*>
+
+    @Binds
+    @IntoMap
+    @StringKey(HighTouchPollingRateTile.TILE_SPEC)
+    abstract fun bindHighTouchPollingRateTile(tile: HighTouchPollingRateTile): QSTileImpl<*>
 
     @Binds
     @IntoMap
@@ -80,6 +110,76 @@ abstract class AviumSystemUIModule {
                     ),
                 instanceId = uiEventLogger.getNewInstanceId(),
                 category = TileCategory.CONNECTIVITY,
+            )
+
+        @Provides
+        @IntoMap
+        @StringKey(ReadingModeTile.TILE_SPEC)
+        fun provideReadingModeTileConfig(uiEventLogger: QsEventLogger): QSTileConfig =
+            QSTileConfig(
+                tileSpec = TileSpec.create(ReadingModeTile.TILE_SPEC),
+                uiConfig = QSTileUIConfig.Resource(
+                    iconRes = R.drawable.ic_qs_reading_mode,
+                    labelRes = R.string.qs_los_reading_mode_label,
+                ),
+                instanceId = uiEventLogger.getNewInstanceId(),
+                category = TileCategory.DISPLAY,
+            )
+
+        @Provides
+        @IntoMap
+        @StringKey(AntiFlickerTile.TILE_SPEC)
+        fun provideAntiFlickerTileConfig(uiEventLogger: QsEventLogger): QSTileConfig =
+            QSTileConfig(
+                tileSpec = TileSpec.create(AntiFlickerTile.TILE_SPEC),
+                uiConfig = QSTileUIConfig.Resource(
+                    iconRes = R.drawable.ic_qs_anti_flicker,
+                    labelRes = R.string.qs_los_anti_flicker_label,
+                ),
+                instanceId = uiEventLogger.getNewInstanceId(),
+                category = TileCategory.DISPLAY,
+            )
+
+        @Provides
+        @IntoMap
+        @StringKey(LiveDisplayTile.TILE_SPEC)
+        fun provideLiveDisplayTileConfig(uiEventLogger: QsEventLogger): QSTileConfig =
+            QSTileConfig(
+                tileSpec = TileSpec.create(LiveDisplayTile.TILE_SPEC),
+                uiConfig = QSTileUIConfig.Resource(
+                    iconRes = R.drawable.ic_qs_livedisplay,
+                    labelRes = R.string.qs_los_livedisplay_label,
+                ),
+                instanceId = uiEventLogger.getNewInstanceId(),
+                category = TileCategory.DISPLAY,
+            )
+
+        @Provides
+        @IntoMap
+        @StringKey(PowerShareTile.TILE_SPEC)
+        fun providePowerShareTileConfig(uiEventLogger: QsEventLogger): QSTileConfig =
+            QSTileConfig(
+                tileSpec = TileSpec.create(PowerShareTile.TILE_SPEC),
+                uiConfig = QSTileUIConfig.Resource(
+                    iconRes = R.drawable.ic_qs_powershare,
+                    labelRes = R.string.qs_los_powershare_label,
+                ),
+                instanceId = uiEventLogger.getNewInstanceId(),
+                category = TileCategory.UTILITIES,
+            )
+
+        @Provides
+        @IntoMap
+        @StringKey(HighTouchPollingRateTile.TILE_SPEC)
+        fun provideHighTouchPollingRateTileConfig(uiEventLogger: QsEventLogger): QSTileConfig =
+            QSTileConfig(
+                tileSpec = TileSpec.create(HighTouchPollingRateTile.TILE_SPEC),
+                uiConfig = QSTileUIConfig.Resource(
+                    iconRes = R.drawable.ic_qs_touch_polling,
+                    labelRes = R.string.qs_los_touch_polling_label,
+                ),
+                instanceId = uiEventLogger.getNewInstanceId(),
+                category = TileCategory.DISPLAY,
             )
 
         @Provides

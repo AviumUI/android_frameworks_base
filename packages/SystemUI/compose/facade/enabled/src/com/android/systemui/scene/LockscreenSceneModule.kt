@@ -36,6 +36,8 @@ import dagger.Module
 import dagger.Provides
 import dagger.multibindings.IntoSet
 import javax.inject.Provider
+import org.avium.systemui.lockscreen.CustomLockscreenClockManager
+import org.avium.systemui.lockscreen.CustomLockscreenRepository
 
 @Module(includes = [ElementProviderModule::class, NotificationStackModule::class])
 interface LockscreenSceneModule {
@@ -58,6 +60,8 @@ interface LockscreenSceneModule {
             lockscreenElements: LockscreenElements,
             clockInteractor: KeyguardClockInteractor,
             interactionJankMonitor: InteractionJankMonitor,
+            customLockscreenRepository: CustomLockscreenRepository,
+            customLockscreenClockManager: CustomLockscreenClockManager,
         ): LockscreenContent {
             return LockscreenContent(
                 viewModelFactory,
@@ -66,6 +70,8 @@ interface LockscreenSceneModule {
                 lockscreenElements,
                 clockInteractor,
                 interactionJankMonitor,
+                customLockscreenRepository,
+                customLockscreenClockManager,
             )
         }
     }

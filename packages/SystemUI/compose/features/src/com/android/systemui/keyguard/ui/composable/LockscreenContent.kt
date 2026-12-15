@@ -17,14 +17,18 @@
 package com.android.systemui.keyguard.ui.composable
 
 import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.annotation.VisibleForTesting
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
@@ -33,6 +37,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.animation.scene.ContentScope
 import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.compose.snapshot.ObserveReads
@@ -54,6 +60,8 @@ import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenEl
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementKeys
 import kotlin.math.min
 import kotlinx.coroutines.flow.first
+import org.avium.systemui.lockscreen.CustomLockscreenClockManager
+import org.avium.systemui.lockscreen.CustomLockscreenRepository
 import platform.test.motion.compose.values.MotionTestValueKey
 import platform.test.motion.compose.values.motionTestValues
 
@@ -70,6 +78,8 @@ class LockscreenContent(
     private val lockscreenElements: LockscreenElements,
     private val clockInteractor: KeyguardClockInteractor,
     private val interactionJankMonitor: InteractionJankMonitor,
+    private val customLockscreenRepository: CustomLockscreenRepository? = null,
+    private val customLockscreenClockManager: CustomLockscreenClockManager? = null,
 ) {
     @Composable
     fun ContentScope.Content(modifier: Modifier = Modifier) {
@@ -161,6 +171,41 @@ class LockscreenContent(
             lockscreenBehindScrimViewModel,
             Modifier.element(LockscreenElementKeys.BehindScrim),
         )
+        if (customLockscreenRepository != null && customLockscreenClockManager != null) {
+            val customLockscreenEnabled: Boolean by
+                customLockscreenRepository.isEnabled.collectAsStateWithLifecycle()
+            val customLockscreenVersion: Long by
+                customLockscreenRepository.settingsVersion.collectAsStateWithLifecycle()
+            if (customLockscreenEnabled) {
+                key(customLockscreenVersion) {
+                    DisposableEffect(customLockscreenVersion) {
+                        onDispose { customLockscreenClockManager.onDestroy() }
+                    }
+                    AndroidView(
+                        factory = { ctx ->
+                            customLockscreenClockManager.reload()
+                            val clockView = customLockscreenClockManager.view
+                            FrameLayout(ctx).apply {
+                                if (clockView != null) {
+                                    (clockView.parent as? ViewGroup)?.removeView(clockView)
+                                    addView(
+                                        clockView,
+                                        FrameLayout.LayoutParams(
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ),
+                                    )
+                                }
+                            }
+                        },
+                        modifier =
+                            Modifier.fillMaxSize().graphicsLayer {
+                                alpha = min(viewModel.alpha, contentAlphaAnimatable.value)
+                            },
+                    )
+                }
+            }
+        }
         with(lockscreenElements) {
             LockscreenElement(
                 LockscreenElementKeys.Root,

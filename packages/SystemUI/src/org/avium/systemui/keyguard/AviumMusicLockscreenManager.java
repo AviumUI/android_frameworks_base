@@ -26,7 +26,9 @@ import android.os.SystemProperties;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 
+import com.android.systemui.plugins.statusbar.StatusBarStateController;
 import com.android.systemui.statusbar.NotificationShadeWindowController;
 import com.android.systemui.statusbar.StatusBarState;
 import com.android.systemui.statusbar.SysuiStatusBarStateController;
@@ -107,10 +109,34 @@ public class AviumMusicLockscreenManager {
             }
         };
 
+        mStatusBarStateController.addCallback(mStatusBarStateListener);
         mMediaSessionManager.addOnActiveSessionsChangedListener(
                 mActiveSessionsListener, null, mHandler);
         updateActiveMediaController();
     }
+
+    private final StatusBarStateController.StateListener mStatusBarStateListener =
+            new StatusBarStateController.StateListener() {
+                @Override
+                public void onStateChanged(int newState) {
+                    if (newState == StatusBarState.KEYGUARD) {
+                        updateActiveMediaController();
+                    }
+                    updateAviumMusicLockscreen();
+                }
+
+                @Override
+                public void onDozingChanged(boolean isDozing) {
+                    if (isDozing) {
+                        mMusicLockscreenDismissed = false;
+                    }
+                    mAviumMusicController.onDozingChanged(isDozing);
+                    if (!isDozing) {
+                        updateActiveMediaController();
+                        updateAviumMusicLockscreen();
+                    }
+                }
+            };
 
     private final MediaSessionManager.OnActiveSessionsChangedListener mActiveSessionsListener =
             controllers -> updateActiveMediaController();
@@ -130,10 +156,6 @@ public class AviumMusicLockscreenManager {
         }
 
         mMediaController = newController;
-
-        if (mMediaController != null) {
-            mMediaController.registerCallback(mMediaCallback, mHandler);
-        }
 
         if (mMediaController == null) {
             showAviumMusicLockscreen(false);
@@ -160,8 +182,10 @@ public class AviumMusicLockscreenManager {
 
         final int statusBarState = mStatusBarStateController.getState();
         final boolean onKeyguard = (statusBarState == StatusBarState.KEYGUARD);
+        final boolean isDozing = mStatusBarStateController.isDozing();
 
         boolean shouldShow = onKeyguard
+                && !isDozing
                 && !mMusicLockscreenDismissed
                 && mIsAviumMusicLockscreenEnabled
                 && isPlaying;
@@ -172,7 +196,7 @@ public class AviumMusicLockscreenManager {
             mAviumMusicController.updateMetadata(metadata);
             mAviumMusicController.updatePlaybackState(playbackState);
         } else if (mIsAviumMusicLockscreenShowing) {
-            if (!mIsAviumMusicLockscreenEnabled) {
+            if (!mIsAviumMusicLockscreenEnabled || !onKeyguard || isDozing) {
                 showAviumMusicLockscreen(false);
             } else {
                 mDelayedHideRunnable = () -> showAviumMusicLockscreen(false);
@@ -182,8 +206,8 @@ public class AviumMusicLockscreenManager {
     }
 
     private void checkAviumSystemProperty() {
-        String prop = SystemProperties.get("persist.avium.lockscreen.music", "0");
-        mIsAviumMusicLockscreenEnabled = "1".equals(prop);
+        mIsAviumMusicLockscreenEnabled =
+                SystemProperties.getBoolean("persist.avium.lockscreen.music", false);
     }
 
     private void showAviumMusicLockscreen(boolean show) {
@@ -204,7 +228,14 @@ public class AviumMusicLockscreenManager {
                 ((ViewGroup) aviumView.getParent()).removeView(aviumView);
             }
 
-            rootView.addView(aviumView);
+            aviumView.setElevation(100f);
+            aviumView.setClickable(true);
+            rootView.addView(
+                    aviumView,
+                    new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT));
+            aviumView.bringToFront();
             mAviumMusicController.onShown();
         } else {
             mIsAviumMusicLockscreenShowing = false;
@@ -222,6 +253,7 @@ public class AviumMusicLockscreenManager {
     }
 
     public void onKeyguardShowing() {
+        updateActiveMediaController();
         updateAviumMusicLockscreen();
     }
 

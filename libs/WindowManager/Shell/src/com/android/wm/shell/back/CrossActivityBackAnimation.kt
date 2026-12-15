@@ -201,7 +201,7 @@ abstract class CrossActivityBackAnimation(
         backAnimRect.offsetTo(0, 0)
 
         if (enteringTarget!!.windowConfiguration.isPopUpWindowMode() ||
-                enteringTarget!!.windowConfiguration.isPopUpWindowMode()) {
+                closingTarget!!.windowConfiguration.isPopUpWindowMode()) {
             return
         }
 

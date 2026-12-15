@@ -40,7 +40,7 @@ class PopUpViewTransitionAnimationSpec {
     static final long CHANGE_ANIMATION_FADE_DURATION = 80L;
     static final long CHANGE_ANIMATION_FADE_OFFSET = 30L;
 
-    static final long LAUNCH_FROM_RECENTS_ANIMATION_DURATION = 500L;
+    static final long LAUNCH_FROM_RECENTS_ANIMATION_DURATION = 180L;
 
     private final LinearInterpolator mLinearInterpolator = new LinearInterpolator();
 
@@ -113,23 +113,29 @@ class PopUpViewTransitionAnimationSpec {
     Animation createLaunchFromRecentsAnimation(TransitionInfo.Change change) {
         final long duration = (long) (LAUNCH_FROM_RECENTS_ANIMATION_DURATION * mTransitionAnimationScaleSetting);
         final AnimationSet animationSet = new AnimationSet(false);
-        final AlphaAnimation alphaAnimation = new AlphaAnimation(0.0f, 1.0f);
-        alphaAnimation.setDuration(duration);
-        animationSet.addAnimation(alphaAnimation);
-        
-        final float startScale = change.mPopUpView.mEndScale * 0.9f;
+
         final float endScale = change.mPopUpView.mEndScale;
+        final float startScale = endScale * 0.96f;
         final ScaleAnimation scaleAnimation = new ScaleAnimation(startScale, endScale, startScale, endScale);
-        scaleAnimation.setInterpolator(INTERPOLATOR_SCALE_BOUNCE);
-        scaleAnimation.setDuration((long) (520.0f * mTransitionAnimationScaleSetting));
+        scaleAnimation.setInterpolator(INTERPOLATOR_PIN_TO_PIN);
+        scaleAnimation.setDuration(duration);
         animationSet.addAnimation(scaleAnimation);
-        
-        final TranslateAnimation translateAnimation = new TranslateAnimation(change.mPopUpView.mEndPos.x,
-                change.mPopUpView.mEndPos.x, change.mPopUpView.mEndPos.y, change.mPopUpView.mEndPos.y);
-        translateAnimation.setInterpolator(INTERPOLATOR_MODE_CHANGING);
+
+        final Rect crop = change.mPopUpView.mWindowCrop;
+        final float contentW = crop != null && !crop.isEmpty()
+                ? crop.width() : change.mPopUpView.mAppBounds.width();
+        final float contentH = crop != null && !crop.isEmpty()
+                ? crop.height() : change.mPopUpView.mAppBounds.height();
+        final float deltaScale = endScale - startScale;
+        final float startX = change.mPopUpView.mEndPos.x + contentW * deltaScale * 0.5f;
+        final float startY = change.mPopUpView.mEndPos.y + contentH * deltaScale * 0.5f;
+        final TranslateAnimation translateAnimation = new TranslateAnimation(
+                startX, change.mPopUpView.mEndPos.x,
+                startY, change.mPopUpView.mEndPos.y);
+        translateAnimation.setInterpolator(INTERPOLATOR_PIN_TO_PIN);
         translateAnimation.setDuration(duration);
         animationSet.addAnimation(translateAnimation);
-        
+
         animationSet.initialize(0, 0, change.mPopUpView.mAppBounds.width(), change.mPopUpView.mAppBounds.height());
         return animationSet;
     }

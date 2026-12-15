@@ -217,7 +217,7 @@ class WindowResizingAlgorithm {
             final int w = outBounds.width();
             final int x = outBounds.left;
             final int y = outBounds.top;
-            final float oriRatio = Math.max(h, w) / Math.min(h, w);
+            final float oriRatio = (float) Math.max(h, w) / Math.min(h, w);
             if (Math.abs(oriRatio - POPUP_VIEW_DEFALUT_RATIO) > 0.01f) {
                 if (h > w) {
                     outBounds.set(0, 0, w, (int) (w * POPUP_VIEW_DEFALUT_RATIO));

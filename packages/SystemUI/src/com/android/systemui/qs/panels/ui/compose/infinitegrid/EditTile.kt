@@ -157,7 +157,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1428,8 +1427,7 @@ private fun CategoryHeader(category: TileCategory, modifier: Modifier = Modifier
         )
         Text(
             text = category.label.load() ?: "",
-            style =
-                MaterialTheme.typography.titleMediumEmphasized.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.titleMediumEmphasized,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.semantics(mergeDescendants = true) { heading() },
         )

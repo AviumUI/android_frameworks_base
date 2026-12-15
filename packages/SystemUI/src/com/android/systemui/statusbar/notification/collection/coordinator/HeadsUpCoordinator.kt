@@ -63,6 +63,7 @@ import java.util.function.Consumer
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import org.avium.systemui.island.data.AviumIslandSettingsRepository
 
 /**
  * Coordinates heads up notification (HUN) interactions with the notification pipeline based on the
@@ -98,6 +99,7 @@ constructor(
     private val statusBarChipsUiEventLogger: StatusBarChipsUiEventLogger,
     @param:IncomingHeader private val mIncomingHeaderController: NodeController,
     @param:Main private val mExecutor: DelayableExecutor,
+    private val aviumIslandSettingsRepository: AviumIslandSettingsRepository,
 ) : Coordinator {
     private val mEntriesBindingUntil = ArrayMap<String, Long>()
     private val mEntriesUpdateTimes = ArrayMap<String, Long>()
@@ -606,6 +608,15 @@ constructor(
     }
 
     private fun bindForAsyncHeadsUp(posted: PostedEntry) {
+        if (aviumIslandSettingsRepository.isEnabled.value) {
+            val n = posted.entry.sbn.notification
+            if (n != null &&
+                ((n.flags and Notification.FLAG_PROMOTED_ONGOING) != 0 ||
+                    n.isStyle(Notification.CallStyle::class.java))
+            ) {
+                return
+            }
+        }
         val isFromUserOpenAction = posted.isFromUserAction
         // TODO: Add a guarantee to bindHeadsUpView of some kind of callback if the bind is
         //  cancelled so that we don't need to have this sad timeout hack.

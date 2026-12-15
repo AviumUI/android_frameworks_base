@@ -24,6 +24,8 @@ import com.android.systemui.notifications.data.model.ActiveBundleModel
 import com.android.systemui.notifications.data.model.ActiveNotificationEntryModel
 import com.android.systemui.notifications.data.model.ActiveNotificationGroupModel
 import com.android.systemui.notifications.data.model.ActiveNotificationModel
+import com.android.systemui.notifications.data.model.CallType
+import org.avium.systemui.island.data.AviumIslandSettingsRepository
 import com.android.systemui.notifications.data.repository.ActiveNotificationListRepository
 import com.android.systemui.notifications.data.repository.ActiveNotificationsStore
 import com.android.systemui.notifications.data.repository.get
@@ -75,6 +77,7 @@ constructor(
         showPulsing: Boolean = true,
         showAodPromoted: Boolean = true,
         showAgentTask: Boolean = true,
+        hideIslandPromoted: Boolean = false,
     ): Flow<Set<ActiveNotificationIconModel>> {
         return combine(
             activeNotificationsRepository.activeNotifications,
@@ -113,6 +116,7 @@ constructor(
                                         showPulsing = showPulsing,
                                         aodPromotedKeyToHide = aodPromotedKeyToHide,
                                         showAgentTask = showAgentTask,
+                                        hideIslandPromoted = hideIslandPromoted,
                                         notifsFullyHidden = notifsFullyHidden,
                                     )
                                 }
@@ -150,6 +154,7 @@ constructor(
         showRepliedMessages: Boolean,
         showPulsing: Boolean,
         showAgentTask: Boolean,
+        hideIslandPromoted: Boolean,
         aodPromotedKeyToHide: String?,
         notifsFullyHidden: Boolean,
     ): Boolean {
@@ -161,6 +166,7 @@ constructor(
             !showAmbient && model.isSuppressedFromStatusBar -> false
             !showPulsing && model.isPulsing && !notifsFullyHidden -> false
             !showAgentTask && model.isAgentTaskHidingStatusBarIcon -> false
+            hideIslandPromoted && (model.promotedContent != null || model.callType != CallType.None) -> false
             model.key == aodPromotedKeyToHide -> false
             bubbles.getOrNull()?.isBubbleExpanded(model.key) == true -> false
             else -> true
@@ -238,6 +244,7 @@ constructor(
     @Background bgContext: CoroutineContext,
     private val iconsInteractor: NotificationIconsInteractor,
     settingsRepository: NotificationListenerSettingsRepository,
+    private val aviumIslandSettingsRepository: AviumIslandSettingsRepository,
 ) {
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -263,13 +270,16 @@ constructor(
         interactor: NotificationIconsInteractor,
         showLowPriority: Boolean,
     ): Flow<Set<ActiveNotificationIconModel>> {
-        return interactor.filteredNotifSet(
-            showAmbient = false,
-            showLowPriority = showLowPriority,
-            showDismissed = false,
-            showRepliedMessages = false,
-            showAgentTask = false,
-        )
+        return aviumIslandSettingsRepository.isEnabled.flatMapLatest { islandEnabled ->
+            interactor.filteredNotifSet(
+                showAmbient = false,
+                showLowPriority = showLowPriority,
+                showDismissed = false,
+                showRepliedMessages = false,
+                showAgentTask = false,
+                hideIslandPromoted = islandEnabled,
+            )
+        }
     }
 
     /** Emits `true` whenever there is at least one status bar notification. */

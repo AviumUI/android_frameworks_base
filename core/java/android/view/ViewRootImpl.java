@@ -7617,7 +7617,7 @@ public final class ViewRootImpl implements ViewParent,
 
         mForceNextConfigUpdate = false;
 
-        mImplExt.performConfigurationChange(overrideConfig);
+        mImplExt.performConfigurationChange(mergedConfiguration.getMergedConfiguration());
     }
 
     /**

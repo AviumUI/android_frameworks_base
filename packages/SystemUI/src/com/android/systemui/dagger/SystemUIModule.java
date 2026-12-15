@@ -139,6 +139,7 @@ import com.android.systemui.statusbar.CommandQueue;
 import com.android.systemui.statusbar.NotificationLockscreenUserManager;
 import com.android.systemui.statusbar.NotificationShadeWindowController;
 import com.android.systemui.statusbar.chips.StatusBarChipsModule;
+import org.avium.systemui.island.dagger.AviumIslandModule;
 import com.android.systemui.statusbar.commandline.CommandRegistryModule;
 import com.android.systemui.statusbar.connectivity.ConnectivityModule;
 import com.android.systemui.statusbar.dagger.StatusBarModule;
@@ -299,6 +300,7 @@ import javax.inject.Named;
         StatusBarFeaturePodsModule.class,
         StatusBarModule.class,
         StatusBarChipsModule.class,
+        AviumIslandModule.class,
         StatusBarPipelineModule.class,
         StatusBarPolicyModule.class,
         StatusBarRegionSamplingInteractorModule.class,

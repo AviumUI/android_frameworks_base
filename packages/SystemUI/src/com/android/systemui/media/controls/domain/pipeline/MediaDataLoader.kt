@@ -264,6 +264,34 @@ constructor(
 
             val playbackLocation = getPlaybackLocation(sbn, mediaController)
             val isPlaying = mediaController.playbackState?.let { isPlayingState(it.state) }
+            // Some media apps (e.g. Qishui Music / com.luna.music) attach a startService/broadcast
+            // trampoline as notification.contentIntent instead of an Activity PendingIntent, which
+            // bypasses ActivityTransitionAnimator and falls back to a center-screen zoom animation.
+            // Prefer an Activity PendingIntent (sessionActivity or launcher Activity) so tapping
+            // the Dynamic Island / media card morphs smoothly from the island bounds.
+            val resolvedClickIntent =
+                notification.contentIntent?.takeIf { it.isActivity }
+                    ?: mediaController.sessionActivity?.takeIf { it.isActivity }
+                    ?: runCatching {
+                            context
+                                .createContextAsUser(sbn.user, /* flags= */ 0)
+                                .packageManager
+                                .getLaunchIntentForPackage(sbn.packageName)
+                                ?.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                                ?.let { launchIntent ->
+                                    PendingIntent.getActivityAsUser(
+                                        context,
+                                        sbn.packageName.hashCode(),
+                                        launchIntent,
+                                        PendingIntent.FLAG_IMMUTABLE or
+                                            PendingIntent.FLAG_UPDATE_CURRENT,
+                                        /* options= */ null,
+                                        sbn.user,
+                                    )
+                                }
+                        }
+                        .getOrNull()
+                    ?: notification.contentIntent
 
             return MediaDataLoaderResult(
                 appName = appName,
@@ -275,7 +303,7 @@ constructor(
                 actionsToShowInCompact = actionsToShowCollapsed,
                 semanticActions = semanticActions,
                 token = token,
-                clickIntent = notification.contentIntent,
+                clickIntent = resolvedClickIntent,
                 device = device,
                 playbackLocation = playbackLocation,
                 isPlaying = isPlaying,

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qs_los_reading_mode_label">阅读模式</string>
+    <string name="qs_los_anti_flicker_label">防频闪</string>
+    <string name="qs_los_livedisplay_label">LiveDisplay</string>
+    <string name="qs_los_livedisplay_off">关闭</string>
+    <string name="qs_los_livedisplay_auto">自动</string>
+    <string name="qs_los_livedisplay_day">白天</string>
+    <string name="qs_los_livedisplay_night">夜间</string>
+    <string name="qs_los_livedisplay_outdoor">户外</string>
+    <string name="qs_los_powershare_label">无线反向充电</string>
+    <string name="qs_los_touch_polling_label">高触控采样率</string>
+</resources>

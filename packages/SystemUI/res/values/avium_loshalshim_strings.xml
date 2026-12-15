@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qs_los_reading_mode_label">Reading mode</string>
+    <string name="qs_los_anti_flicker_label">Anti-flicker</string>
+    <string name="qs_los_livedisplay_label">LiveDisplay</string>
+    <string name="qs_los_livedisplay_off">Off</string>
+    <string name="qs_los_livedisplay_auto">Auto</string>
+    <string name="qs_los_livedisplay_day">Day</string>
+    <string name="qs_los_livedisplay_night">Night</string>
+    <string name="qs_los_livedisplay_outdoor">Outdoor</string>
+    <string name="qs_los_powershare_label">PowerShare</string>
+    <string name="qs_los_touch_polling_label">High touch rate</string>
+</resources>

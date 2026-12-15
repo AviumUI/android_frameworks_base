@@ -47,6 +47,8 @@ import com.android.systemui.settings.UserTracker;
 import com.android.systemui.util.concurrency.DelayableExecutor;
 import com.android.systemui.utils.windowmanager.WindowManagerProvider;
 
+import org.avium.systemui.depthwallpaper.DepthWallpaperZoomState;
+
 import java.io.FileDescriptor;
 import java.io.PrintWriter;
 import java.util.List;
@@ -172,7 +174,9 @@ public class ImageWallpaper extends WallpaperService {
 
                         @Override
                         public void onDeactivated() {
-                            setOffsetNotificationsEnabled(false);
+                            if (!DepthWallpaperZoomState.isLockscreenEngine(getWallpaperFlags())) {
+                                setOffsetNotificationsEnabled(false);
+                            }
                         }
                     });
 
@@ -196,6 +200,10 @@ public class ImageWallpaper extends WallpaperService {
             int height = Math.max(MIN_SURFACE_HEIGHT, dimensions.height());
             mSurfaceHolder.setFixedSize(width, height);
 
+            if (DepthWallpaperZoomState.isLockscreenEngine(getWallpaperFlags())) {
+                setOffsetNotificationsEnabled(true);
+                DepthWallpaperZoomState.onLockWallpaperZoomChanged(0f);
+            }
             getDisplayContext().getSystemService(DisplayManager.class)
                     .registerDisplayListener(this, null);
             getDisplaySizeAndUpdateColorExtractor();
@@ -487,6 +495,22 @@ public class ImageWallpaper extends WallpaperService {
                 mPages = pages;
                 mPagesComputed = true;
                 mColorExtractor.onPageChanged(mPages);
+            }
+        }
+
+        @Override
+        public void onZoomChanged(float zoom) {
+            super.onZoomChanged(zoom);
+            if (DepthWallpaperZoomState.isLockscreenEngine(getWallpaperFlags())) {
+                DepthWallpaperZoomState.onLockWallpaperZoomChanged(zoom);
+            }
+        }
+
+        @Override
+        public void onWallpaperFlagsChanged(int which) {
+            super.onWallpaperFlagsChanged(which);
+            if (DepthWallpaperZoomState.isLockscreenEngine(which)) {
+                setOffsetNotificationsEnabled(true);
             }
         }
 

@@ -60,6 +60,7 @@ import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenEl
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementKeys
 import kotlin.math.min
 import kotlinx.coroutines.flow.first
+import com.android.systemui.statusbar.notification.domain.interactor.ActiveNotificationsInteractor
 import org.avium.systemui.lockscreen.CustomLockscreenClockManager
 import org.avium.systemui.lockscreen.CustomLockscreenRepository
 import platform.test.motion.compose.values.MotionTestValueKey
@@ -80,6 +81,7 @@ class LockscreenContent(
     private val interactionJankMonitor: InteractionJankMonitor,
     private val customLockscreenRepository: CustomLockscreenRepository? = null,
     private val customLockscreenClockManager: CustomLockscreenClockManager? = null,
+    private val activeNotificationsInteractor: ActiveNotificationsInteractor? = null,
 ) {
     @Composable
     fun ContentScope.Content(modifier: Modifier = Modifier) {
@@ -176,6 +178,21 @@ class LockscreenContent(
                 customLockscreenRepository.isEnabled.collectAsStateWithLifecycle()
             val customLockscreenVersion: Long by
                 customLockscreenRepository.settingsVersion.collectAsStateWithLifecycle()
+            val hasNotifications: Boolean by
+                if (activeNotificationsInteractor != null) {
+                    activeNotificationsInteractor.areAnyNotificationsPresent
+                        .collectAsStateWithLifecycle(
+                            initialValue =
+                                activeNotificationsInteractor.areAnyNotificationsPresentValue
+                        )
+                } else {
+                    remember { mutableStateOf(false) }
+                }
+            LaunchedEffect(customLockscreenEnabled, customLockscreenVersion, hasNotifications) {
+                if (customLockscreenEnabled) {
+                    customLockscreenClockManager.onNotificationStateChanged(hasNotifications)
+                }
+            }
             if (customLockscreenEnabled) {
                 key(customLockscreenVersion) {
                     DisposableEffect(customLockscreenVersion) {
@@ -185,6 +202,9 @@ class LockscreenContent(
                         factory = { ctx ->
                             customLockscreenClockManager.reload()
                             val clockView = customLockscreenClockManager.view
+                            customLockscreenClockManager.onNotificationStateChanged(
+                                hasNotifications
+                            )
                             FrameLayout(ctx).apply {
                                 if (clockView != null) {
                                     (clockView.parent as? ViewGroup)?.removeView(clockView)

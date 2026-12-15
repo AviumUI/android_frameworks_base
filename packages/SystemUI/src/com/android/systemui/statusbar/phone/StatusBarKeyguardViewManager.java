@@ -85,7 +85,9 @@ import com.android.systemui.plugins.statusbar.StatusBarStateController;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.domain.interactor.SceneInteractor;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
+import com.android.systemui.keyguard.shared.model.KeyguardState;
 import com.android.systemui.scene.shared.model.Overlays;
+import com.android.systemui.scene.shared.model.Scenes;
 import com.android.systemui.securelockdevice.domain.interactor.SecureLockDeviceInteractor;
 import com.android.systemui.shade.ShadeController;
 import com.android.systemui.shade.ShadeExpansionChangeEvent;
@@ -551,6 +553,19 @@ public class StatusBarKeyguardViewManager implements RemoteInputController.Callb
                         // NotificationShadeWindowController state get stuck while dreaming.
                         mNotificationShadeWindowController.setKeyguardShowing(true);
                     });
+
+            if (mAviumMusicLockscreenManager != null) {
+                mAviumMusicLockscreenManager.setUnobscuredCheck(() -> {
+                    var sceneInteractor = mSceneInteractorLazy.get();
+                    return Scenes.Lockscreen.equals(sceneInteractor.getCurrentSceneAsState())
+                            && sceneInteractor.getCurrentOverlaysAsState().isEmpty()
+                            && !primaryBouncerIsShowing();
+                });
+                mJavaAdapter.alwaysCollectFlow(
+                        mKeyguardTransitionInteractor.getCurrentKeyguardState(),
+                        (KeyguardState state) -> mAviumMusicLockscreenManager.setObscured(
+                                state != KeyguardState.LOCKSCREEN));
+            }
         }
 
         if (secureLockDevice()) {

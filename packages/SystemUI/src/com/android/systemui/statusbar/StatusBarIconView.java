@@ -277,6 +277,23 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
         }
     }
 
+    @Override
+    public void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        boolean oldIconStyle = mNewIconStyle;
+        boolean oldShowCount = mShowNotificationCount;
+        updateSettings();
+        setupSettingsObserver();
+        if (oldIconStyle != mNewIconStyle) {
+            updateDrawable();
+            setStaticDrawableColor(mDrawableColor);
+        }
+        if (oldShowCount != mShowNotificationCount && mIcon != null) {
+            set(mIcon, true);
+        }
+    }
+
+    @Override
     public void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         if (mSettingsObserver != null) {

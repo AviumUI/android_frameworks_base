@@ -33,6 +33,8 @@ import com.android.systemui.statusbar.NotificationShadeWindowController;
 import com.android.systemui.statusbar.StatusBarState;
 import com.android.systemui.statusbar.SysuiStatusBarStateController;
 
+import java.util.function.BooleanSupplier;
+
 public class AviumMusicLockscreenManager {
     private static final String TAG = "AviumMusicLockscreenManager";
 
@@ -49,6 +51,8 @@ public class AviumMusicLockscreenManager {
     private boolean mIsAviumMusicLockscreenShowing = false;
     private boolean mIsAviumMusicLockscreenEnabled = false;
     private boolean mKeepScreenOn = false;
+    private boolean mObscured = false;
+    private BooleanSupplier mUnobscuredCheck = () -> true;
     private Runnable mDelayedHideRunnable;
 
     public AviumMusicLockscreenManager(
@@ -185,8 +189,11 @@ public class AviumMusicLockscreenManager {
         final boolean onKeyguard = (statusBarState == StatusBarState.KEYGUARD);
         final boolean isDozing = mStatusBarStateController.isDozing();
 
+        final boolean unobscured = !mObscured && mUnobscuredCheck.getAsBoolean();
+
         boolean shouldShow = onKeyguard
                 && !isDozing
+                && unobscured
                 && !mMusicLockscreenDismissed
                 && mIsAviumMusicLockscreenEnabled
                 && isPlaying;
@@ -198,7 +205,7 @@ public class AviumMusicLockscreenManager {
             mAviumMusicController.updateMetadata(metadata);
             mAviumMusicController.updatePlaybackState(playbackState);
         } else if (mIsAviumMusicLockscreenShowing) {
-            if (!mIsAviumMusicLockscreenEnabled || !onKeyguard || isDozing) {
+            if (!mIsAviumMusicLockscreenEnabled || !onKeyguard || isDozing || !unobscured) {
                 showAviumMusicLockscreen(false);
             } else {
                 mDelayedHideRunnable = () -> showAviumMusicLockscreen(false);
@@ -256,6 +263,16 @@ public class AviumMusicLockscreenManager {
 
     public void onFinishedGoingToSleep() {
         mMusicLockscreenDismissed = false;
+    }
+
+    public void setUnobscuredCheck(BooleanSupplier check) {
+        mUnobscuredCheck = check != null ? check : () -> true;
+    }
+
+    public void setObscured(boolean obscured) {
+        if (mObscured == obscured) return;
+        mObscured = obscured;
+        updateAviumMusicLockscreen();
     }
 
     public void onKeyguardShowing() {

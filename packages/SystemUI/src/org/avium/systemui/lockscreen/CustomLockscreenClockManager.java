@@ -86,6 +86,13 @@ public class CustomLockscreenClockManager {
         }
     }
 
+    /** Forwards time ticks (including AOD ticks) to the current custom clock. */
+    public void onTimeTick() {
+        if (mCustomClock != null && isEnabled()) {
+            mCustomClock.onTimeTick();
+        }
+    }
+
     /** Releases the current clock and its views. */
     public void onDestroy() {
         if (mCustomClockView != null) {

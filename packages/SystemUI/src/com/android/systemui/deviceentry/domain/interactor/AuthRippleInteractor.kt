@@ -15,6 +15,7 @@
  */
 package com.android.systemui.deviceentry.domain.interactor
 
+import android.content.res.Resources
 import android.graphics.PointF
 import android.hardware.biometrics.BiometricSourceType
 import com.android.systemui.auth.biometrics.fingerprint.udfps.interactor.DeviceEntryUdfpsInteractor
@@ -84,8 +85,12 @@ constructor(
         }
 
     private val faceSensorOrigin =
-        facePropertyRepository.sensorLocation.filterNotNull().map {
-            PointF(it.x.toFloat(), it.y.toFloat())
+        facePropertyRepository.sensorLocation.map {
+            if (it != null) {
+                PointF(it.x.toFloat(), it.y.toFloat())
+            } else {
+                PointF(Resources.getSystem().displayMetrics.widthPixels / 2f, 0f)
+            }
         }
 
     private val rippleEvents = Channel<AuthRippleEvent>(Channel.CONFLATED)

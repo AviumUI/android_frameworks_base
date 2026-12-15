@@ -48,6 +48,7 @@ public class AviumMusicLockscreenManager {
     private boolean mMusicLockscreenDismissed = false;
     private boolean mIsAviumMusicLockscreenShowing = false;
     private boolean mIsAviumMusicLockscreenEnabled = false;
+    private boolean mKeepScreenOn = false;
     private Runnable mDelayedHideRunnable;
 
     public AviumMusicLockscreenManager(
@@ -192,6 +193,7 @@ public class AviumMusicLockscreenManager {
 
         if (shouldShow) {
             showAviumMusicLockscreen(true);
+            mAviumMusicController.getView().setKeepScreenOn(mKeepScreenOn);
             mAviumMusicController.setMediaController(mMediaController);
             mAviumMusicController.updateMetadata(metadata);
             mAviumMusicController.updatePlaybackState(playbackState);
@@ -208,6 +210,8 @@ public class AviumMusicLockscreenManager {
     private void checkAviumSystemProperty() {
         mIsAviumMusicLockscreenEnabled =
                 SystemProperties.getBoolean("persist.avium.lockscreen.music", false);
+        mKeepScreenOn =
+                SystemProperties.getBoolean("persist.avium.lockscreen.music.unlock", false);
     }
 
     private void showAviumMusicLockscreen(boolean show) {
@@ -230,6 +234,7 @@ public class AviumMusicLockscreenManager {
 
             aviumView.setElevation(100f);
             aviumView.setClickable(true);
+            aviumView.setKeepScreenOn(mKeepScreenOn);
             rootView.addView(
                     aviumView,
                     new FrameLayout.LayoutParams(
@@ -239,6 +244,7 @@ public class AviumMusicLockscreenManager {
             mAviumMusicController.onShown();
         } else {
             mIsAviumMusicLockscreenShowing = false;
+            mAviumMusicController.getView().setKeepScreenOn(false);
             mAviumMusicController.animateDismissAndHide();
         }
     }

@@ -763,11 +763,14 @@ class PopUpAnimationController {
         final SurfaceControl leash = mTask.mSurfaceControl;
         if (leash != null && leash.isValid()) {
             final float cornerRadius = mTask.mWindowContainerExt.getTaskWindowSurfaceInfo().getCornerRadius();
-            mTask.getSyncTransaction().setPosition(leash, x, y)
-                    .setWindowCrop(leash, boundWidth, boundHeight)
-                    .setScale(leash, scale, scale)
-                    .setCornerRadius(leash, cornerRadius)
-                    .show(leash).apply();
+            try (SurfaceControl.Transaction t = mService.mTransactionFactory.get()) {
+                t.setPosition(leash, x, y)
+                        .setWindowCrop(leash, boundWidth, boundHeight)
+                        .setScale(leash, scale, scale)
+                        .setCornerRadius(leash, cornerRadius)
+                        .show(leash)
+                        .apply();
+            }
         }
     }
 

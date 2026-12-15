@@ -1736,19 +1736,6 @@ class ActivityStarter {
         int result = START_CANCELED;
         final Task startedActivityRootTask;
 
-        // Create a transition now to record the original intent of actions taken within
-        // startActivityInner. Otherwise, logic in startActivityInner could start a different
-        // transition based on a sub-action.
-        // Only do the create here (and defer requestStart) since startActivityInner might abort.
-        final TransitionController transitionController = r.mTransitionController;
-        final boolean isStartingPopUpView = options != null &&
-                WindowConfiguration.isPopUpWindowMode(options.getLaunchWindowingMode()) &&
-                (sourceRecord == null || !r.packageName.equals(sourceRecord.packageName) ||
-                        sourceRecord.getChildCount() == 0);
-        Transition newTransition = transitionController.isShellTransitionsEnabled()
-                && !isStartingPopUpView
-                ? transitionController.createAndStartCollecting(TRANSIT_OPEN) : null;
-
         RemoteTransition remoteTransition = r.takeRemoteTransition();
         // Create a display snapshot as soon as possible.
         if (isIndependentLaunch && mRequest.freezeScreen) {

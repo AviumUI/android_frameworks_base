@@ -4574,6 +4574,14 @@ public class PhoneWindowManager implements WindowManagerPolicy {
 
         final boolean interactive =
                 (policyFlags & WindowManagerPolicyConstants.FLAG_INTERACTIVE) != 0;
+
+        if (!interactive && mSystemBooted) {
+            final LosHalShimKeyHandlerInternal losKeyHandler =
+                    LocalServices.getService(LosHalShimKeyHandlerInternal.class);
+            if (losKeyHandler != null && losKeyHandler.handleKeyEvent(event)) {
+                return 0;
+            }
+        }
         final boolean canceled = event.isCanceled();
         final boolean isInjected = (policyFlags & WindowManagerPolicyConstants.FLAG_INJECTED) != 0;
         if (DEBUG_INPUT) {

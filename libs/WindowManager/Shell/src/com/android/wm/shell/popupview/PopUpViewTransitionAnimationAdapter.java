@@ -6,6 +6,7 @@
 package com.android.wm.shell.popupview;
 
 import static android.view.WindowManager.TRANSIT_CHANGE;
+import static android.window.TransitionInfo.FLAG_LAUNCH_POP_UP_VIEW_FROM_RECENTS;
 
 import static org.rising.DebugConstants.DEBUG_POP_UP;
 
@@ -84,8 +85,12 @@ class PopUpViewTransitionAnimationAdapter {
             final float interpolation = mAnimation.getInterpolator().getInterpolation(
                     (float) (currentPlayTime - mAnimation.getStartTime() - mAnimation.getStartOffset())
                     / mAnimation.getDuration());
-            t.setCornerRadius(mLeash, mChange.mPopUpView.mStartCornerRadius +
-                    (mChange.mPopUpView.mEndCornerRadius - mChange.mPopUpView.mStartCornerRadius) * interpolation);
+            final float cornerRadius = mChange.hasFlags(FLAG_LAUNCH_POP_UP_VIEW_FROM_RECENTS)
+                    ? mChange.mPopUpView.mEndCornerRadius
+                    : mChange.mPopUpView.mStartCornerRadius
+                            + (mChange.mPopUpView.mEndCornerRadius
+                                    - mChange.mPopUpView.mStartCornerRadius) * interpolation;
+            t.setCornerRadius(mLeash, cornerRadius);
             t.setWindowCrop(mLeash, mChange.mPopUpView.mWindowCrop);
         }
     }

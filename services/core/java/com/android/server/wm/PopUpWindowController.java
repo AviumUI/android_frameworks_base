@@ -716,9 +716,14 @@ public class PopUpWindowController {
         }
 
         task.setWindowingMode(WINDOWING_MODE_PINNED_WINDOW_EXT);
-        if (orientedBounds != null && task.getWindowConfiguration().isPinnedExtWindowMode()) {
-            // The regular root-task bounds setter clears overrides for PopUp modes.
-            task.setBoundsUnchecked(orientedBounds);
+        if (task.getWindowConfiguration().isPinnedExtWindowMode()) {
+            final Rect targetBounds = orientedBounds != null
+                    ? new Rect(orientedBounds) : new Rect(task.getBounds());
+            WindowResizingAlgorithm.getPopUpViewDefalutBounds(targetBounds);
+            if (!targetBounds.isEmpty() && !targetBounds.equals(task.getBounds())) {
+                // The regular root-task bounds setter ignores/clears overrides for PopUp modes.
+                task.setBoundsUnchecked(targetBounds);
+            }
             final TaskWindowSurfaceInfo info = task.mWindowContainerExt.getTaskWindowSurfaceInfo();
             if (info != null) {
                 info.initializePinnedWindowGeometry();

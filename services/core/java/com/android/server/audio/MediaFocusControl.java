@@ -1608,6 +1608,9 @@ public class MediaFocusControl implements PlayerFocusEnforcer {
                             }
                             if (!alreadyPresent) {
                                 mMultiAudioFocusList.add(fr);
+                            } else {
+                                fr.handleFocusLoss(AudioManager.AUDIOFOCUS_LOSS, null, false);
+                                fr.release();
                             }
                         }
                     }

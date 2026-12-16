@@ -6797,6 +6797,13 @@ public final class Settings {
                 "app_volume_key_control_active_app";
 
         /**
+         * Whether to show volume percentage labels above per-app volume sliders
+         * (used when APP_VOLUME_UI_STYLE == 1).
+         * @hide
+         */
+        public static final String APP_VOLUME_SHOW_PERCENTAGE = "app_volume_show_percentage";
+
+        /**
          * Whether StatusBar icons should use app icon
          * @hide
          */

@@ -27,6 +27,7 @@ import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
+import android.os.UserHandle
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import android.view.Gravity
@@ -134,6 +135,7 @@ constructor(
     private var customContainerMode = false
     private var drawerProgress = 0f
     private var drawerGestureGeneration = 0
+    private val velocityTrackerCleanups = mutableListOf<() -> Unit>()
     private val drawerTransition = NotificationTileTransition(qsExpansionPathInterpolator)
     private var iconsRefreshPending = false
     private var listening = false
@@ -266,6 +268,7 @@ constructor(
     }
 
     override fun addViews(parent: ConstraintLayout) {
+        removeViews(parent)
         if (!CustomLockscreenSettings.isEnabled()) return
 
         parent.viewTreeObserver.addOnPreDrawListener(blurPreDrawListener)
@@ -275,7 +278,7 @@ constructor(
                     id = View.generateViewId()
                     visibility = View.INVISIBLE
                     elevation = 7f * context.resources.displayMetrics.density
-                    setOnTouchListener(drawerTouchListener())
+                    setOnTouchListener(drawerTouchListener(this))
                 }
                 .also { parent.addView(it) }
 
@@ -307,6 +310,8 @@ constructor(
             userTracker.removeCallback(userChangedCallback)
             listening = false
         }
+        velocityTrackerCleanups.forEach { it() }
+        velocityTrackerCleanups.clear()
         setCustomContainerMode(false)
         parent.viewTreeObserver.removeOnPreDrawListener(blurPreDrawListener)
         blurDrawable?.setBlurRadius(0)
@@ -603,7 +608,7 @@ constructor(
                     }
                 outlineProvider = ViewOutlineProvider.BACKGROUND
                 clipToOutline = true
-                setOnTouchListener(drawerTouchListener())
+                setOnTouchListener(drawerTouchListener(this))
                 addView(
                     View(context).apply {
                         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -845,7 +850,7 @@ constructor(
         raw.recycle()
     }
 
-    private fun drawerTouchListener(): View.OnTouchListener {
+    private fun drawerTouchListener(targetView: View): View.OnTouchListener {
         val config = ViewConfiguration.get(context)
         val slop = config.scaledTouchSlop
         var startX = 0f
@@ -854,6 +859,20 @@ constructor(
         var dragging = false
         var velocity: VelocityTracker? = null
         var gestureGeneration = -1
+        val recycleVelocity = {
+            velocity?.recycle()
+            velocity = null
+        }
+        velocityTrackerCleanups.add(recycleVelocity)
+        targetView.addOnAttachStateChangeListener(
+            object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {}
+
+                override fun onViewDetachedFromWindow(v: View) {
+                    recycleVelocity()
+                }
+            }
+        )
         return View.OnTouchListener { view, event ->
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                 gestureGeneration = drawerGestureGeneration
@@ -1274,14 +1293,20 @@ constructor(
         updateCapsuleAppearance()
     }
 
+    private fun resolveSbnUserId(sbn: StatusBarNotification): Int {
+        val userId = sbn.user.identifier
+        return if (userId == UserHandle.USER_ALL) userTracker.userId else userId
+    }
+
     private fun getNotificationIcon(entry: NotificationEntry): Drawable? {
         val statusIcon = entry.icons.statusBarIcon?.drawable
         statusIcon?.constantState?.newDrawable()?.mutate()?.let {
             return it
         }
+        val userId = resolveSbnUserId(entry.sbn)
         val notifIcon =
             try {
-                entry.sbn.notification.smallIcon?.loadDrawable(context)
+                entry.sbn.notification.smallIcon?.loadDrawableAsUser(context, userId)
             } catch (_: RuntimeException) {
                 null
             }
@@ -1290,7 +1315,13 @@ constructor(
 
     private fun getAppIcon(sbn: StatusBarNotification): Drawable? =
         try {
-            packageManager.getApplicationIcon(packageManager.getApplicationInfo(sbn.packageName, 0))
+            val appInfo =
+                packageManager.getApplicationInfoAsUser(
+                    sbn.packageName,
+                    0,
+                    resolveSbnUserId(sbn),
+                )
+            packageManager.getApplicationIcon(appInfo)
         } catch (_: PackageManager.NameNotFoundException) {
             null
         }

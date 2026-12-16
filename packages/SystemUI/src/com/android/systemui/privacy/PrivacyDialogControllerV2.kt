@@ -124,6 +124,7 @@ class PrivacyDialogControllerV2(
             }
         }
 
+    @MainThread
     private fun closeApp(packageName: String, userId: Int) {
         uiEventLogger.log(
             PrivacyDialogEvent.PRIVACY_DIALOG_ITEM_CLICKED_TO_CLOSE_APP,
@@ -131,12 +132,31 @@ class PrivacyDialogControllerV2(
             packageName
         )
         privacyLogger.logCloseAppFromDialog(packageName, userId)
-        backgroundExecutor.execute {
-            try {
-                ActivityManager.getService().forceStopPackage(packageName, userId)
-            } catch (e: android.os.RemoteException) {
-                android.util.Log.w("PrivacyDialogControllerV2", "Unable to close app", e)
+        val forceStop = Runnable {
+            backgroundExecutor.execute {
+                try {
+                    ActivityManager.getService().forceStopPackage(packageName, userId)
+                } catch (e: android.os.RemoteException) {
+                    android.util.Log.w("PrivacyDialogControllerV2", "Unable to close app", e)
+                } catch (e: SecurityException) {
+                    android.util.Log.w("PrivacyDialogControllerV2", "Unable to close app", e)
+                }
             }
+        }
+        if (!keyguardStateController.isUnlocked) {
+            dialog?.hide()
+            activityStarter.executeRunnableDismissingKeyguard(
+                {
+                    dismissDialog()
+                    forceStop.run()
+                },
+                { dialog?.show() },
+                /* dismissShade= */ true,
+                /* afterKeyguardGone= */ true,
+                /* deferred= */ false
+            )
+        } else {
+            forceStop.run()
         }
     }
 

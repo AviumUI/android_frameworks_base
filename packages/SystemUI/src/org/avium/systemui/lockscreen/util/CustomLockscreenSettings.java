@@ -28,79 +28,186 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.Locale;
+import java.util.Objects;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** Per-user lockscreen configuration, committed as a single Settings Provider value. */
 public final class CustomLockscreenSettings {
     public static final String CONFIG = "avium_custom_lockscreen_config";
-    private static ContentResolver sResolver;
-    private static int sUserId;
-    private static String sRawConfig;
-    private static JSONObject sConfig = new JSONObject();
+    private static final String TAG = "AVIUM_LOCKSCREEN";
+
+    private static final Object sLock = new Object();
+    private static final ExecutorService sBgExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "CustomLockscreenSettings");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private static volatile ContentResolver sResolver;
+    private static volatile int sUserId = UserHandle.USER_SYSTEM;
+    private static volatile String sRawConfig;
+    private static volatile JSONObject sConfig = new JSONObject();
 
     private CustomLockscreenSettings() {}
 
     /** Initialize before constructing SystemUI's dependency graph. */
-    public static synchronized void initialize(Context context) {
-        sResolver = context.getContentResolver();
-        setUserId(ActivityManager.getCurrentUser());
+    public static void initialize(Context context) {
+        final ContentResolver resolver = context.getApplicationContext() != null
+                ? context.getApplicationContext().getContentResolver()
+                : context.getContentResolver();
+        final int currentUser = ActivityManager.getCurrentUser();
+        synchronized (sLock) {
+            sResolver = resolver;
+            sUserId = currentUser;
+            sRawConfig = null;
+            sConfig = new JSONObject();
+        }
+        // Populate cache immediately from Settings, moving legacy write migration off main thread.
+        refreshInternal(currentUser, /* migrateAsync= */ true);
     }
 
     /** Switch users without reusing the previous user's cached appearance. */
-    public static synchronized void setUserId(int userId) {
-        sUserId = userId;
-        sRawConfig = null;
-        sConfig = new JSONObject();
-        // Legacy properties were device-wide. Only migrate them into the owner once;
-        // other users start with their own defaults. Never write a system property.
-        if (sResolver != null
-                && userId == UserHandle.USER_SYSTEM
-                && Settings.Secure.getStringForUser(sResolver, CONFIG, userId) == null) {
-            JSONObject legacy = new JSONObject();
-            try {
-                legacy.put(
-                        "enabled",
-                        SystemProperties.getBoolean(
-                                "persist.avium.customlockscreen.enable", false));
-                legacy.put(
-                        "type", SystemProperties.getInt("persist.avium.customlockscreen.type", 1));
-                for (String name :
-                        new String[] {
-                            "color",
-                            "hour.color",
-                            "minute.color",
-                            "weekday.color",
-                            "month.color",
-                            "day.color",
-                            "dot.color"
-                        }) {
-                    legacy.put(
-                            name.replace('.', '_'),
-                            SystemProperties.get("persist.avium.customlockscreen." + name, ""));
+    public static void setUserId(int userId) {
+        synchronized (sLock) {
+            sUserId = userId;
+            sRawConfig = null;
+            sConfig = new JSONObject();
+        }
+        refreshInternal(userId, /* migrateAsync= */ true);
+    }
+
+    /** Refreshes the cached configuration from Settings Provider. Call from a background thread. */
+    public static String refresh() {
+        return refreshInternal(sUserId, /* migrateAsync= */ false);
+    }
+
+    /** Invalidates the cached snapshot and reloads from Settings Provider. */
+    public static void invalidateCache() {
+        synchronized (sLock) {
+            sRawConfig = null;
+        }
+        refresh();
+    }
+
+    /** Returns the last raw JSON string loaded into the cache. */
+    public static String getRawConfig() {
+        return sRawConfig;
+    }
+
+    /** Clears theme_zip_path in Settings after a WebView theme zip has been imported. */
+    public static void clearThemeZipPath() {
+        final ContentResolver resolver = sResolver;
+        if (resolver == null) {
+            return;
+        }
+        final int userId = sUserId;
+        sBgExecutor.execute(() -> {
+            synchronized (sLock) {
+                String raw = Settings.Secure.getStringForUser(resolver, CONFIG, userId);
+                if (raw == null || raw.isEmpty()) {
+                    return;
                 }
-                legacy.put(
-                        "show_lunar",
-                        SystemProperties.getBoolean(
-                                "persist.avium.customlockscreen.show_lunar", true));
-                Settings.Secure.putStringForUser(sResolver, CONFIG, legacy.toString(), userId);
-            } catch (JSONException e) {
-                Log.e("AVIUM_LOCKSCREEN", "Unable to migrate lockscreen configuration", e);
+                try {
+                    JSONObject obj = new JSONObject(raw);
+                    if (!obj.has("theme_zip_path") || obj.optString("theme_zip_path").isEmpty()) {
+                        return;
+                    }
+                    obj.remove("theme_zip_path");
+                    String updated = obj.toString();
+                    Settings.Secure.putStringForUser(resolver, CONFIG, updated, userId);
+                    if (sUserId == userId) {
+                        sRawConfig = updated;
+                        sConfig = obj;
+                    }
+                } catch (JSONException e) {
+                    Log.e(TAG, "Unable to clear theme_zip_path", e);
+                }
             }
+        });
+    }
+
+    private static String refreshInternal(int userId, boolean migrateAsync) {
+        final ContentResolver resolver = sResolver;
+        if (resolver == null) {
+            return null;
+        }
+        String raw = Settings.Secure.getStringForUser(resolver, CONFIG, userId);
+        if (raw == null && userId == UserHandle.USER_SYSTEM) {
+            JSONObject legacy = buildLegacyConfig();
+            String legacyStr = legacy.toString();
+            synchronized (sLock) {
+                if (sUserId == userId) {
+                    sRawConfig = legacyStr;
+                    sConfig = legacy;
+                }
+            }
+            Runnable persistLegacy = () -> {
+                if (Settings.Secure.getStringForUser(resolver, CONFIG, userId) == null) {
+                    Settings.Secure.putStringForUser(resolver, CONFIG, legacyStr, userId);
+                }
+            };
+            if (migrateAsync) {
+                sBgExecutor.execute(persistLegacy);
+            } else {
+                persistLegacy.run();
+            }
+            return legacyStr;
+        }
+
+        synchronized (sLock) {
+            if (sUserId != userId) {
+                return sRawConfig;
+            }
+            if (!Objects.equals(raw, sRawConfig)) {
+                try {
+                    sConfig = raw == null ? new JSONObject() : new JSONObject(raw);
+                } catch (JSONException e) {
+                    Log.e(TAG, "Invalid lockscreen configuration", e);
+                    sConfig = new JSONObject();
+                }
+                sRawConfig = raw;
+            }
+            return sRawConfig;
         }
     }
 
-    private static synchronized JSONObject config() {
+    private static JSONObject buildLegacyConfig() {
+        JSONObject legacy = new JSONObject();
+        try {
+            legacy.put(
+                    "enabled",
+                    SystemProperties.getBoolean(
+                            "persist.avium.customlockscreen.enable", false));
+            legacy.put(
+                    "type", SystemProperties.getInt("persist.avium.customlockscreen.type", 1));
+            for (String name :
+                    new String[] {
+                        "color",
+                        "hour.color",
+                        "minute.color",
+                        "weekday.color",
+                        "month.color",
+                        "day.color",
+                        "dot.color"
+                    }) {
+                legacy.put(
+                        name.replace('.', '_'),
+                        SystemProperties.get("persist.avium.customlockscreen." + name, ""));
+            }
+            legacy.put(
+                    "show_lunar",
+                    SystemProperties.getBoolean(
+                            "persist.avium.customlockscreen.show_lunar", true));
+        } catch (JSONException e) {
+            Log.e(TAG, "Unable to migrate lockscreen configuration", e);
+        }
+        return legacy;
+    }
+
+    private static JSONObject config() {
         if (sResolver == null) {
             throw new IllegalStateException("CustomLockscreenSettings has not been initialized");
-        }
-        String raw = Settings.Secure.getStringForUser(sResolver, CONFIG, sUserId);
-        if (!java.util.Objects.equals(raw, sRawConfig)) {
-            try {
-                sConfig = raw == null ? new JSONObject() : new JSONObject(raw);
-            } catch (JSONException e) {
-                Log.e("AVIUM_LOCKSCREEN", "Invalid lockscreen configuration", e);
-                sConfig = new JSONObject();
-            }
-            sRawConfig = raw;
         }
         return sConfig;
     }
@@ -156,8 +263,9 @@ public final class CustomLockscreenSettings {
 
     /** Returns whether individual time colors were saved. */
     public static boolean hasSeparateHourMinuteColors() {
-        return !config().optString("hour_color").isEmpty()
-                || !config().optString("minute_color").isEmpty();
+        JSONObject cfg = config();
+        return !cfg.optString("hour_color").isEmpty()
+                || !cfg.optString("minute_color").isEmpty();
     }
 
     /** Returns whether lunar dates should be shown in the current locale. */

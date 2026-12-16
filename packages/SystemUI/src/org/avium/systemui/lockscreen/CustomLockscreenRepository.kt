@@ -29,6 +29,7 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.settings.UserTracker
 import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,6 +45,9 @@ constructor(
     @Main private val mainExecutor: Executor,
 ) {
     private val handler = Handler(Looper.getMainLooper())
+    private val bgExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "CustomLockscreenRepo").apply { isDaemon = true }
+    }
     private val _isEnabled = MutableStateFlow(CustomLockscreenSettings.isEnabled())
     val isEnabled = _isEnabled.asStateFlow()
     private val _settingsVersion = MutableStateFlow(0L)
@@ -52,28 +56,35 @@ constructor(
     private var lastConfig: String? = null
     private var lastUser = -1
 
-    private fun updateState() {
+    private fun scheduleUpdateState() {
+        bgExecutor.execute { updateStateOnBg() }
+    }
+
+    private fun updateStateOnBg() {
         val user = userTracker.userId
         val raw =
-            Settings.Secure.getStringForUser(
-                context.contentResolver,
-                CustomLockscreenSettings.CONFIG,
-                user,
-            )
+            if (lastUser != user) {
+                CustomLockscreenSettings.setUserId(user)
+                CustomLockscreenSettings.getRawConfig()
+            } else {
+                CustomLockscreenSettings.refresh()
+            }
         if (lastUser == user && lastConfig == raw) return
-        if (lastUser != user) CustomLockscreenSettings.setUserId(user)
         lastUser = user
         lastConfig = raw
-        _isEnabled.value = CustomLockscreenSettings.isEnabled()
-        _settingsVersion.value += 1L
-        DepthWallpaperSetup.onSettingsChanged(context)
-        // The AOD style controller still uses an internal invalidation broadcast.
-        // Configuration itself is always read from Settings Provider.
-        context.sendBroadcast(
-            Intent(ACTION_SETTINGS_CHANGED)
-                .setPackage(context.packageName)
-                .putExtra("provider_update", true)
-        )
+        val enabled = CustomLockscreenSettings.isEnabled()
+        mainExecutor.execute {
+            _isEnabled.value = enabled
+            _settingsVersion.value += 1L
+            DepthWallpaperSetup.onSettingsChanged(context)
+            // The AOD style controller still uses an internal invalidation broadcast.
+            // Configuration itself is always read from Settings Provider.
+            context.sendBroadcast(
+                Intent(ACTION_SETTINGS_CHANGED)
+                    .setPackage(context.packageName)
+                    .putExtra("provider_update", true)
+            )
+        }
     }
 
     init {
@@ -84,8 +95,15 @@ constructor(
                         intent.action == ACTION_SETTINGS_CHANGED &&
                             !intent.getBooleanExtra("provider_update", false)
                     ) {
-                        DepthWallpaperSetup.onSettingsChanged(context)
-                        _settingsVersion.value += 1L
+                        bgExecutor.execute {
+                            CustomLockscreenSettings.refresh()
+                            val enabled = CustomLockscreenSettings.isEnabled()
+                            mainExecutor.execute {
+                                _isEnabled.value = enabled
+                                DepthWallpaperSetup.onSettingsChanged(context)
+                                _settingsVersion.value += 1L
+                            }
+                        }
                     }
                 }
             },
@@ -94,22 +112,25 @@ constructor(
             handler,
             Context.RECEIVER_EXPORTED,
         )
-        context.contentResolver.registerContentObserver(
-            Settings.Secure.getUriFor(CustomLockscreenSettings.CONFIG),
-            false,
-            object : ContentObserver(handler) {
-                override fun onChange(selfChange: Boolean) = updateState()
-            },
-            UserHandle.USER_ALL,
-        )
+        bgExecutor.execute {
+            context.contentResolver.registerContentObserver(
+                Settings.Secure.getUriFor(CustomLockscreenSettings.CONFIG),
+                false,
+                object : ContentObserver(null) {
+                    override fun onChange(selfChange: Boolean) = scheduleUpdateState()
+                },
+                UserHandle.USER_ALL,
+            )
+            updateStateOnBg()
+        }
         userTracker.addCallback(
             object : UserTracker.Callback {
-                override fun onUserChanged(newUser: Int, userContext: Context) = updateState()
+                override fun onUserChanged(newUser: Int, userContext: Context) =
+                    scheduleUpdateState()
             },
-            mainExecutor,
+            bgExecutor,
         )
         DepthWallpaperSetup.startWatching(context)
-        updateState()
     }
 
     companion object {

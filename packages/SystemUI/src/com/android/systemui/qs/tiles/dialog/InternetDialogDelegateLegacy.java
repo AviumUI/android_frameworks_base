@@ -484,8 +484,6 @@ public class InternetDialogDelegateLegacy implements
         internetContent.mInternetDialogTitleString = getDialogTitleText();
         internetContent.mInternetDialogSubTitle = getSubtitleText();
         internetContent.mIsWifiEnabled = mInternetDetailsContentController.isWifiEnabled();
-        internetContent.mIsFivegEnabled = internetContent.mHasActiveSubIdOnDds
-                && mInternetDetailsContentController.isFivegEnabled();
         internetContent.mIsDeviceLocked = mInternetDetailsContentController.isDeviceLocked();
         return internetContent;
     }

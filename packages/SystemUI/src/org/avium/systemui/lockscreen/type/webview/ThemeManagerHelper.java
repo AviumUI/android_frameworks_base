@@ -74,11 +74,14 @@ public class ThemeManagerHelper {
             if (file.isDirectory()) {
                 count += cacheDirectory(file, path);
             } else {
-                try {
+                try (FileInputStream fis = new FileInputStream(file)) {
                     byte[] data = new byte[(int) file.length()];
-                    FileInputStream fis = new FileInputStream(file);
-                    fis.read(data);
-                    fis.close();
+                    int offset = 0;
+                    int read;
+                    while (offset < data.length
+                            && (read = fis.read(data, offset, data.length - offset)) > 0) {
+                        offset += read;
+                    }
                     mResourceCache.put(path, data);
                     count++;
                 } catch (IOException e) {
@@ -88,54 +91,77 @@ public class ThemeManagerHelper {
         return count;
     }
 
+    private static boolean isValidThemeName(String themeName) {
+        if (themeName == null || themeName.isEmpty() || ".".equals(themeName)) {
+            return false;
+        }
+        return !themeName.contains("/") && !themeName.contains("\\") && !themeName.contains("..");
+    }
+
     public boolean processThemeZip(String zipPath, String themeName) {
+        if (zipPath == null || zipPath.isEmpty() || !isValidThemeName(themeName)) {
+            return false;
+        }
         File savedZipFile = new File(mThemeBaseDir, "theme_" + themeName + ".zip");
         File themeDir = new File(mThemeBaseDir, themeName);
         File tempThemeDir = new File(mThemeBaseDir, themeName + "_temp_" + System.currentTimeMillis());
 
         try {
-            File zipFile = new File(zipPath);
-
-            if (!zipFile.exists()) {
+            String baseCanonical = mThemeBaseDir.getCanonicalPath() + File.separator;
+            if (!themeDir.getCanonicalPath().startsWith(baseCanonical)
+                    || !tempThemeDir.getCanonicalPath().startsWith(baseCanonical)
+                    || !savedZipFile.getCanonicalPath().startsWith(baseCanonical)) {
                 return false;
             }
 
-            FileInputStream fis = new FileInputStream(zipFile);
-            FileOutputStream fos = new FileOutputStream(savedZipFile);
-            byte[] buffer = new byte[8192];
-            int len;
-            while ((len = fis.read(buffer)) > 0) {
-                fos.write(buffer, 0, len);
+            File zipFile = new File(zipPath);
+            if (!zipFile.isFile()) {
+                return false;
             }
-            fis.close();
-            fos.close();
 
-            tempThemeDir.mkdirs();
-
-            ZipFile zip = new ZipFile(savedZipFile);
-            Enumeration<? extends ZipEntry> entries = zip.entries();
-
-            while (entries.hasMoreElements()) {
-                ZipEntry entry = entries.nextElement();
-                String entryName = entry.getName();
-                File outFile = new File(tempThemeDir, entryName);
-
-                if (entry.isDirectory()) {
-                    outFile.mkdirs();
-                } else {
-                    outFile.getParentFile().mkdirs();
-                    FileOutputStream entryFos = new FileOutputStream(outFile);
-                    InputStream is = zip.getInputStream(entry);
-                    byte[] buf = new byte[4096];
-                    int l;
-                    while ((l = is.read(buf)) > 0) {
-                        entryFos.write(buf, 0, l);
-                    }
-                    is.close();
-                    entryFos.close();
+            try (FileInputStream fis = new FileInputStream(zipFile);
+                    FileOutputStream fos = new FileOutputStream(savedZipFile)) {
+                byte[] buffer = new byte[8192];
+                int len;
+                while ((len = fis.read(buffer)) > 0) {
+                    fos.write(buffer, 0, len);
                 }
             }
-            zip.close();
+
+            tempThemeDir.mkdirs();
+            String destDirCanonical = tempThemeDir.getCanonicalPath() + File.separator;
+
+            try (ZipFile zip = new ZipFile(savedZipFile)) {
+                Enumeration<? extends ZipEntry> entries = zip.entries();
+                while (entries.hasMoreElements()) {
+                    ZipEntry entry = entries.nextElement();
+                    String entryName = entry.getName();
+                    File outFile = new File(tempThemeDir, entryName);
+                    String outCanonical = outFile.getCanonicalPath();
+                    if (!outCanonical.startsWith(destDirCanonical)
+                            && !outCanonical.equals(tempThemeDir.getCanonicalPath())) {
+                        deleteDirectory(tempThemeDir);
+                        return false;
+                    }
+
+                    if (entry.isDirectory()) {
+                        outFile.mkdirs();
+                    } else {
+                        File parent = outFile.getParentFile();
+                        if (parent != null) {
+                            parent.mkdirs();
+                        }
+                        try (InputStream is = zip.getInputStream(entry);
+                                FileOutputStream entryFos = new FileOutputStream(outFile)) {
+                            byte[] buf = new byte[4096];
+                            int l;
+                            while ((l = is.read(buf)) > 0) {
+                                entryFos.write(buf, 0, l);
+                            }
+                        }
+                    }
+                }
+            }
 
             File indexFile = new File(tempThemeDir, "index.html");
             if (!indexFile.exists()) {
@@ -146,10 +172,13 @@ public class ThemeManagerHelper {
             if (themeDir.exists()) {
                 deleteDirectory(themeDir);
             }
-            tempThemeDir.renameTo(themeDir);
+            if (!tempThemeDir.renameTo(themeDir)) {
+                deleteDirectory(tempThemeDir);
+                return false;
+            }
 
             File currentLink = new File(mThemeBaseDir, CURRENT_THEME_LINK);
-            if (currentLink.exists()) {
+            if (currentLink.exists() || java.nio.file.Files.isSymbolicLink(currentLink.toPath())) {
                 deleteDirectory(currentLink);
             }
 
@@ -174,7 +203,7 @@ public class ThemeManagerHelper {
     }
 
     private boolean deleteDirectory(File dir) {
-        if (dir.isDirectory()) {
+        if (dir.isDirectory() && !java.nio.file.Files.isSymbolicLink(dir.toPath())) {
             File[] files = dir.listFiles();
             if (files != null) {
                 for (File file : files) {

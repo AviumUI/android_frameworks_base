@@ -19,6 +19,7 @@ import com.android.systemui.volume.dialog.ui.binder.ViewBinder
 import com.android.systemui.volume.dialog.ui.viewmodel.VolumeDialogViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.withIndex
 
@@ -58,6 +59,15 @@ constructor(
                 spring.stiffness = 800f
                 spring.dampingRatio = 0.55f
             }
+
+        launchTraced("VDAVBVB#cancelSprings") {
+            try {
+                awaitCancellation()
+            } finally {
+                scaleXSpring.cancel()
+                scaleYSpring.cancel()
+            }
+        }
 
         viewModel.isExpanded
             .withIndex()

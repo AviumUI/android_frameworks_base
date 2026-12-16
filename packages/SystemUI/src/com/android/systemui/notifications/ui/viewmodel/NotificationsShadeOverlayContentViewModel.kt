@@ -25,6 +25,7 @@ import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.systemui.clock.domain.interactor.ClockInteractor
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.desktop.domain.interactor.DesktopInteractor
+import com.android.systemui.keyguard.domain.interactor.KeyguardClockInteractor
 import com.android.systemui.keyguard.ui.transitions.BlurConfig
 import com.android.systemui.lifecycle.HydratedActivatable
 import com.android.systemui.media.controls.domain.pipeline.interactor.MediaCarouselInteractor
@@ -81,6 +82,7 @@ constructor(
     private val shadeModeInteractor: ShadeModeInteractor,
     private val mediaCarouselInteractor: MediaCarouselInteractor,
     private val clockInteractor: ClockInteractor,
+    private val keyguardClockInteractor: KeyguardClockInteractor,
     val mediaViewModelFactory: MediaViewModel.Factory,
     private val blurConfig: BlurConfig,
     private val windowRootViewBlurInteractor: WindowRootViewBlurInteractor,
@@ -241,6 +243,10 @@ constructor(
             transitionKey = SlightlyFasterShadeTransition,
         )
         clockInteractor.launchClockActivity()
+    }
+
+    fun setShadeClockDarkThemeOverride(isDarkTheme: Boolean?) {
+        keyguardClockInteractor.clockEventController.setSmallClockDarkThemeOverride(isDarkTheme)
     }
 
     /** Notifies that the bounds of the shade panel have changed. */

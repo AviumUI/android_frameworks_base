@@ -18,6 +18,7 @@ package com.android.systemui.notifications.ui.composable
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -143,6 +144,12 @@ constructor(
 
         DisposableEffectWithLifecycle(Unit) {
             onDispose { viewModel.onShadeOverlayBoundsChanged(null) }
+        }
+
+        val isDarkTheme = isSystemInDarkTheme()
+        DisposableEffectWithLifecycle(isFullWidth, isDarkTheme) {
+            viewModel.setShadeClockDarkThemeOverride(if (isFullWidth) isDarkTheme else null)
+            onDispose { viewModel.setShadeClockDarkThemeOverride(null) }
         }
 
         LaunchedEffectWithLifecycle(Unit) { viewModel.detectIsShadeTouchable() }

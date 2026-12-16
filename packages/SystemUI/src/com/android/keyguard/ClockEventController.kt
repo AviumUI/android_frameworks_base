@@ -255,6 +255,16 @@ constructor(
     val smallClockMaxSize = MutableStateFlow<VPointF>(VPointF.ZERO)
     val largeClockMaxSize = MutableStateFlow<VPointF>(VPointF.ZERO)
 
+    private var smallClockDarkThemeOverride: Boolean? = null
+
+    fun setSmallClockDarkThemeOverride(isDarkTheme: Boolean?) {
+        if (smallClockDarkThemeOverride == isDarkTheme) {
+            return
+        }
+        smallClockDarkThemeOverride = isDarkTheme
+        updateColors()
+    }
+
     private fun isDarkTheme(): Boolean {
         val isLightTheme = TypedValue()
         context.theme.resolveAttribute(R.attr.isLightTheme, isLightTheme, true)
@@ -263,9 +273,13 @@ constructor(
 
     private fun updateColors() {
         val isDarkTheme = isDarkTheme()
+        val smallDarkOverride = smallClockDarkThemeOverride
         if (regionSamplingEnabled) {
             clock?.smallClock?.run {
-                val isDark = smallRegionSampler?.currentRegionDarkness()?.isDark ?: isDarkTheme
+                val isDark =
+                    smallDarkOverride
+                        ?: smallRegionSampler?.currentRegionDarkness()?.isDark
+                        ?: isDarkTheme
                 updateTheme { it.copy(isDarkTheme = isDark) }
             }
             clock?.largeClock?.run {
@@ -276,8 +290,9 @@ constructor(
         }
 
         clock?.run {
+            val smallIsDark = smallDarkOverride ?: isDarkTheme
             logger.i({ "updateColors(isThemeDark = $bool1)" }) { bool1 = isDarkTheme }
-            smallClock.updateTheme { it.copy(isDarkTheme = isDarkTheme) }
+            smallClock.updateTheme { it.copy(isDarkTheme = smallIsDark) }
             largeClock.updateTheme { it.copy(isDarkTheme = isDarkTheme) }
         }
     }

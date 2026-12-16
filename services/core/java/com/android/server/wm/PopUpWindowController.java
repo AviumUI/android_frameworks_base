@@ -700,10 +700,12 @@ public class PopUpWindowController {
     }
 
     private void setPinnedWindowingMode(Task task) {
+        final Task rootTask = task.getRootTask() != null ? task.getRootTask() : task;
+        final boolean wasPopUpWindow = rootTask.getWindowConfiguration().isPopUpWindowMode();
         Rect orientedBounds = null;
-        if (task.isRootTask() && task.getWindowingMode() == WINDOWING_MODE_FULLSCREEN) {
-            final ActivityRecord topActivity = task.topRunningActivity();
-            final Rect bounds = task.getBounds();
+        if (rootTask.isRootTask() && rootTask.getWindowingMode() == WINDOWING_MODE_FULLSCREEN) {
+            final ActivityRecord topActivity = rootTask.topRunningActivity();
+            final Rect bounds = rootTask.getBounds();
             if (topActivity != null && !bounds.isEmpty()) {
                 final int orientation = topActivity.getRequestedConfigurationOrientation();
                 if ((orientation == ORIENTATION_LANDSCAPE && bounds.width() < bounds.height())
@@ -715,20 +717,54 @@ public class PopUpWindowController {
             }
         }
 
-        task.setWindowingMode(WINDOWING_MODE_PINNED_WINDOW_EXT);
-        if (task.getWindowConfiguration().isPinnedExtWindowMode()) {
+        rootTask.setWindowingMode(WINDOWING_MODE_PINNED_WINDOW_EXT);
+        if (rootTask.getWindowConfiguration().isPinnedExtWindowMode()) {
             final Rect targetBounds = orientedBounds != null
-                    ? new Rect(orientedBounds) : new Rect(task.getBounds());
+                    ? new Rect(orientedBounds) : new Rect(rootTask.getBounds());
             WindowResizingAlgorithm.getPopUpViewDefalutBounds(targetBounds);
-            if (!targetBounds.isEmpty() && !targetBounds.equals(task.getBounds())) {
+            boolean boundsChanged = false;
+            if (!targetBounds.isEmpty() && !targetBounds.equals(rootTask.getBounds())) {
                 // The regular root-task bounds setter ignores/clears overrides for PopUp modes.
-                task.setBoundsUnchecked(targetBounds);
+                rootTask.setBoundsUnchecked(targetBounds);
+                boundsChanged = true;
             }
-            final TaskWindowSurfaceInfo info = task.mWindowContainerExt.getTaskWindowSurfaceInfo();
-            if (info != null) {
+            final TaskWindowSurfaceInfo info =
+                    rootTask.mWindowContainerExt.getTaskWindowSurfaceInfo();
+            if (info != null && (wasPopUpWindow || boundsChanged)) {
                 info.initializePinnedWindowGeometry();
             }
         }
+    }
+
+    private void transitionToPinnedWindowingMode(Task rootTask, boolean skipPrepareTransition) {
+        final TaskWindowSurfaceInfo surfaceInfo =
+                rootTask.mWindowContainerExt.getTaskWindowSurfaceInfo();
+        if (surfaceInfo != null) {
+            surfaceInfo.cancelPopUpViewAnimation();
+        }
+        if (rootTask.getWindowConfiguration().isMiniExtWindowMode()) {
+            TopActivityRecorder.getInstance().moveTopMiniToPinned(rootTask);
+        }
+        DimmerWindow.getInstance().setTask(null);
+        PinnedWindowOverlayController.getInstance().setTask(null);
+        if (!skipPrepareTransition) {
+            rootTask.mWindowContainerExt.prepareTransition();
+            rootTask.mWindowContainerExt.setPreFreezedWindowingMode(
+                    rootTask.getWindowConfiguration().getWindowingMode());
+            final Rect startBounds = new Rect();
+            rootTask.getBounds(startBounds);
+            rootTask.mWindowContainerExt.getFreezerExt().transitionFreeze(
+                    startBounds, surfaceInfo);
+        }
+        preparePinnedWindowSurfaceForEntry(rootTask, surfaceInfo);
+        setPinnedWindowingMode(rootTask);
+        final ActivityRecord topActivity = rootTask.topRunningActivity();
+        if (topActivity != null) {
+            TopActivityRecorder.getInstance().updateTopPinnedWindowActivity(topActivity);
+        }
+        updateFocusedApp();
+        PinnedWindowOverlayController.getInstance().setTask(rootTask);
+        rootTask.mWindowContainerExt.scheduleTransition();
     }
     void startMovingTask(Task task, float x, float y) {
         if (task == null) {
@@ -915,31 +951,7 @@ public class PopUpWindowController {
             if (!task.getWindowConfiguration().isPopUpWindowMode()) {
                 capturePopUpViewTaskSnapshot(task);
                 if (WindowConfiguration.isPinnedExtWindowMode(windowingMode) && rootTask != null) {
-                    final TaskWindowSurfaceInfo surfaceInfo =
-                            rootTask.mWindowContainerExt.getTaskWindowSurfaceInfo();
-                    if (surfaceInfo != null) {
-                        surfaceInfo.cancelPopUpViewAnimation();
-                    }
-                    DimmerWindow.getInstance().setTask(null);
-                    PinnedWindowOverlayController.getInstance().setTask(null);
-                    if (!skipPrepareTransition) {
-                        rootTask.mWindowContainerExt.prepareTransition();
-                        rootTask.mWindowContainerExt.setPreFreezedWindowingMode(
-                                rootTask.getWindowConfiguration().getWindowingMode());
-                        final Rect startBounds = new Rect();
-                        rootTask.getBounds(startBounds);
-                        rootTask.mWindowContainerExt.getFreezerExt().transitionFreeze(
-                                startBounds, surfaceInfo);
-                    }
-                    preparePinnedWindowSurfaceForEntry(rootTask, surfaceInfo);
-                    setPinnedWindowingMode(task);
-                    final ActivityRecord topActivity = rootTask.topRunningActivity();
-                    if (topActivity != null) {
-                        TopActivityRecorder.getInstance().updateTopPinnedWindowActivity(topActivity);
-                    }
-                    updateFocusedApp();
-                    PinnedWindowOverlayController.getInstance().setTask(rootTask);
-                    rootTask.mWindowContainerExt.scheduleTransition();
+                    transitionToPinnedWindowingMode(rootTask, skipPrepareTransition);
                     return;
                 }
                 if (!skipPrepareTransition) {
@@ -948,31 +960,7 @@ public class PopUpWindowController {
                 task.setWindowingMode(windowingMode);
             } else if (task.getWindowConfiguration().getWindowingMode() != windowingMode) {
                 if (WindowConfiguration.isPinnedExtWindowMode(windowingMode) && rootTask != null) {
-                    final TaskWindowSurfaceInfo surfaceInfo =
-                            rootTask.mWindowContainerExt.getTaskWindowSurfaceInfo();
-                    if (surfaceInfo != null) {
-                        surfaceInfo.cancelPopUpViewAnimation();
-                    }
-                    DimmerWindow.getInstance().setTask(null);
-                    PinnedWindowOverlayController.getInstance().setTask(null);
-                    if (!skipPrepareTransition) {
-                        rootTask.mWindowContainerExt.prepareTransition();
-                        rootTask.mWindowContainerExt.setPreFreezedWindowingMode(
-                                rootTask.getWindowConfiguration().getWindowingMode());
-                        final Rect startBounds = new Rect();
-                        rootTask.getBounds(startBounds);
-                        rootTask.mWindowContainerExt.getFreezerExt().transitionFreeze(
-                                startBounds, surfaceInfo);
-                    }
-                    preparePinnedWindowSurfaceForEntry(rootTask, surfaceInfo);
-                    setPinnedWindowingMode(task);
-                    final ActivityRecord topActivity = rootTask.topRunningActivity();
-                    if (topActivity != null) {
-                        TopActivityRecorder.getInstance().updateTopPinnedWindowActivity(topActivity);
-                    }
-                    updateFocusedApp();
-                    PinnedWindowOverlayController.getInstance().setTask(rootTask);
-                    rootTask.mWindowContainerExt.scheduleTransition();
+                    transitionToPinnedWindowingMode(rootTask, skipPrepareTransition);
                     return;
                 }
                 if (!skipPrepareTransition) {

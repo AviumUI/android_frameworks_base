@@ -26,12 +26,15 @@ import static android.view.View.INVISIBLE;
 import static android.view.WindowManager.TRANSIT_CHANGE;
 import static android.view.WindowManager.TRANSIT_CLOSE;
 import static android.view.WindowManager.TRANSIT_OPEN;
+import static android.view.WindowManager.TRANSIT_SLEEP;
 import static android.view.WindowManager.TRANSIT_TO_FRONT;
 
 import static com.android.wm.shell.bubbles.util.BubbleUtils.getEnterBubbleTransaction;
 import static com.android.wm.shell.bubbles.util.BubbleUtils.getExitBubbleTransaction;
 import static com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_BUBBLES;
 import static com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_BUBBLES_NOISY;
+import static com.android.wm.shell.shared.TransitionUtil.isClosingMode;
+import static com.android.wm.shell.shared.TransitionUtil.isClosingType;
 import static com.android.wm.shell.shared.TransitionUtil.isOpeningMode;
 import static com.android.wm.shell.transition.Transitions.TRANSIT_BUBBLE_CONVERT_FLOATING_TO_BAR;
 import static com.android.wm.shell.transition.Transitions.TRANSIT_CONVERT_TO_BUBBLE;
@@ -73,6 +76,7 @@ import com.android.wm.shell.bubbles.appinfo.BubbleAppInfoProvider;
 import com.android.wm.shell.bubbles.bar.BubbleBarExpandedView;
 import com.android.wm.shell.bubbles.bar.BubbleBarLayerView;
 import com.android.wm.shell.common.HomeIntentProvider;
+import com.android.wm.shell.common.ShellExecutor;
 import com.android.wm.shell.shared.bubbles.BubbleAnythingFlagHelper;
 import com.android.wm.shell.shared.bubbles.BubbleBarLocation;
 import com.android.wm.shell.taskview.TaskView;
@@ -84,7 +88,6 @@ import com.android.wm.shell.transition.Transitions.TransitionHandler;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 /**
@@ -98,11 +101,12 @@ public class BubbleTransitions {
      * same multiple used by skia and surface-outsets in WMS.
      */
     private static final float ELEVATION_TO_RADIUS = 2;
+    private static final long SURFACE_WAIT_TIMEOUT_MS = 3000L;
 
     @NonNull final Transitions mTransitions;
     @NonNull final ShellTaskOrganizer mTaskOrganizer;
     @NonNull final TaskViewRepository mRepository;
-    @NonNull final Executor mMainExecutor;
+    @NonNull final ShellExecutor mMainExecutor;
     @NonNull final BubbleData mBubbleData;
     @NonNull final TaskViewTransitions mTaskViewTransitions;
     @NonNull final Context mContext;
@@ -308,9 +312,19 @@ public class BubbleTransitions {
             BubblePositioner positioner, BubbleStackView stackView, BubbleBarLayerView layerView,
             BubbleIconFactory iconFactory, @Nullable HomeIntentProvider homeIntentProvider,
             DragData dragData, boolean inflateSync) {
+        return startConvertToBubble(bubble, taskInfo, expandedViewManager, factory, positioner,
+                stackView, layerView, iconFactory, homeIntentProvider, dragData, inflateSync,
+                null /* onFinishedCallback */);
+    }
+
+    public BubbleTransition startConvertToBubble(Bubble bubble, TaskInfo taskInfo,
+            BubbleExpandedViewManager expandedViewManager, BubbleTaskViewFactory factory,
+            BubblePositioner positioner, BubbleStackView stackView, BubbleBarLayerView layerView,
+            BubbleIconFactory iconFactory, @Nullable HomeIntentProvider homeIntentProvider,
+            DragData dragData, boolean inflateSync, @Nullable Runnable onFinishedCallback) {
         return new ConvertToBubble(bubble, taskInfo, mContext, expandedViewManager, factory,
                 positioner, stackView, layerView, iconFactory, homeIntentProvider, dragData,
-                inflateSync);
+                inflateSync, onFinishedCallback);
     }
 
     /**
@@ -589,6 +603,16 @@ public class BubbleTransitions {
         private SurfaceControl.Transaction mFinishT;
         @Nullable
         private Transitions.TransitionFinishCallback mFinishCb;
+        private final Runnable mSurfaceWaitTimeout = this::onSurfaceWaitTimeout;
+
+        private void onSurfaceWaitTimeout() {
+            if (!mWaitingForSurface || mCleanedUp) {
+                return;
+            }
+            Slog.w(TAG, "Timed out waiting for TaskView surface for bubble " + mBubble.getKey()
+                    + ", finishing transition");
+            cleanup(null /* finishWct */);
+        }
 
         ExpandExistingBubbleForTransition(Bubble bubble, IBinder transition,
                 Consumer<TransitionHandler> onReadyCallback) {
@@ -608,10 +632,10 @@ public class BubbleTransitions {
                 mTaskViewTransitions.removePendingTransitions(tvc);
                 mTaskViewTransitions.enqueueRunningExternal(tvc, mTransition);
             }
-            // Select and expand the bubble BEFORE setting preparingTransition so that
-            // showExpandedViewForBubbleBar() also attaches the view on bubble bar devices.
-            mBubbleData.setSelectedBubbleAndExpandStack(mBubble, null /* bubbleBarLocation */);
+            // Set preparingTransition BEFORE expanding so any synchronous expansion callback
+            // sees this transition as active.
             mBubble.setPreparingTransition(this);
+            mBubbleData.setSelectedBubbleAndExpandStack(mBubble, null /* bubbleBarLocation */);
             mOnReadyCallback.accept(this);
         }
 
@@ -627,6 +651,29 @@ public class BubbleTransitions {
                 @NonNull SurfaceControl.Transaction finishT,
                 @NonNull IBinder mergeTarget,
                 @NonNull Transitions.TransitionFinishCallback finishCallback) {
+            if (!mWaitingForSurface || mCleanedUp) {
+                return;
+            }
+            boolean shouldAbort = info.getType() == TRANSIT_SLEEP
+                    || isClosingType(info.getType());
+            if (!shouldAbort) {
+                final int targetTaskId = mBubble.getTaskId();
+                for (int i = info.getChanges().size() - 1; i >= 0; i--) {
+                    final TransitionInfo.Change chg = info.getChanges().get(i);
+                    final ActivityManager.RunningTaskInfo taskInfo = chg.getTaskInfo();
+                    if (taskInfo != null && taskInfo.taskId == targetTaskId
+                            && isClosingMode(chg.getMode())) {
+                        shouldAbort = true;
+                        break;
+                    }
+                }
+            }
+            if (shouldAbort) {
+                Slog.w(TAG, "Interrupting transition " + info.getType()
+                        + " arrived while waiting for TaskView surface for bubble "
+                        + mBubble.getKey() + ", finishing transition");
+                cleanup(null /* finishWct */);
+            }
         }
 
         @Override
@@ -691,6 +738,7 @@ public class BubbleTransitions {
                 startTransaction.setAlpha(mTaskLeash, 0f);
                 startTransaction.apply();
                 mWaitingForSurface = true;
+                mMainExecutor.executeDelayed(mSurfaceWaitTimeout, SURFACE_WAIT_TIMEOUT_MS);
             }
             return true;
         }
@@ -707,7 +755,10 @@ public class BubbleTransitions {
                     return;
                 }
                 mWaitingForSurface = false;
-                finishAttachAndComplete(new SurfaceControl.Transaction());
+                mMainExecutor.removeCallbacks(mSurfaceWaitTimeout);
+                try (SurfaceControl.Transaction startT = new SurfaceControl.Transaction()) {
+                    finishAttachAndComplete(startT);
+                }
             });
         }
 
@@ -746,6 +797,7 @@ public class BubbleTransitions {
             }
             mCleanedUp = true;
             mWaitingForSurface = false;
+            mMainExecutor.removeCallbacks(mSurfaceWaitTimeout);
             final TaskView tv = mBubble.getTaskView();
             if (tv != null) {
                 mTaskViewTransitions.removePendingTransitions(tv.getController());
@@ -1655,6 +1707,7 @@ public class BubbleTransitions {
         private final TransitionProgress mTransitionProgress;
         private SurfaceControl.Transaction mFinishT;
         private SurfaceControl mTaskLeash;
+        @Nullable private Runnable mOnFinishedCallback;
 
         ConvertToBubble(Bubble bubble, TaskInfo taskInfo, Context context,
                 BubbleExpandedViewManager expandedViewManager, BubbleTaskViewFactory factory,
@@ -1662,6 +1715,17 @@ public class BubbleTransitions {
                 BubbleBarLayerView layerView, BubbleIconFactory iconFactory,
                 @Nullable HomeIntentProvider homeIntentProvider, @Nullable DragData dragData,
                 boolean inflateSync) {
+            this(bubble, taskInfo, context, expandedViewManager, factory, positioner, stackView,
+                    layerView, iconFactory, homeIntentProvider, dragData, inflateSync,
+                    null /* onFinishedCallback */);
+        }
+
+        ConvertToBubble(Bubble bubble, TaskInfo taskInfo, Context context,
+                BubbleExpandedViewManager expandedViewManager, BubbleTaskViewFactory factory,
+                BubblePositioner positioner, BubbleStackView stackView,
+                BubbleBarLayerView layerView, BubbleIconFactory iconFactory,
+                @Nullable HomeIntentProvider homeIntentProvider, @Nullable DragData dragData,
+                boolean inflateSync, @Nullable Runnable onFinishedCallback) {
             if (layerView != null) {
                 mExpandedViewAnimator = layerView;
             } else {
@@ -1675,6 +1739,7 @@ public class BubbleTransitions {
             mPositioner = positioner;
             mHomeIntentProvider = homeIntentProvider;
             mDragData = dragData;
+            mOnFinishedCallback = onFinishedCallback;
             mBubble.setInflateSynchronously(inflateSync);
             mBubble.setPreparingTransition(this);
             mBubble.inflate(
@@ -1688,6 +1753,14 @@ public class BubbleTransitions {
                     iconFactory,
                     mAppInfoProvider,
                     false /* skipInflation */);
+        }
+
+        private void notifyFinished() {
+            if (mOnFinishedCallback != null) {
+                final Runnable cb = mOnFinishedCallback;
+                mOnFinishedCallback = null;
+                cb.run();
+            }
         }
 
         @VisibleForTesting
@@ -1724,6 +1797,10 @@ public class BubbleTransitions {
             mTransitionProgress.setInflated();
             mTaskViewTransitions.enqueueExternal(tv.getController(), () -> {
                 mTransition = mTransitions.startTransition(TRANSIT_CONVERT_TO_BUBBLE, wct, this);
+                if (mTransition == null) {
+                    mBubble.setPreparingTransition(null);
+                    notifyFinished();
+                }
                 return mTransition;
             });
         }
@@ -1736,6 +1813,7 @@ public class BubbleTransitions {
                 mFinishCb.onTransitionFinished(mFinishWct);
                 mFinishCb = null;
             }
+            notifyFinished();
         }
 
         @Override
@@ -1759,6 +1837,7 @@ public class BubbleTransitions {
             mTransition = null;
             mBubble.setPreparingTransition(null);
             mTaskViewTransitions.onExternalDone(transition);
+            notifyFinished();
         }
 
         @Override
@@ -1795,6 +1874,7 @@ public class BubbleTransitions {
                 mBubble.setPreparingTransition(null);
                 mBubble.getTaskView().getController().setTaskNotFound();
                 mTaskViewTransitions.onExternalDone(transition);
+                notifyFinished();
                 return false;
             }
             mFinishCb = finishCallback;
@@ -1927,11 +2007,17 @@ public class BubbleTransitions {
                                 mFinishCb.onTransitionFinished(mFinishWct);
                                 mFinishCb = null;
                             }
+                            notifyFinished();
                         });
             } else {
-                startT.apply();
+                try {
+                    startT.apply();
+                } finally {
+                    startT.close();
+                }
                 mFinishCb.onTransitionFinished(mFinishWct);
                 mFinishCb = null;
+                notifyFinished();
             }
         }
     }

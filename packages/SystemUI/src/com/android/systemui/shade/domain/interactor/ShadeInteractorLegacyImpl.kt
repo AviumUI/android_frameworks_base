@@ -78,8 +78,11 @@ constructor(
                 when (statusBarState) {
                     // legacyShadeExpansion is 1 instead of 0 when QS is expanded
                     StatusBarState.SHADE ->
-                        if (isFullWidthShade && qsExpansion > 0f) 1f - qsExpansion
-                        else legacyShadeExpansion
+                        if (isFullWidthShade && qsExpansion > 0f) {
+                            minOf(1f - qsExpansion, legacyShadeExpansion)
+                        } else {
+                            legacyShadeExpansion
+                        }
                     KEYGUARD -> lockscreenShadeExpansion
                     // dragDownAmount, which drives lockscreenShadeExpansion resets to 0f when
                     // the pointer is lifted and the lockscreen shade is fully expanded

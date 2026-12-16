@@ -153,7 +153,11 @@ import android.view.WindowInsets.Type.InsetsType;
 import android.view.WindowLayout;
 import android.view.WindowManager;
 import android.view.WindowManager.LayoutParams;
+import android.os.SystemClock;
+import android.os.UserHandle;
+import android.provider.Settings;
 import android.view.WindowManagerGlobal;
+import android.widget.Toast;
 import android.view.accessibility.AccessibilityManager;
 import android.window.ClientWindowFrames;
 import android.window.DesktopExperienceFlags;
@@ -307,6 +311,13 @@ public class DisplayPolicy {
     private volatile WindowState mNotificationShade;
     private WindowState mNavigationBar = null;
     private boolean mHasBottomNavigationBar = true;
+    private static final String KEY_UNLOCKED_SMART_MISTOUCH =
+            "avium_unlocked_smart_mistouch";
+    private static final long FULLSCREEN_MISTOUCH_CONFIRM_MS = 2500L;
+    private long mFullscreenBarSwipeConfirmUntilMs = 0L;
+    private String mCachedMistouchGamePkg = null;
+    private boolean mCachedMistouchGameResult = false;
+    private Toast mFullscreenBarsHintToast = null;
 
     private final ArraySet<WindowState> mInsetsSourceWindowsExceptIme = new ArraySet<>();
 
@@ -545,6 +556,9 @@ public class DisplayPolicy {
                         @Override
                         public void onSwipeFromTop() {
                             synchronized (mLock) {
+                                if (shouldGuardFullscreenBarSwipe()) {
+                                    return;
+                                }
                                 if (com.android.window.flags.Flags
                                         .enableSwipeDownToShowFullscreenHeader()
                                         && mDisplayContent.mRemoteInsetsControlTarget != null) {
@@ -558,6 +572,9 @@ public class DisplayPolicy {
                         @Override
                         public void onSwipeFromBottom() {
                             synchronized (mLock) {
+                                if (shouldGuardFullscreenBarSwipe()) {
+                                    return;
+                                }
                                 requestTransientBars(mBottomGestureHost,
                                         getControllableInsets(mBottomGestureHost).bottom > 0);
                             }
@@ -839,6 +856,76 @@ public class DisplayPolicy {
 
     public int getDockMode() {
         return mDockMode;
+    }
+
+    private boolean isFocusedAppGame() {
+        final WindowState win = mFocusedWindow != null
+                ? mFocusedWindow : mTopFullscreenOpaqueWindowState;
+        if (win == null) {
+            return false;
+        }
+        final String pkg = win.getOwningPackage();
+        if (pkg == null || pkg.isEmpty()) {
+            return false;
+        }
+        if (pkg.equals(mCachedMistouchGamePkg)) {
+            return mCachedMistouchGameResult;
+        }
+        boolean isGame = false;
+        try {
+            final android.content.pm.ApplicationInfo info =
+                    mContext.getPackageManager().getApplicationInfo(pkg, 0);
+            isGame = info.category == android.content.pm.ApplicationInfo.CATEGORY_GAME
+                    || (info.flags & android.content.pm.ApplicationInfo.FLAG_IS_GAME) != 0;
+        } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
+        }
+        mCachedMistouchGamePkg = pkg;
+        mCachedMistouchGameResult = isGame;
+        return isGame;
+    }
+
+    private boolean shouldGuardFullscreenBarSwipe() {
+        // Only guard true fullscreen immersive apps where both status bar and nav bar are hidden.
+        final boolean statusBarHidden = mStatusBar == null || !mStatusBar.isVisible();
+        final boolean navBarHidden = mNavigationBar == null || !mNavigationBar.isVisible();
+        if (!statusBarHidden || !navBarHidden) {
+            return false;
+        }
+        final boolean isLandscape = mDisplayContent.getConfiguration().orientation
+                == Configuration.ORIENTATION_LANDSCAPE;
+        if (!isLandscape && !isFocusedAppGame()) {
+            return false;
+        }
+        if (mDisplayContent.getInsetsPolicy().isTransient(WindowInsets.Type.statusBars())
+                || mDisplayContent.getInsetsPolicy().isTransient(
+                        WindowInsets.Type.navigationBars())) {
+            return false;
+        }
+        final boolean enabled = Settings.Secure.getIntForUser(
+                mContext.getContentResolver(),
+                KEY_UNLOCKED_SMART_MISTOUCH,
+                0,
+                UserHandle.USER_CURRENT) == 1;
+        if (!enabled) {
+            return false;
+        }
+        final long now = SystemClock.elapsedRealtime();
+        if (now <= mFullscreenBarSwipeConfirmUntilMs) {
+            mFullscreenBarSwipeConfirmUntilMs = 0L;
+            return false;
+        }
+        mFullscreenBarSwipeConfirmUntilMs = now + FULLSCREEN_MISTOUCH_CONFIRM_MS;
+        UiThread.getHandler().post(() -> {
+            if (mFullscreenBarsHintToast != null) {
+                mFullscreenBarsHintToast.cancel();
+            }
+            mFullscreenBarsHintToast = Toast.makeText(
+                    mUiContext,
+                    R.string.avium_fullscreen_bars_mistouch_hint,
+                    Toast.LENGTH_SHORT);
+            mFullscreenBarsHintToast.show();
+        });
+        return true;
     }
 
     public boolean hasNavigationBar() {

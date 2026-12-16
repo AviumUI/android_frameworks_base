@@ -22,6 +22,7 @@
     <string name="keyguard_mistouch_description">Remove anything covering this area</string>
     <string name="keyguard_mistouch_exit_desciption">Press volume up key to exit</string>
     <string name="keyguard_mistouch_title">Mistouch prevention</string>
+    <string name="avium_fullscreen_back_mistouch_hint">Swipe again to go back</string>
 
     <!-- Avium Chip Notifs -->
     <string name="avium_chip_notification_title">Next</string>

@@ -23,6 +23,7 @@
     <string name="keyguard_mistouch_description">移除任何遮挡屏幕的物品</string>
     <string name="keyguard_mistouch_exit_desciption">按音量上键退出</string>
     <string name="keyguard_mistouch_title">防止误触</string>
+    <string name="avium_fullscreen_back_mistouch_hint">再次滑动以返回</string>
 
     <!-- Avium Chip Notifs -->
     <string name="avium_chip_notification_title">接下来</string>

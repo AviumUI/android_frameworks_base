@@ -23,6 +23,14 @@ import static android.view.MotionEvent.TOOL_TYPE_MOUSE;
 
 import static com.android.systemui.classifier.Classifier.BACK_GESTURE;
 import static com.android.systemui.navigationbar.gestural.Utilities.isTrackpadThreeFingerSwipe;
+import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_BOUNCER_SHOWING;
+import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_BUBBLES_EXPANDED;
+import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_FREEFORM_ACTIVE_IN_DESKTOP_MODE;
+import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_IME_VISIBLE;
+import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_NAV_BAR_HIDDEN;
+import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_NOTIFICATION_PANEL_EXPANDED;
+import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_QUICK_SETTINGS_EXPANDED;
+import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_STATUS_BAR_KEYGUARD_SHOWING;
 import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_TOUCHPAD_GESTURES_DISABLED;
 import static com.android.wm.shell.windowdecor.dragresize.DragResizeWindowGeometry.isEdgeResizePermitted;
 
@@ -66,7 +74,12 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.ViewConfiguration;
+import android.content.pm.ApplicationInfo;
+import android.media.AudioManager;
+import android.os.SystemClock;
+import android.provider.Settings;
 import android.view.WindowManager;
+import android.widget.Toast;
 import android.view.WindowManagerGlobal;
 import android.window.BackEvent;
 
@@ -281,6 +294,23 @@ public class EdgeBackGestureHandler {
     private boolean mIsBackGestureAllowed;
     private boolean mIsTrackpadThreeFingerSwipe;
     private boolean mIsButtonForcedVisible;
+
+    private static final String KEY_UNLOCKED_SMART_MISTOUCH =
+            "avium_unlocked_smart_mistouch";
+    private static final long SMART_MISTOUCH_CONFIRM_MS = 2500L;
+    private static final long RECENT_MULTI_TOUCH_WINDOW_MS = 3000L;
+    private static final int MISTOUCH_PRE_EVAL_THRESHOLD = 80;
+    private static final int MISTOUCH_BLOCK_THRESHOLD = 100;
+    private boolean mPendingSmartMistouchEval = false;
+    private int mPendingMistouchBaseScore = 0;
+    private boolean mPendingMistouchPalmLike = false;
+    private long mPendingMistouchDownTimeMs = 0L;
+    private long mLastMultiTouchElapsedMs = 0L;
+    private long mSmartBackConfirmUntilMs = 0L;
+    private String mCachedGameCheckPkg = null;
+    private boolean mCachedGameCheckResult = false;
+    private AudioManager mMistouchAudioManager = null;
+    private Toast mFullscreenBackHintToast = null;
 
     private final Map<Integer, DisplayBackGestureHandler> mDisplayBackGestureHandlers =
             new HashMap<>();
@@ -1084,6 +1114,10 @@ public class EdgeBackGestureHandler {
         }
 
 
+        if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            mLastMultiTouchElapsedMs = SystemClock.elapsedRealtime();
+        }
+
         if (action == MotionEvent.ACTION_DOWN) {
             if (DEBUG_MISSING_GESTURE) {
                 Log.d(DEBUG_MISSING_GESTURE_TAG, "Start gesture: " + ev);
@@ -1121,6 +1155,22 @@ public class EdgeBackGestureHandler {
                 mAllowGesture = isBackAllowedCommon && !mUsingThreeButtonNav && isWithinInsets
                         && isWithinTouchRegion(ev) && !isButtonPressFromTrackpadOrMouse(ev);
             }
+            mPendingSmartMistouchEval = false;
+            mPendingMistouchBaseScore = 0;
+            mPendingMistouchPalmLike = false;
+            if (mAllowGesture && !mIsTrackpadThreeFingerSwipe && isUnlockedSmartMistouchEnabled()) {
+                int riskScore = computeUnlockedMistouchDownScore(ev);
+                if (riskScore >= MISTOUCH_PRE_EVAL_THRESHOLD) {
+                    // Defer pilfering pointers so active gameplay/scrolling is never interrupted
+                    // while we evaluate gesture kinematics on ACTION_MOVE.
+                    mAllowGesture = false;
+                    mLogGesture = false;
+                    mPendingSmartMistouchEval = true;
+                    mPendingMistouchBaseScore = riskScore;
+                    mPendingMistouchDownTimeMs = ev.getEventTime();
+                    mDownPoint.set(ev.getX(), ev.getY());
+                }
+            }
             if (mAllowGesture) {
                 displayBackGestureHandler.setIsLeftPanel(mIsOnLeftEdge);
                 displayBackGestureHandler.onMotionEvent(ev);
@@ -1149,6 +1199,44 @@ public class EdgeBackGestureHandler {
                     mEdgeWidthLeft, mLeftInset, mEdgeWidthRight, mRightInset,
                     displayBackGestureHandler.getExcludeRegion(),
                     QuickStepContract.getSystemUiStateString(mSysUiFlags)));
+        } else if (mPendingSmartMistouchEval) {
+            if (action == MotionEvent.ACTION_POINTER_DOWN
+                    || action == MotionEvent.ACTION_UP
+                    || action == MotionEvent.ACTION_CANCEL) {
+                mPendingSmartMistouchEval = false;
+                return;
+            }
+            if (action == MotionEvent.ACTION_MOVE) {
+                float dx = Math.abs(ev.getX() - mDownPoint.x);
+                float dy = Math.abs(ev.getY() - mDownPoint.y);
+                if (dy > dx && dy > mTouchSlop) {
+                    // Vertical drag/scroll or gameplay camera drag: pass silently.
+                    mPendingSmartMistouchEval = false;
+                    return;
+                }
+                if (dx > dy && dx > mTouchSlop * 2f) {
+                    mPendingSmartMistouchEval = false;
+                    float density = Math.max(1f,
+                            mContext.getResources().getDisplayMetrics().density);
+                    long dtMs = Math.max(1L, ev.getEventTime() - mPendingMistouchDownTimeMs);
+                    float velocityDpPerSec = (dx / density) * 1000f / dtMs;
+                    float slopeRatio = dy / Math.max(1f, dx); // tan(28 deg) ~= 0.53
+                    int totalScore = mPendingMistouchBaseScore;
+                    if (slopeRatio > 0.53f || velocityDpPerSec < 350f) {
+                        totalScore += 35;
+                    }
+                    if (totalScore >= MISTOUCH_BLOCK_THRESHOLD) {
+                        mSmartBackConfirmUntilMs =
+                                SystemClock.elapsedRealtime() + SMART_MISTOUCH_CONFIRM_MS;
+                        // Silently absorb curved-edge palm rests without spamming toast;
+                        // show confirmation hint for deliberate-looking swipes in games/fullscreen.
+                        if (!mPendingMistouchPalmLike || totalScore >= 120) {
+                            showFullscreenBackMistouchHint();
+                        }
+                    }
+                }
+            }
+            return;
         } else if (mAllowGesture || mLogGesture) {
             boolean mLastFrameThresholdCrossed = mThresholdCrossed;
             if (!mThresholdCrossed) {
@@ -1236,6 +1324,128 @@ public class EdgeBackGestureHandler {
             mFalsingManager.isFalseTouch(BACK_GESTURE);
             displayBackGestureHandler.setBatchingEnabled(true);
         }
+    }
+
+    private boolean isUnlockedSmartMistouchEnabled() {
+        if (mIsNavBarShownTransiently) {
+            return false;
+        }
+        final long exemptMask = SYSUI_STATE_NOTIFICATION_PANEL_EXPANDED
+                | SYSUI_STATE_QUICK_SETTINGS_EXPANDED
+                | SYSUI_STATE_BOUNCER_SHOWING
+                | SYSUI_STATE_STATUS_BAR_KEYGUARD_SHOWING
+                | SYSUI_STATE_IME_VISIBLE
+                | SYSUI_STATE_BUBBLES_EXPANDED
+                | SYSUI_STATE_FREEFORM_ACTIVE_IN_DESKTOP_MODE;
+        if ((mSysUiFlags & exemptMask) != 0) {
+            return false;
+        }
+        if (SystemClock.elapsedRealtime() <= mSmartBackConfirmUntilMs) {
+            return false;
+        }
+        return Settings.Secure.getIntForUser(
+                mContext.getContentResolver(),
+                KEY_UNLOCKED_SMART_MISTOUCH,
+                0,
+                mUserTracker.getUserId()) == 1;
+    }
+
+    private boolean isTopPackageGame() {
+        final String pkg = mPackageName;
+        if (pkg == null || pkg.isEmpty() || "_UNKNOWN".equals(pkg)) {
+            return false;
+        }
+        if (pkg.equals(mCachedGameCheckPkg)) {
+            return mCachedGameCheckResult;
+        }
+        boolean isGame = false;
+        try {
+            ApplicationInfo info = mContext.getPackageManager().getApplicationInfo(pkg, 0);
+            isGame = info.category == ApplicationInfo.CATEGORY_GAME
+                    || (info.flags & ApplicationInfo.FLAG_IS_GAME) != 0;
+        } catch (PackageManager.NameNotFoundException ignored) {
+        }
+        mCachedGameCheckPkg = pkg;
+        mCachedGameCheckResult = isGame;
+        return isGame;
+    }
+
+    private boolean isAudioMediaActive() {
+        if (mMistouchAudioManager == null) {
+            mMistouchAudioManager = mContext.getSystemService(AudioManager.class);
+        }
+        return mMistouchAudioManager != null && mMistouchAudioManager.isMusicActive();
+    }
+
+    /**
+     * Multi-signal post-unlock mistouch scorer combining:
+     * 1) App/system state (game category, orientation, immersive nav hidden, media audio)
+     * 2) Temporal input history (multi-touch activity within 3s)
+     * 3) Input geometry (contact major/minor/size, extreme bezel depth, lower grip zone)
+     */
+    private int computeUnlockedMistouchDownScore(MotionEvent ev) {
+        if (ev.getToolType(ev.getActionIndex()) == MotionEvent.TOOL_TYPE_STYLUS) {
+            return 0;
+        }
+        int score = 0;
+        final boolean isLandscape = mDisplaySize.x > mDisplaySize.y;
+        final boolean isImmersive = (mSysUiFlags & SYSUI_STATE_NAV_BAR_HIDDEN) != 0;
+        final boolean isGame = isTopPackageGame();
+
+        // 1. State & app context signals
+        if (isGame) {
+            score += 50;
+        }
+        if (isLandscape && isImmersive) {
+            score += 55;
+        } else if (isImmersive) {
+            score += 30;
+        }
+        if (isAudioMediaActive()) {
+            score += 15;
+        }
+
+        // 2. Temporal multi-touch cadence signal (active two-thumb gaming / grip)
+        final long now = SystemClock.elapsedRealtime();
+        if (mLastMultiTouchElapsedMs > 0L
+                && (now - mLastMultiTouchElapsedMs) <= RECENT_MULTI_TOUCH_WINDOW_MS) {
+            score += 45;
+        }
+
+        // 3. Raw input geometry signals (contact area, bezel depth, lower grip corner)
+        final float density = Math.max(1f, mContext.getResources().getDisplayMetrics().density);
+        final float touchMajor = ev.getTouchMajor();
+        final float touchMinor = ev.getTouchMinor();
+        final float touchMajorDp = touchMajor / density;
+        final boolean largeOrEllipticalPalm = touchMajorDp >= 14f
+                || ev.getSize() >= 0.18f
+                || (touchMinor > 0f && touchMajor > touchMinor * 1.7f && touchMajorDp >= 10f);
+        if (largeOrEllipticalPalm) {
+            mPendingMistouchPalmLike = true;
+            score += 45;
+        }
+
+        final float edgeDistPx = mIsOnLeftEdge ? ev.getX() : Math.max(0f, mDisplaySize.x - ev.getX());
+        if (edgeDistPx / density <= 6f) {
+            score += 20;
+        }
+        if (mDisplaySize.y > 0 && (ev.getY() / mDisplaySize.y) >= 0.62f) {
+            score += 20;
+        }
+        return score;
+    }
+
+    private void showFullscreenBackMistouchHint() {
+        mUiThreadContext.getHandler().post(() -> {
+            if (mFullscreenBackHintToast != null) {
+                mFullscreenBackHintToast.cancel();
+            }
+            mFullscreenBackHintToast = Toast.makeText(
+                    mContext,
+                    R.string.avium_fullscreen_back_mistouch_hint,
+                    Toast.LENGTH_SHORT);
+            mFullscreenBackHintToast.show();
+        });
     }
 
     private boolean isButtonPressFromTrackpadOrMouse(MotionEvent ev) {

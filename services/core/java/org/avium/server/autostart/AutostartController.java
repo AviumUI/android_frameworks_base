@@ -15,6 +15,7 @@ import android.annotation.UserIdInt;
 import android.app.ActivityManager;
 import android.app.admin.DevicePolicyManager;
 import android.app.admin.DevicePolicyManagerInternal;
+import android.app.role.RoleManager;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.ContentResolver;
@@ -121,6 +122,7 @@ public class AutostartController extends SystemService {
     };
 
     private final Object mLock = new Object();
+    private final Object mWriteLock = new Object();
 
     @GuardedBy("mLock")
     private final SparseArray<ArrayMap<String, String>> mBlockedPackages = new SparseArray<>();
@@ -250,6 +252,42 @@ public class AutostartController extends SystemService {
                 false,
                 mProtectedSettingsObserver,
                 UserHandle.USER_ALL);
+        resolver.registerContentObserver(
+                Settings.Secure.getUriFor(Settings.Secure.ENABLED_NOTIFICATION_LISTENERS),
+                false,
+                mProtectedSettingsObserver,
+                UserHandle.USER_ALL);
+        resolver.registerContentObserver(
+                Settings.Secure.getUriFor(Settings.Secure.AUTOFILL_SERVICE),
+                false,
+                mProtectedSettingsObserver,
+                UserHandle.USER_ALL);
+        resolver.registerContentObserver(
+                Settings.Secure.getUriFor(Settings.Secure.VOICE_INTERACTION_SERVICE),
+                false,
+                mProtectedSettingsObserver,
+                UserHandle.USER_ALL);
+        resolver.registerContentObserver(
+                Settings.Secure.getUriFor(Settings.Secure.ALWAYS_ON_VPN_APP),
+                false,
+                mProtectedSettingsObserver,
+                UserHandle.USER_ALL);
+        try {
+            final RoleManager rm = getContext().getSystemService(RoleManager.class);
+            if (rm != null) {
+                rm.addOnRoleHoldersChangedListenerAsUser(
+                        BackgroundThread.getExecutor(),
+                        (roleName, user) -> {
+                            if (RoleManager.ROLE_DIALER.equals(roleName)
+                                    || RoleManager.ROLE_SMS.equals(roleName)) {
+                                reloadProtectedUserPackagesForUser(user.getIdentifier());
+                            }
+                        },
+                        UserHandle.ALL);
+            }
+        } catch (RuntimeException e) {
+            Slog.w(TAG, "Unable to observe role holder changes for autostart protection", e);
+        }
     }
 
     private void registerPackageReceiver() {
@@ -327,13 +365,21 @@ public class AutostartController extends SystemService {
     }
 
     private void loadBlockedPackagesForUser(@UserIdInt int userId) {
-        final String encoded = Settings.Secure.getStringForUser(
-                getContext().getContentResolver(),
-                AVIUM_AUTOSTART_BLOCKED_PACKAGES,
-                userId);
-        final ArrayMap<String, String> parsed = parseBlockedPackages(encoded);
-        synchronized (mLock) {
-            mBlockedPackages.put(userId, parsed);
+        synchronized (mWriteLock) {
+            final long token = Binder.clearCallingIdentity();
+            final String encoded;
+            try {
+                encoded = Settings.Secure.getStringForUser(
+                        getContext().getContentResolver(),
+                        AVIUM_AUTOSTART_BLOCKED_PACKAGES,
+                        userId);
+            } finally {
+                Binder.restoreCallingIdentity(token);
+            }
+            final ArrayMap<String, String> parsed = parseBlockedPackages(encoded);
+            synchronized (mLock) {
+                mBlockedPackages.put(userId, parsed);
+            }
         }
     }
 
@@ -348,12 +394,53 @@ public class AutostartController extends SystemService {
                     resolver, Settings.Secure.ENABLED_INPUT_METHODS, userId));
             addComponentPackages(pkgs, Settings.Secure.getStringForUser(
                     resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, userId));
+            addComponentPackages(pkgs, Settings.Secure.getStringForUser(
+                    resolver, Settings.Secure.ENABLED_NOTIFICATION_LISTENERS, userId));
+            addComponentPackages(pkgs, Settings.Secure.getStringForUser(
+                    resolver, Settings.Secure.AUTOFILL_SERVICE, userId));
+            addComponentPackages(pkgs, Settings.Secure.getStringForUser(
+                    resolver, Settings.Secure.VOICE_INTERACTION_SERVICE, userId));
+            final String alwaysOnVpn = Settings.Secure.getStringForUser(
+                    resolver, Settings.Secure.ALWAYS_ON_VPN_APP, userId);
+            if (!TextUtils.isEmpty(alwaysOnVpn)) {
+                final String trimmedVpn = alwaysOnVpn.trim();
+                if (!trimmedVpn.isEmpty()) {
+                    pkgs.add(trimmedVpn);
+                }
+            }
+            addRoleProtectedPackages(pkgs, userId);
             addDevicePolicyProtectedPackages(pkgs, userId);
             synchronized (mLock) {
                 mProtectedUserPackages.put(userId, pkgs);
             }
         } finally {
             Binder.restoreCallingIdentity(token);
+        }
+    }
+
+    private void addRoleProtectedPackages(@NonNull ArraySet<String> out, @UserIdInt int userId) {
+        final RoleManager rm = getContext().getSystemService(RoleManager.class);
+        if (rm == null) {
+            return;
+        }
+        final UserHandle userHandle = UserHandle.of(userId);
+        final String[] roles = new String[] {
+                RoleManager.ROLE_DIALER,
+                RoleManager.ROLE_SMS,
+        };
+        for (String role : roles) {
+            try {
+                final List<String> holders = rm.getRoleHoldersAsUser(role, userHandle);
+                if (holders != null) {
+                    for (String pkg : holders) {
+                        if (!TextUtils.isEmpty(pkg)) {
+                            out.add(pkg);
+                        }
+                    }
+                }
+            } catch (RuntimeException e) {
+                Slog.w(TAG, "Unable to query role " + role + " for user " + userId, e);
+            }
         }
     }
 
@@ -460,27 +547,36 @@ public class AutostartController extends SystemService {
     }
 
     private void removeBlockedEntryForUser(@NonNull String packageName, @UserIdInt int userId) {
-        final long token = Binder.clearCallingIdentity();
-        try {
-            ensureUserLoaded(userId);
-            final String encoded;
-            synchronized (mLock) {
-                final ArrayMap<String, String> map = mBlockedPackages.get(userId);
-                if (map == null || map.remove(packageName) == null) {
-                    return;
+        synchronized (mWriteLock) {
+            final long token = Binder.clearCallingIdentity();
+            try {
+                ensureUserLoaded(userId);
+                final ArrayMap<String, String> snapshot;
+                synchronized (mLock) {
+                    final ArrayMap<String, String> existing = mBlockedPackages.get(userId);
+                    if (existing == null || !existing.containsKey(packageName)) {
+                        return;
+                    }
+                    snapshot = new ArrayMap<>(existing);
                 }
-                encoded = encodeBlockedPackages(map);
+                snapshot.remove(packageName);
+                final String encoded = encodeBlockedPackages(snapshot);
+                final boolean saved = Settings.Secure.putStringForUser(
+                        getContext().getContentResolver(),
+                        AVIUM_AUTOSTART_BLOCKED_PACKAGES,
+                        encoded,
+                        userId);
+                if (saved) {
+                    synchronized (mLock) {
+                        mBlockedPackages.put(userId, snapshot);
+                    }
+                }
+            } catch (RuntimeException e) {
+                Slog.w(TAG, "Failed to prune removed package " + packageName
+                        + " from autostart blocklist for user " + userId, e);
+            } finally {
+                Binder.restoreCallingIdentity(token);
             }
-            Settings.Secure.putStringForUser(
-                    getContext().getContentResolver(),
-                    AVIUM_AUTOSTART_BLOCKED_PACKAGES,
-                    encoded,
-                    userId);
-        } catch (RuntimeException e) {
-            Slog.w(TAG, "Failed to prune removed package " + packageName
-                    + " from autostart blocklist for user " + userId, e);
-        } finally {
-            Binder.restoreCallingIdentity(token);
         }
     }
 
@@ -708,10 +804,10 @@ public class AutostartController extends SystemService {
         if (Binder.getCallingUid() != Process.SYSTEM_UID
                 && context.checkCallingOrSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS)
                 != PackageManager.PERMISSION_GRANTED
-                && context.checkCallingOrSelfPermission(Manifest.permission.QUERY_ALL_PACKAGES)
+                && context.checkCallingOrSelfPermission(Manifest.permission.MANAGE_APP_OPS_MODES)
                 != PackageManager.PERMISSION_GRANTED) {
             throw new SecurityException(
-                    "Querying autostart rules requires WRITE_SECURE_SETTINGS or QUERY_ALL_PACKAGES");
+                    "Querying autostart rules requires WRITE_SECURE_SETTINGS or MANAGE_APP_OPS_MODES");
         }
         enforceCrossUserIfNeeded(targetUserId, "Querying autostart rules across users");
     }
@@ -748,49 +844,51 @@ public class AutostartController extends SystemService {
         if (TextUtils.isEmpty(packageName) || resolvedUserId < 0) {
             return false;
         }
-        final long token = Binder.clearCallingIdentity();
-        try {
-            ensureUserLoaded(resolvedUserId);
-            final int uid = resolveUidForPackage(packageName, resolvedUserId);
-            if (blocked) {
-                if (uid < 0) {
+        synchronized (mWriteLock) {
+            final long token = Binder.clearCallingIdentity();
+            try {
+                ensureUserLoaded(resolvedUserId);
+                final int uid = resolveUidForPackage(packageName, resolvedUserId);
+                if (blocked) {
+                    if (uid < 0) {
+                        return false;
+                    }
+                    if (isPackageProtectedInternal(packageName, uid, resolvedUserId, null)) {
+                        Slog.i(TAG, "Refusing to block autostart for protected package "
+                                + packageName + " (u" + resolvedUserId + ")");
+                        return false;
+                    }
+                }
+                final String signer = blocked ? computeCurrentSignerDigest(packageName) : null;
+                if (blocked && TextUtils.isEmpty(signer)) {
+                    Slog.w(TAG, "Cannot compute signer digest for " + packageName);
                     return false;
                 }
-                if (isPackageProtectedInternal(packageName, uid, resolvedUserId, null)) {
-                    Slog.i(TAG, "Refusing to block autostart for protected package "
-                            + packageName + " (u" + resolvedUserId + ")");
-                    return false;
-                }
-            }
-            final String signer = blocked ? computeCurrentSignerDigest(packageName) : null;
-            if (blocked && TextUtils.isEmpty(signer)) {
-                Slog.w(TAG, "Cannot compute signer digest for " + packageName);
-                return false;
-            }
-            final ArrayMap<String, String> snapshot;
-            synchronized (mLock) {
-                final ArrayMap<String, String> existing = mBlockedPackages.get(resolvedUserId);
-                snapshot = existing != null ? new ArrayMap<>(existing) : new ArrayMap<>();
-            }
-            if (blocked) {
-                snapshot.put(packageName, signer);
-            } else {
-                snapshot.remove(packageName);
-            }
-            final String encoded = encodeBlockedPackages(snapshot);
-            final boolean saved = Settings.Secure.putStringForUser(
-                    getContext().getContentResolver(),
-                    AVIUM_AUTOSTART_BLOCKED_PACKAGES,
-                    encoded,
-                    resolvedUserId);
-            if (saved) {
+                final ArrayMap<String, String> snapshot;
                 synchronized (mLock) {
-                    mBlockedPackages.put(resolvedUserId, snapshot);
+                    final ArrayMap<String, String> existing = mBlockedPackages.get(resolvedUserId);
+                    snapshot = existing != null ? new ArrayMap<>(existing) : new ArrayMap<>();
                 }
+                if (blocked) {
+                    snapshot.put(packageName, signer);
+                } else {
+                    snapshot.remove(packageName);
+                }
+                final String encoded = encodeBlockedPackages(snapshot);
+                final boolean saved = Settings.Secure.putStringForUser(
+                        getContext().getContentResolver(),
+                        AVIUM_AUTOSTART_BLOCKED_PACKAGES,
+                        encoded,
+                        resolvedUserId);
+                if (saved) {
+                    synchronized (mLock) {
+                        mBlockedPackages.put(resolvedUserId, snapshot);
+                    }
+                }
+                return saved;
+            } finally {
+                Binder.restoreCallingIdentity(token);
             }
-            return saved;
-        } finally {
-            Binder.restoreCallingIdentity(token);
         }
     }
 

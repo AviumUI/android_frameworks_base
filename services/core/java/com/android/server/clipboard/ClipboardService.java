@@ -1126,7 +1126,8 @@ public class ClipboardService extends SystemService {
                             li.mAttributionTag,
                             li.mUid,
                             UserHandle.getUserId(li.mUid),
-                            clipboard.deviceId)) {
+                            clipboard.deviceId,
+                            /* shouldNoteOp= */ false)) {
                         clipboard.primaryClipListeners.getBroadcastItem(i)
                                 .dispatchPrimaryClipChanged();
                     }

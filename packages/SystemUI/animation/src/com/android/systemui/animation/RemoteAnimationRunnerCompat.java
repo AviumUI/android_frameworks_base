@@ -22,6 +22,7 @@ import static android.view.WindowManager.TRANSIT_OLD_NONE;
 import static android.view.WindowManager.TRANSIT_OPEN;
 import static android.view.WindowManager.TRANSIT_TO_BACK;
 import static android.view.WindowManager.TRANSIT_TO_FRONT;
+import static android.window.TransitionInfo.FLAG_CONFIG_AT_END;
 import static android.window.TransitionInfo.FLAG_IS_DISPLAY;
 import static android.window.TransitionInfo.FLAG_IS_WALLPAPER;
 
@@ -242,27 +243,44 @@ public abstract class RemoteAnimationRunnerCompat extends IRemoteAnimationRunner
             public void mergeAnimation(IBinder token, TransitionInfo info,
                     SurfaceControl.Transaction t, IBinder mergeTarget,
                     IRemoteTransitionFinishedCallback finishCallback) throws RemoteException {
+                final boolean shouldMerge;
                 final Runnable finishRunnable;
                 synchronized (mFinishRunnables) {
-                    if (mFinishRunnables.containsKey(mergeTarget)
+                    shouldMerge = mFinishRunnables.containsKey(mergeTarget)
                             && shouldMergeIntraTaskActivityTransition(
-                                    info, mOpeningTaskIds.get(mergeTarget))) {
-                        // Absorb pure intra-task activity trampoline transitions (e.g. a
-                        // RedirectActivity launching the target activity inside the task being
-                        // animated) so the ongoing launch animation is not abruptly cancelled.
-                        try {
-                            t.apply();
-                            finishCallback.onTransitionFinished(null /* wct */, null /* sct */);
-                        } finally {
-                            t.close();
-                            info.releaseAllSurfaces();
-                        }
-                        return;
+                                    info, mOpeningTaskIds.get(mergeTarget));
+                    if (shouldMerge) {
+                        finishRunnable = null;
+                    } else {
+                        // TODO: hook up merge to recents onTaskAppeared if applicable. Until then,
+                        //       adapt to legacy cancel.
+                        finishRunnable = mFinishRunnables.remove(mergeTarget);
+                        mOpeningTaskIds.remove(mergeTarget);
                     }
-                    // TODO: hook up merge to recents onTaskAppeared if applicable. Until then,
-                    //       adapt to legacy cancel.
-                    finishRunnable = mFinishRunnables.remove(mergeTarget);
-                    mOpeningTaskIds.remove(mergeTarget);
+                }
+                if (shouldMerge) {
+                    // Absorb pure intra-task activity trampoline transitions (e.g. a
+                    // RedirectActivity launching the target activity inside the task being
+                    // animated) so the ongoing launch animation is not abruptly cancelled.
+                    try {
+                        for (int i = 0; i < info.getChanges().size(); ++i) {
+                            final TransitionInfo.Change change = info.getChanges().get(i);
+                            final SurfaceControl leash = change.getLeash();
+                            if (leash == null) continue;
+                            if (isOpeningMode(change.getMode())) {
+                                t.show(leash);
+                                t.setAlpha(leash, 1.f);
+                            } else if (isClosingMode(change.getMode())) {
+                                t.hide(leash);
+                            }
+                        }
+                        t.apply();
+                        finishCallback.onTransitionFinished(null /* wct */, null /* sct */);
+                    } finally {
+                        t.close();
+                        info.releaseAllSurfaces();
+                    }
+                    return;
                 }
                 // Since we're not actually animating, release native memory now
                 t.close();
@@ -308,7 +326,15 @@ public abstract class RemoteAnimationRunnerCompat extends IRemoteAnimationRunner
             if (change.getTaskInfo() != null) {
                 return false;
             }
-            if ((change.getFlags() & (FLAG_IS_DISPLAY | FLAG_IS_WALLPAPER)) != 0) {
+            if ((change.getFlags()
+                    & (FLAG_IS_DISPLAY | FLAG_IS_WALLPAPER | FLAG_CONFIG_AT_END)) != 0) {
+                return false;
+            }
+            final int mode = change.getMode();
+            if (!isOpeningMode(mode) && !isClosingMode(mode)) {
+                return false;
+            }
+            if (change.getStartRotation() != change.getEndRotation()) {
                 return false;
             }
             final ActivityTransitionInfo activityInfo = change.getActivityTransitionInfo();

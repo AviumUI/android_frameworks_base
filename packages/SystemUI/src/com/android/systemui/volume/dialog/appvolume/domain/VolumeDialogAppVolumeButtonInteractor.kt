@@ -12,12 +12,13 @@ import android.graphics.drawable.Drawable
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
 import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.os.UserHandle
 import android.provider.Settings
 import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.res.R
+import com.android.systemui.settings.UserTracker
 import com.android.systemui.volume.Events
 import com.android.systemui.volume.dialog.dagger.scope.VolumeDialog
 import com.android.systemui.volume.dialog.dagger.scope.VolumeDialogScope
@@ -27,9 +28,12 @@ import com.android.systemui.volume.dialog.domain.model.VolumeDialogEventModel
 import com.android.systemui.volume.domain.interactor.VolumePanelNavigationInteractor
 import com.android.systemui.volume.ui.navigation.VolumeNavigator
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -55,6 +59,9 @@ class VolumeDialogAppVolumeButtonInteractor
 constructor(
     @Application private val context: Context,
     @VolumeDialog private val coroutineScope: CoroutineScope,
+    @Background private val backgroundDispatcher: CoroutineDispatcher,
+    @Background private val bgHandler: Handler,
+    private val userTracker: UserTracker,
     private val volumeNavigator: VolumeNavigator,
     private val volumePanelNavigationInteractor: VolumePanelNavigationInteractor,
     private val visibilityInteractor: VolumeDialogVisibilityInteractor,
@@ -65,8 +72,27 @@ constructor(
 
     private data class AppMetadata(val label: String, val icon: Drawable?)
 
-    private val metadataCache = HashMap<String, AppMetadata>()
-    private val lastUserEditMs = HashMap<String, Long>()
+    private data class SettingsSnapshot(
+        val showAppVolume: Boolean = false,
+        val inlineExpandStyle: Boolean = false,
+        val defaultExpanded: Boolean = false,
+        val keyControlActiveApp: Boolean = false,
+        val showPercentage: Boolean = false,
+    )
+
+    private data class PendingVolumeUpdate(
+        val volume: Float,
+        val unmute: Boolean,
+    )
+
+    private val metadataCache = ConcurrentHashMap<String, AppMetadata>()
+    private val lastUserEditMs = ConcurrentHashMap<String, Long>()
+    private val pendingVolumeUpdates = ConcurrentHashMap<String, PendingVolumeUpdate>()
+    private val volumeUpdateTrigger = Channel<Unit>(Channel.CONFLATED)
+
+    @Volatile private var cachedSettings = SettingsSnapshot()
+    @Volatile private var routedToSystemMedia = false
+    @Volatile private var expandRequestGen = 0
 
     private val _appVolumes = MutableStateFlow<List<VolumeDialogAppVolumeModel>>(emptyList())
     val appVolumes: StateFlow<List<VolumeDialogAppVolumeModel>> = _appVolumes.asStateFlow()
@@ -84,39 +110,69 @@ constructor(
     val showPercentage: StateFlow<Boolean> = _showPercentage.asStateFlow()
 
     init {
-        val initialItems = loadAppVolumes(respectUserEditGrace = false)
-        val enabled = isShowAppVolumeEnabled()
-        val inlineStyle = isInlineExpandStyle()
-        val initialKeyApp = if (enabled && inlineStyle) audioManager.getVolumeControlApp() else null
-
-        _appVolumes.value = initialItems
-        _isVisible.value = enabled && initialItems.isNotEmpty()
-        _showPercentage.value = isShowPercentageEnabled()
-
-        if (enabled && inlineStyle && initialItems.isNotEmpty()) {
-            if (!initialKeyApp.isNullOrEmpty() &&
-                initialItems.any { it.packageName == initialKeyApp }
-            ) {
-                _isExpanded.value = true
-                _selectedAppPackage.value = initialKeyApp
-            } else {
-                _isExpanded.value = isDefaultExpanded()
-                _selectedAppPackage.value =
-                    if (isKeyControlActiveApp()) {
-                        initialItems.firstOrNull { it.isActive }?.packageName
-                    } else {
-                        null
+        // Drain conflated per-app slider volume updates off the main thread.
+        coroutineScope.launch(backgroundDispatcher) {
+            for (ignored in volumeUpdateTrigger) {
+                val keys = pendingVolumeUpdates.keys.toList()
+                for (pkg in keys) {
+                    val update = pendingVolumeUpdates.remove(pkg) ?: continue
+                    if (update.unmute) {
+                        audioManager.setAppMute(pkg, false)
                     }
+                    audioManager.setAppVolume(pkg, update.volume)
+                }
             }
         }
 
-        // Observe system settings and audio playback state for the lifetime of this dialog.
-        coroutineScope.launch {
-            val handler = Handler(Looper.getMainLooper())
+        // Load initial state and observe settings + playback changes on the background dispatcher.
+        coroutineScope.launch(backgroundDispatcher) {
+            val settings = readSettingsSnapshot()
+            cachedSettings = settings
+            _showPercentage.value = settings.showPercentage
+
+            val initialItems =
+                if (settings.showAppVolume) {
+                    loadAppVolumes(respectUserEditGrace = false)
+                } else {
+                    emptyList()
+                }
+            val initialKeyApp =
+                if (settings.showAppVolume && settings.inlineExpandStyle) {
+                    audioManager.getVolumeControlApp()
+                } else {
+                    null
+                }
+
+            _appVolumes.value = initialItems
+            _isVisible.value = settings.showAppVolume && initialItems.isNotEmpty()
+
+            if (settings.showAppVolume && settings.inlineExpandStyle && initialItems.isNotEmpty()) {
+                if (!initialKeyApp.isNullOrEmpty() &&
+                    initialItems.any { it.packageName == initialKeyApp }
+                ) {
+                    _isExpanded.value = true
+                    _selectedAppPackage.value = initialKeyApp
+                    routedToSystemMedia = false
+                } else {
+                    _isExpanded.value = settings.defaultExpanded
+                    _selectedAppPackage.value =
+                        if (settings.keyControlActiveApp) {
+                            initialItems.firstOrNull { it.isActive }?.packageName
+                        } else {
+                            null
+                        }
+                }
+            }
+
             val observer =
-                object : ContentObserver(handler) {
+                object : ContentObserver(bgHandler) {
                     override fun onChange(selfChange: Boolean) {
-                        refreshState(respectUserEditGrace = true)
+                        coroutineScope.launch(backgroundDispatcher) {
+                            refreshStateOnBg(
+                                respectUserEditGrace = true,
+                                reloadSettings = true,
+                            )
+                        }
                     }
                 }
             val playbackCallback =
@@ -124,7 +180,12 @@ constructor(
                     override fun onPlaybackConfigChanged(
                         configs: MutableList<AudioPlaybackConfiguration>?
                     ) {
-                        refreshState(respectUserEditGrace = true)
+                        coroutineScope.launch(backgroundDispatcher) {
+                            refreshStateOnBg(
+                                respectUserEditGrace = true,
+                                reloadSettings = false,
+                            )
+                        }
                     }
                 }
             val cr = context.contentResolver
@@ -132,33 +193,33 @@ constructor(
                 Settings.System.getUriFor(Settings.System.SHOW_APP_VOLUME),
                 false,
                 observer,
-                UserHandle.USER_CURRENT,
+                UserHandle.USER_ALL,
             )
             cr.registerContentObserver(
                 Settings.System.getUriFor(Settings.System.APP_VOLUME_UI_STYLE),
                 false,
                 observer,
-                UserHandle.USER_CURRENT,
+                UserHandle.USER_ALL,
             )
             cr.registerContentObserver(
                 Settings.System.getUriFor(Settings.System.APP_VOLUME_DEFAULT_EXPANDED),
                 false,
                 observer,
-                UserHandle.USER_CURRENT,
+                UserHandle.USER_ALL,
             )
             cr.registerContentObserver(
                 Settings.System.getUriFor(Settings.System.APP_VOLUME_KEY_CONTROL_ACTIVE_APP),
                 false,
                 observer,
-                UserHandle.USER_CURRENT,
+                UserHandle.USER_ALL,
             )
             cr.registerContentObserver(
-                Settings.System.getUriFor(APP_VOLUME_SHOW_PERCENTAGE),
+                Settings.System.getUriFor(Settings.System.APP_VOLUME_SHOW_PERCENTAGE),
                 false,
                 observer,
-                UserHandle.USER_CURRENT,
+                UserHandle.USER_ALL,
             )
-            audioManager.registerAudioPlaybackCallback(playbackCallback, handler)
+            audioManager.registerAudioPlaybackCallback(playbackCallback, bgHandler)
             try {
                 awaitCancellation()
             } finally {
@@ -179,7 +240,8 @@ constructor(
     }
 
     fun onButtonClicked() {
-        if (!isInlineExpandStyle()) {
+        val settings = cachedSettings
+        if (!settings.inlineExpandStyle) {
             volumeNavigator.openVolumePanel(
                 volumePanelNavigationInteractor.getAppVolumePanelRoute()
             )
@@ -188,48 +250,55 @@ constructor(
         }
 
         val nextExpanded = !_isExpanded.value
+        val reqGen = ++expandRequestGen
         if (nextExpanded) {
-            refreshState(respectUserEditGrace = false)
-            if (_appVolumes.value.isNotEmpty()) {
+            val currentItems = _appVolumes.value
+            if (currentItems.isNotEmpty()) {
                 _isExpanded.value = true
-                if (_selectedAppPackage.value == null && isKeyControlActiveApp()) {
+                if (_selectedAppPackage.value == null && settings.keyControlActiveApp) {
                     _selectedAppPackage.value =
-                        _appVolumes.value.firstOrNull { it.isActive }?.packageName
+                        currentItems.firstOrNull { it.isActive }?.packageName
                 }
+            }
+            coroutineScope.launch(backgroundDispatcher) {
+                refreshStateOnBg(
+                    respectUserEditGrace = false,
+                    reloadSettings = false,
+                    expandRequestGenToMatch = reqGen,
+                )
             }
         } else {
             _isExpanded.value = false
             _selectedAppPackage.value = null
-            audioManager.setVolumeControlApp(null)
+            routedToSystemMedia = false
+            setVolumeControlAppAsync(null)
         }
         visibilityInteractor.resetDismissTimeout()
     }
 
     fun onAppSelected(packageName: String) {
-        if (!isInlineExpandStyle()) return
+        if (!cachedSettings.inlineExpandStyle) return
         if (_selectedAppPackage.value != packageName) {
             _selectedAppPackage.value = packageName
-            audioManager.setVolumeControlApp(packageName)
+            routedToSystemMedia = false
+            setVolumeControlAppAsync(packageName)
         }
         visibilityInteractor.resetDismissTimeout()
     }
 
     fun onAppVolumeChanged(packageName: String, volume: Float) {
-        if (!isInlineExpandStyle()) return
+        if (!cachedSettings.inlineExpandStyle) return
         val clamped = volume.coerceIn(0f, 1f)
         lastUserEditMs[packageName] = SystemClock.uptimeMillis()
 
         if (_selectedAppPackage.value != packageName) {
             _selectedAppPackage.value = packageName
-            audioManager.setVolumeControlApp(packageName)
+            routedToSystemMedia = false
+            setVolumeControlAppAsync(packageName)
         }
 
         val current = _appVolumes.value.firstOrNull { it.packageName == packageName }
         val shouldUnmute = current?.isMuted == true && clamped > 0.001f
-        if (shouldUnmute) {
-            audioManager.setAppMute(packageName, false)
-        }
-        audioManager.setAppVolume(packageName, clamped)
 
         _appVolumes.value =
             _appVolumes.value.map { item ->
@@ -242,21 +311,29 @@ constructor(
                     item
                 }
             }
+
+        pendingVolumeUpdates.compute(packageName) { _, prev ->
+            PendingVolumeUpdate(
+                volume = clamped,
+                unmute = (prev?.unmute == true) || shouldUnmute,
+            )
+        }
+        volumeUpdateTrigger.trySend(Unit)
         visibilityInteractor.resetDismissTimeout()
     }
 
     fun onAppMuteToggled(packageName: String) {
-        if (!isInlineExpandStyle()) return
+        if (!cachedSettings.inlineExpandStyle) return
         lastUserEditMs[packageName] = SystemClock.uptimeMillis()
 
-        if (_selectedAppPackage.value != packageName) {
+        val selectionChanged = _selectedAppPackage.value != packageName
+        if (selectionChanged) {
             _selectedAppPackage.value = packageName
-            audioManager.setVolumeControlApp(packageName)
+            routedToSystemMedia = false
         }
 
         val current = _appVolumes.value.firstOrNull { it.packageName == packageName } ?: return
         val nextMuted = !current.isMuted
-        audioManager.setAppMute(packageName, nextMuted)
 
         _appVolumes.value =
             _appVolumes.value.map { item ->
@@ -266,54 +343,81 @@ constructor(
                     item
                 }
             }
+
+        coroutineScope.launch(backgroundDispatcher) {
+            if (selectionChanged) {
+                audioManager.setVolumeControlApp(packageName)
+            }
+            audioManager.setAppMute(packageName, nextMuted)
+        }
         visibilityInteractor.resetDismissTimeout()
     }
 
     fun onSystemSliderInteracted() {
-        if (!isInlineExpandStyle()) return
-        if (_selectedAppPackage.value != null) {
-            _selectedAppPackage.value = null
+        val settings = cachedSettings
+        if (!settings.inlineExpandStyle) return
+        val hadSelectedApp = _selectedAppPackage.value != null
+        if (!hadSelectedApp && (routedToSystemMedia || !settings.keyControlActiveApp)) {
+            return
         }
+        _selectedAppPackage.value = null
+        routedToSystemMedia = true
         // Empty string tells AudioService to route hardware volume keys back to Media
         // for the remainder of this Volume Dialog session.
-        audioManager.setVolumeControlApp("")
+        setVolumeControlAppAsync("")
+    }
+
+    private fun setVolumeControlAppAsync(packageName: String?) {
+        coroutineScope.launch(backgroundDispatcher) {
+            audioManager.setVolumeControlApp(packageName)
+        }
     }
 
     private fun onVolumeKeyEvent() {
-        val enabled = isShowAppVolumeEnabled()
-        val inlineStyle = isInlineExpandStyle()
-        if (!enabled || !inlineStyle) {
-            refreshState(respectUserEditGrace = true)
-            return
-        }
+        coroutineScope.launch(backgroundDispatcher) {
+            val settings = cachedSettings
+            if (!settings.showAppVolume || !settings.inlineExpandStyle) {
+                refreshStateOnBg(respectUserEditGrace = true, reloadSettings = false)
+                return@launch
+            }
 
-        val controlledApp = audioManager.getVolumeControlApp()
-        if (!controlledApp.isNullOrEmpty()) {
-            lastUserEditMs.remove(controlledApp)
-        }
-        val items = loadAppVolumes(respectUserEditGrace = false)
-        _appVolumes.value = items
-        _isVisible.value = items.isNotEmpty()
+            val controlledApp = audioManager.getVolumeControlApp()
+            if (!controlledApp.isNullOrEmpty()) {
+                lastUserEditMs.remove(controlledApp)
+                routedToSystemMedia = false
+            }
+            val items = loadAppVolumes(respectUserEditGrace = false)
+            _appVolumes.value = items
+            _isVisible.value = items.isNotEmpty()
 
-        if (items.isEmpty()) {
-            _isExpanded.value = false
-            _selectedAppPackage.value = null
-            return
-        }
+            if (items.isEmpty()) {
+                _isExpanded.value = false
+                _selectedAppPackage.value = null
+                return@launch
+            }
 
-        if (!controlledApp.isNullOrEmpty() && items.any { it.packageName == controlledApp }) {
-            _selectedAppPackage.value = controlledApp
-            _isExpanded.value = true
-        } else if (controlledApp == null) {
-            _selectedAppPackage.value = null
+            if (!controlledApp.isNullOrEmpty() && items.any { it.packageName == controlledApp }) {
+                _selectedAppPackage.value = controlledApp
+                _isExpanded.value = true
+            } else if (controlledApp == null) {
+                _selectedAppPackage.value = null
+            }
         }
     }
 
-    private fun refreshState(respectUserEditGrace: Boolean) {
-        _showPercentage.value = isShowPercentageEnabled()
-        val enabled = isShowAppVolumeEnabled()
-        val inlineStyle = isInlineExpandStyle()
-        if (!enabled) {
+    private fun refreshStateOnBg(
+        respectUserEditGrace: Boolean,
+        reloadSettings: Boolean,
+        expandRequestGenToMatch: Int? = null,
+    ) {
+        val settings =
+            if (reloadSettings) {
+                readSettingsSnapshot().also { cachedSettings = it }
+            } else {
+                cachedSettings
+            }
+        _showPercentage.value = settings.showPercentage
+        if (!settings.showAppVolume) {
             _appVolumes.value = emptyList()
             _isVisible.value = false
             _isExpanded.value = false
@@ -325,10 +429,17 @@ constructor(
         _appVolumes.value = items
         _isVisible.value = items.isNotEmpty()
 
-        if (!inlineStyle || items.isEmpty()) {
+        if (!settings.inlineExpandStyle || items.isEmpty()) {
             _isExpanded.value = false
             _selectedAppPackage.value = null
             return
+        }
+
+        if (expandRequestGenToMatch != null && expandRequestGenToMatch == expandRequestGen) {
+            _isExpanded.value = true
+            if (_selectedAppPackage.value == null && settings.keyControlActiveApp) {
+                _selectedAppPackage.value = items.firstOrNull { it.isActive }?.packageName
+            }
         }
 
         val selected = _selectedAppPackage.value
@@ -404,64 +515,60 @@ constructor(
     }
 
     private fun resolveMetadata(packageName: String): AppMetadata {
-        return metadataCache.getOrPut(packageName) {
+        val currentUserId = userTracker.userId
+        val cacheKey = "$currentUserId:$packageName"
+        metadataCache[cacheKey]?.let { return it }
+
+        val candidateUsers = LinkedHashSet<Int>()
+        candidateUsers.add(currentUserId)
+        for (profile in userTracker.userProfiles) {
+            candidateUsers.add(profile.id)
+        }
+        candidateUsers.add(UserHandle.USER_SYSTEM)
+
+        for (userId in candidateUsers) {
             try {
-                val appInfo = packageManager.getApplicationInfo(packageName, 0)
+                val appInfo = packageManager.getApplicationInfoAsUser(packageName, 0, userId)
                 val label = packageManager.getApplicationLabel(appInfo).toString()
                 val icon = packageManager.getApplicationIcon(appInfo)
-                AppMetadata(label = label, icon = icon)
+                val meta = AppMetadata(label = label, icon = icon)
+                metadataCache[cacheKey] = meta
+                return meta
             } catch (_: PackageManager.NameNotFoundException) {
-                AppMetadata(
-                    label = packageName,
-                    icon = context.getDrawable(R.drawable.ic_app_volume),
-                )
+                // Fall through to check other profiles / user 0.
             }
         }
+
+        val fallback =
+            AppMetadata(
+                label = packageName,
+                icon = context.getDrawable(R.drawable.ic_app_volume),
+            )
+        metadataCache[cacheKey] = fallback
+        return fallback
     }
 
-    private fun isShowAppVolumeEnabled(): Boolean =
-        Settings.System.getIntForUser(
-            context.contentResolver,
-            Settings.System.SHOW_APP_VOLUME,
-            0,
-            UserHandle.USER_CURRENT,
-        ) == 1
-
-    private fun isInlineExpandStyle(): Boolean =
-        Settings.System.getIntForUser(
-            context.contentResolver,
-            Settings.System.APP_VOLUME_UI_STYLE,
-            0,
-            UserHandle.USER_CURRENT,
-        ) == APP_VOLUME_UI_STYLE_EXPANDED
-
-    private fun isDefaultExpanded(): Boolean =
-        Settings.System.getIntForUser(
-            context.contentResolver,
-            Settings.System.APP_VOLUME_DEFAULT_EXPANDED,
-            0,
-            UserHandle.USER_CURRENT,
-        ) == 1
-
-    private fun isKeyControlActiveApp(): Boolean =
-        Settings.System.getIntForUser(
-            context.contentResolver,
-            Settings.System.APP_VOLUME_KEY_CONTROL_ACTIVE_APP,
-            0,
-            UserHandle.USER_CURRENT,
-        ) == 1
-
-    private fun isShowPercentageEnabled(): Boolean =
-        Settings.System.getIntForUser(
-            context.contentResolver,
-            APP_VOLUME_SHOW_PERCENTAGE,
-            0,
-            UserHandle.USER_CURRENT,
-        ) == 1
+    private fun readSettingsSnapshot(): SettingsSnapshot {
+        val cr = context.contentResolver
+        fun readInt(key: String): Int =
+            try {
+                Settings.System.getIntForUser(cr, key, 0, UserHandle.USER_CURRENT)
+            } catch (_: SecurityException) {
+                Settings.System.getIntForUser(cr, key, 0, userTracker.userId)
+            }
+        return SettingsSnapshot(
+            showAppVolume = readInt(Settings.System.SHOW_APP_VOLUME) == 1,
+            inlineExpandStyle =
+                readInt(Settings.System.APP_VOLUME_UI_STYLE) == APP_VOLUME_UI_STYLE_EXPANDED,
+            defaultExpanded = readInt(Settings.System.APP_VOLUME_DEFAULT_EXPANDED) == 1,
+            keyControlActiveApp =
+                readInt(Settings.System.APP_VOLUME_KEY_CONTROL_ACTIVE_APP) == 1,
+            showPercentage = readInt(Settings.System.APP_VOLUME_SHOW_PERCENTAGE) == 1,
+        )
+    }
 
     companion object {
         private const val APP_VOLUME_UI_STYLE_EXPANDED = 1
-        private const val APP_VOLUME_SHOW_PERCENTAGE = "app_volume_show_percentage"
         private const val USER_EDIT_GRACE_MS = 400L
     }
 }

@@ -26,6 +26,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.database.ContentObserver;
 import com.android.internal.util.PrivacyIndicatorUtils;
 import com.android.systemui.privacy.PrivacyConfig;
 import android.media.AudioManager;
@@ -34,6 +35,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.UserHandle;
 import android.permission.PermissionManager;
+import android.provider.Settings;
 import android.util.ArraySet;
 import android.util.Log;
 import android.util.SparseArray;
@@ -99,6 +101,8 @@ public class AppOpsControllerImpl extends BroadcastReceiver implements AppOpsCon
     private boolean mListening;
     private boolean mMicMuted;
     private boolean mCameraDisabled;
+    private volatile boolean mShowSystemApps;
+    private final ContentObserver mShowSystemAppsObserver;
 
     @GuardedBy("mActiveItems")
     private final List<AppOpItem> mActiveItems = new ArrayList<>();
@@ -187,7 +191,18 @@ public class AppOpsControllerImpl extends BroadcastReceiver implements AppOpsCon
         mContext = context;
         mClock = clock;
         mPrivacyConfig = privacyConfig;
+        mShowSystemAppsObserver = new ContentObserver(mBGHandler) {
+            @Override
+            public void onChange(boolean selfChange) {
+                updateShowSystemApps();
+            }
+        };
+        mBgExecutor.execute(this::updateShowSystemApps);
         dumpManager.registerDumpable(TAG, this);
+    }
+
+    private void updateShowSystemApps() {
+        mShowSystemApps = PrivacyIndicatorUtils.showSystemApps(mContext);
     }
 
     @VisibleForTesting
@@ -216,13 +231,21 @@ public class AppOpsControllerImpl extends BroadcastReceiver implements AppOpsCon
 
                 mBGHandler.post(() -> mAudioRecordingCallback.onRecordingConfigChanged(
                         mAudioManager.getActiveRecordingConfigurations()));
-                mDispatcher.registerReceiverWithHandler(this,
-                        new IntentFilter(ACTION_MICROPHONE_MUTE_CHANGED), mBGHandler);
+                updateShowSystemApps();
+                mContext.getContentResolver().registerContentObserver(
+                        Settings.System.getUriFor(PrivacyIndicatorUtils.SHOW_SYSTEM_APPS),
+                        false,
+                        mShowSystemAppsObserver,
+                        UserHandle.USER_ALL);
+                IntentFilter filter = new IntentFilter(ACTION_MICROPHONE_MUTE_CHANGED);
+                filter.addAction(Intent.ACTION_USER_SWITCHED);
+                mDispatcher.registerReceiverWithHandler(this, filter, mBGHandler);
             } else {
                 mAppOps.stopWatchingActive(this);
                 mAppOps.stopWatchingNoted(this);
                 mAudioManager.unregisterAudioRecordingCallback(mAudioRecordingCallback);
                 mSensorPrivacyController.removeCallback(this);
+                mContext.getContentResolver().unregisterContentObserver(mShowSystemAppsObserver);
 
                 mBGHandler.removeCallbacksAndMessages(null); // null removes all
                 mDispatcher.unregisterReceiver(this);
@@ -387,7 +410,7 @@ public class AppOpsControllerImpl extends BroadcastReceiver implements AppOpsCon
     }
 
     private boolean isUserVisible(String packageName) {
-        return PrivacyIndicatorUtils.showSystemApps(mContext)
+        return mShowSystemApps
                 || PermissionManager.shouldShowPackageForIndicatorCached(mContext, packageName);
     }
 
@@ -605,6 +628,10 @@ public class AppOpsControllerImpl extends BroadcastReceiver implements AppOpsCon
 
     @Override
     public void onReceive(Context context, Intent intent) {
+        if (Intent.ACTION_USER_SWITCHED.equals(intent.getAction())) {
+            updateShowSystemApps();
+            return;
+        }
         mMicMuted = mAudioManager.isMicrophoneMute()
                 || mSensorPrivacyController.isSensorBlocked(MICROPHONE);
         updateSensorDisabledStatus();

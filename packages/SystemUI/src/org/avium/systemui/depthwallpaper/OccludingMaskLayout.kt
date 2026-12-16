@@ -17,6 +17,7 @@
 package org.avium.systemui.depthwallpaper
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.*
 import android.hardware.display.DisplayManager
 import android.util.AttributeSet
@@ -24,32 +25,42 @@ import android.util.Log
 import android.view.Display
 import android.view.View
 import android.widget.FrameLayout
-import java.io.File
-import java.io.FileInputStream
-import kotlin.math.max
-
 import com.android.systemui.Dependency
 import com.android.systemui.plugins.statusbar.StatusBarStateController
+import java.io.File
+import java.io.FileInputStream
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import kotlin.math.max
 
-class OccludingMaskLayout @JvmOverloads constructor(
-    context: Context,
-    attrs: AttributeSet? = null
-) : FrameLayout(context, attrs), StatusBarStateController.StateListener {
+class OccludingMaskLayout
+@JvmOverloads
+constructor(context: Context, attrs: AttributeSet? = null) :
+    FrameLayout(context, attrs), StatusBarStateController.StateListener {
 
     companion object {
         private const val TAG = "OccludingMaskLayout"
-        private const val WALLPAPER_PATH = "/data/system/avium/wallpaper"
         private const val MASK_PATH = "/data/system/avium/mask"
+        private val loadExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "OccludingMaskLoader").apply { isDaemon = true }
+        }
     }
 
-    private var bgBitmap: Bitmap? = null
+    private data class MaskLoadResult(
+        val bitmap: Bitmap?,
+        val mtime: Long,
+        val changed: Boolean,
+    )
+
     private var maskBitmap: Bitmap? = null
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val dstOutXfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
     private val drawMatrix = Matrix()
 
-    private var lastBgMTime: Long = 0L
     private var lastMaskMTime: Long = 0L
+    private var loadGeneration: Int = 0
+    private var pendingLoad: Future<*>? = null
 
     private val viewLoc = IntArray(2)
     private var screenW = 0
@@ -57,14 +68,10 @@ class OccludingMaskLayout @JvmOverloads constructor(
 
     private var mDozeAmount: Float = 0f
     private var mStatusBarStateController: StatusBarStateController? = null
-    private val invalidateRunnable = Runnable {
-        invalidate()
-    }
     private val depthFilesListener: () -> Unit = {
         post {
-            lastBgMTime = 0L
             lastMaskMTime = 0L
-            invalidate()
+            requestReloadMask()
         }
     }
 
@@ -84,9 +91,10 @@ class OccludingMaskLayout @JvmOverloads constructor(
             mStatusBarStateController?.addCallback(this)
             mDozeAmount = mStatusBarStateController?.dozeAmount ?: 0f
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to attach StatusBarStateController", e)
+            Log.e(TAG, "Failed to get StatusBarStateController", e)
         }
-        scheduleInvalidate()
+        updateScreenSize()
+        requestReloadMask()
     }
 
     override fun onDetachedFromWindow() {
@@ -94,12 +102,11 @@ class OccludingMaskLayout @JvmOverloads constructor(
         DepthWallpaperSetup.removeListener(depthFilesListener)
         mStatusBarStateController?.removeCallback(this)
         mStatusBarStateController = null
-        removeCallbacks(invalidateRunnable)
-    }
-
-    private fun scheduleInvalidate() {
-        removeCallbacks(invalidateRunnable)
-        postDelayed(invalidateRunnable, 100)
+        loadGeneration++
+        pendingLoad?.cancel(false)
+        pendingLoad = null
+        maskBitmap = null
+        lastMaskMTime = 0L
     }
 
     override fun onDozeAmountChanged(linear: Float, eased: Float) {
@@ -109,6 +116,13 @@ class OccludingMaskLayout @JvmOverloads constructor(
 
     override fun onStateChanged(newState: Int) {}
     override fun onDozingChanged(isDozing: Boolean) {}
+
+    override fun onConfigurationChanged(newConfig: Configuration?) {
+        super.onConfigurationChanged(newConfig)
+        updateScreenSize()
+        updateMatrix()
+        invalidate()
+    }
 
     private fun updateScreenSize() {
         val display = runCatching { context.display }.getOrNull()
@@ -131,18 +145,24 @@ class OccludingMaskLayout @JvmOverloads constructor(
         updateMatrix()
     }
 
-    private fun loadBitmap(path: String, currentBmp: Bitmap?, lastMTime: Long): Pair<Bitmap?, Long> {
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        if (changed && maskBitmap != null) {
+            updateMatrix()
+        }
+    }
+
+    private fun loadBitmap(path: String, lastMTime: Long, hasCurrent: Boolean): MaskLoadResult {
         val f = File(path)
         if (!f.exists()) {
-            currentBmp?.recycle()
-            return null to 0L
-        }
-
-        if (f.lastModified() == lastMTime && currentBmp != null && !currentBmp.isRecycled) {
-            return currentBmp to lastMTime
+            return MaskLoadResult(bitmap = null, mtime = 0L, changed = hasCurrent || lastMTime != 0L)
         }
 
         val startMTime = f.lastModified()
+        if (startMTime == lastMTime && hasCurrent) {
+            return MaskLoadResult(bitmap = null, mtime = lastMTime, changed = false)
+        }
+
         return try {
             FileInputStream(f).use { fis ->
                 val decoded = BitmapFactory.decodeStream(fis)
@@ -150,52 +170,65 @@ class OccludingMaskLayout @JvmOverloads constructor(
                     val finalBmp = if (decoded.config == Bitmap.Config.ARGB_8888) {
                         decoded
                     } else {
-                        val copy = decoded.copy(Bitmap.Config.ARGB_8888, true)
+                        val copy = decoded.copy(Bitmap.Config.ARGB_8888, false)
                         decoded.recycle()
                         copy
                     }
                     val endMTime = f.lastModified()
                     if (endMTime != startMTime) {
                         finalBmp.recycle()
-                        currentBmp to lastMTime
+                        MaskLoadResult(bitmap = null, mtime = lastMTime, changed = false)
                     } else {
-                        finalBmp to endMTime
+                        MaskLoadResult(bitmap = finalBmp, mtime = endMTime, changed = true)
                     }
                 } else {
-                    currentBmp to lastMTime
+                    MaskLoadResult(bitmap = null, mtime = lastMTime, changed = false)
                 }
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error loading $path", e)
-            currentBmp to lastMTime
+            MaskLoadResult(bitmap = null, mtime = lastMTime, changed = false)
         }
     }
 
-    private fun reloadImagesIfNeeded() {
-        val (newBg, bgTime) = loadBitmap(WALLPAPER_PATH, bgBitmap, lastBgMTime)
-        if (newBg != bgBitmap) {
-            bgBitmap?.recycle()
-            bgBitmap = newBg
-            lastBgMTime = bgTime
-            if (newBg != null) {
-                DepthWallpaperSetup.applyIfNeeded(context)
+    private fun requestReloadMask() {
+        if (!isAttachedToWindow) return
+        if (!DepthWallpaperSwitch.isEnabled(context)) {
+            maskBitmap = null
+            lastMaskMTime = 0L
+            invalidate()
+            return
+        }
+        val generation = ++loadGeneration
+        val expectedMTime = lastMaskMTime
+        val hasCurrent = maskBitmap != null && !maskBitmap!!.isRecycled
+        pendingLoad?.cancel(false)
+        pendingLoad = loadExecutor.submit {
+            val result = loadBitmap(MASK_PATH, expectedMTime, hasCurrent)
+            post {
+                if (generation != loadGeneration || !isAttachedToWindow) {
+                    if (result.changed) {
+                        result.bitmap?.recycle()
+                    }
+                    return@post
+                }
+                if (result.changed) {
+                    maskBitmap = result.bitmap
+                    lastMaskMTime = result.mtime
+                    if (result.bitmap != null) {
+                        DepthWallpaperSetup.applyIfNeeded(context)
+                    }
+                }
+                if (maskBitmap != null) {
+                    updateMatrix()
+                }
+                invalidate()
             }
-        }
-
-        val (newMask, maskTime) = loadBitmap(MASK_PATH, maskBitmap, lastMaskMTime)
-        if (newMask != maskBitmap) {
-            maskBitmap?.recycle()
-            maskBitmap = newMask
-            lastMaskMTime = maskTime
-        }
-
-        if (bgBitmap != null || maskBitmap != null) {
-            updateMatrix()
         }
     }
 
     private fun updateMatrix() {
-        val bmp = bgBitmap ?: maskBitmap ?: return
+        val bmp = maskBitmap ?: return
         if (screenW == 0 || screenH == 0) updateScreenSize()
         if (screenW == 0 || screenH == 0) {
             screenW = rootView.width
@@ -226,11 +259,9 @@ class OccludingMaskLayout @JvmOverloads constructor(
             return
         }
 
-        reloadImagesIfNeeded()
         val mask = maskBitmap
         if (mask == null || mask.isRecycled) {
             super.dispatchDraw(canvas)
-            scheduleInvalidate()
             return
         }
 
@@ -240,10 +271,9 @@ class OccludingMaskLayout @JvmOverloads constructor(
         val layer = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
         super.dispatchDraw(canvas)
         paint.alpha = ((1f - mDozeAmount) * 255).toInt().coerceIn(0, 255)
-        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+        paint.xfermode = dstOutXfermode
         canvas.drawBitmap(mask, drawMatrix, paint)
         paint.xfermode = null
         canvas.restoreToCount(layer)
-        scheduleInvalidate()
     }
 }

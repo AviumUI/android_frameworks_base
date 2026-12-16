@@ -4520,11 +4520,6 @@ public class AudioService extends IAudioService.Stub
             }
         }
 
-        if (mAppVolumeKeyController.maybeAdjustAppVolumeForKey(
-                streamTypeAlias, direction, flags, mVolumeController)) {
-            return;
-        }
-
         VolumeStreamState streamState = getVssForStreamOrDefault(streamTypeAlias);
 
         final AudioDeviceAttributes deviceAttr = ada != null ? ada : getDeviceAttributesForStream(
@@ -4570,6 +4565,22 @@ public class AudioService extends IAudioService.Stub
         // validate calling package and app op
         if (!checkNoteAppOp(
                 STREAM_VOLUME_OPS[streamTypeAlias], currentUid, callingPackage, attributionTag)) {
+            return;
+        }
+
+        final int restrictionUserId = UserHandle.getUserId(currentUid);
+        final boolean disallowAdjustVolume = mUserManagerInternal != null
+                && mUserManagerInternal.getUserRestriction(
+                        restrictionUserId, UserManager.DISALLOW_ADJUST_VOLUME);
+        final boolean disallowUnmuteDevice = mUserManagerInternal != null
+                && mUserManagerInternal.getUserRestriction(
+                        restrictionUserId, UserManager.DISALLOW_UNMUTE_DEVICE);
+        final boolean isUnmuteOrRaise = direction == AudioManager.ADJUST_RAISE
+                || direction == AudioManager.ADJUST_UNMUTE
+                || direction == AudioManager.ADJUST_TOGGLE_MUTE;
+        if (!disallowAdjustVolume && !(disallowUnmuteDevice && isUnmuteOrRaise)
+                && mAppVolumeKeyController.maybeAdjustAppVolumeForKey(
+                        streamTypeAlias, direction, flags, uid, pid, mVolumeController)) {
             return;
         }
 

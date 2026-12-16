@@ -5,7 +5,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.UserHandle
 import com.android.systemui.CoreStartable
+import com.android.systemui.broadcast.BroadcastDispatcher
 import com.android.systemui.dagger.SysUISingleton
 import org.avium.systemui.lockscreen.CustomLockscreenRepository
 import java.io.PrintWriter
@@ -15,15 +17,23 @@ import javax.inject.Inject
 class AviumAodStyleController @Inject constructor(
     private val context: Context,
     private val registry: AviumAodStyleRegistry,
+    private val broadcastDispatcher: BroadcastDispatcher,
 ) : CoreStartable {
     private var started = false
     private var aodVisible = false
     private var activeStyle: AviumAodStyle? = null
 
-    private val receiver = object : BroadcastReceiver() {
+    private val timeTickReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_TIME_TICK) {
+                activeStyle?.onTimeTick()
+            }
+        }
+    }
+
+    private val styleReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
-                Intent.ACTION_TIME_TICK -> activeStyle?.onTimeTick()
                 ACTION_STYLE_CHANGED,
                 CustomLockscreenRepository.ACTION_SETTINGS_CHANGED -> if (aodVisible) selectStyle(true)
             }
@@ -33,11 +43,21 @@ class AviumAodStyleController @Inject constructor(
     override fun start() {
         if (started) return
         started = true
-        context.registerReceiver(receiver, IntentFilter().apply {
-            addAction(Intent.ACTION_TIME_TICK)
-            addAction(ACTION_STYLE_CHANGED)
-            addAction(CustomLockscreenRepository.ACTION_SETTINGS_CHANGED)
-        }, Context.RECEIVER_EXPORTED)
+        broadcastDispatcher.registerReceiver(
+            timeTickReceiver,
+            IntentFilter(Intent.ACTION_TIME_TICK),
+            user = UserHandle.ALL,
+        )
+        context.registerReceiver(
+            styleReceiver,
+            IntentFilter().apply {
+                addAction(ACTION_STYLE_CHANGED)
+                addAction(CustomLockscreenRepository.ACTION_SETTINGS_CHANGED)
+            },
+            "android.permission.WRITE_SECURE_SETTINGS",
+            null,
+            Context.RECEIVER_EXPORTED,
+        )
     }
 
     fun onAodStarted() {

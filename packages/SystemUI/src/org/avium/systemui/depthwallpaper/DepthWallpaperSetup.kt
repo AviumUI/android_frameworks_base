@@ -37,9 +37,6 @@ object DepthWallpaperSetup {
 
     @Volatile private var lastAppliedMTime: Long = 0
     @Volatile private var lastAppliedSize: Long = -1
-    @Volatile private var applying = false
-    @Volatile private var pendingMTime: Long = 0
-    @Volatile private var pendingForce = false
     @Volatile private var fileObserver: FileObserver? = null
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
     private val executor = Executors.newSingleThreadExecutor { runnable ->
@@ -49,6 +46,11 @@ object DepthWallpaperSetup {
     fun startWatching(context: Context) {
         if (fileObserver != null) return
         val appContext = context.applicationContext ?: context
+        executor.execute { startWatchingOnBg(appContext) }
+    }
+
+    private fun startWatchingOnBg(appContext: Context) {
+        if (fileObserver != null) return
         val dir = File(WALLPAPER_DIR)
         if (!dir.isDirectory) return
         synchronized(this) {
@@ -112,47 +114,45 @@ object DepthWallpaperSetup {
     @JvmOverloads
     fun applyIfNeeded(context: Context, force: Boolean = false) {
         val appContext = context.applicationContext ?: context
-        startWatching(appContext)
         if (!DepthWallpaperSwitch.isEnabled(appContext)) {
             synchronized(this) {
                 lastAppliedMTime = 0
                 lastAppliedSize = -1
             }
+            startWatching(appContext)
             return
-        }
-
-        val file = File(WALLPAPER_PATH)
-        if (!file.exists() || !file.canRead()) {
-            Log.w(TAG, "Wallpaper file not found at $WALLPAPER_PATH")
-            return
-        }
-        val mtime = file.lastModified()
-        val fileSize = file.length()
-        if (mtime == 0L || fileSize <= 0L) {
-            return
-        }
-        if (!force && mtime == lastAppliedMTime && fileSize == lastAppliedSize) {
-            return
-        }
-        synchronized(this) {
-            if (applying) {
-                pendingMTime = maxOf(pendingMTime, mtime)
-                pendingForce = pendingForce || force
-                return
-            }
-            if (!force && mtime == lastAppliedMTime && fileSize == lastAppliedSize) return
-            applying = true
         }
         executor.execute {
+            startWatchingOnBg(appContext)
+            if (!DepthWallpaperSwitch.isEnabled(appContext)) {
+                synchronized(this) {
+                    lastAppliedMTime = 0
+                    lastAppliedSize = -1
+                }
+                return@execute
+            }
+
+            val file = File(WALLPAPER_PATH)
+            if (!file.exists() || !file.canRead()) {
+                Log.w(TAG, "Wallpaper file not found at $WALLPAPER_PATH")
+                return@execute
+            }
+            val mtime = file.lastModified()
+            val fileSize = file.length()
+            if (mtime == 0L || fileSize <= 0L) {
+                return@execute
+            }
+            if (!force && mtime == lastAppliedMTime && fileSize == lastAppliedSize) {
+                return@execute
+            }
+
             var changedDuringApply = false
             try {
                 Log.d(TAG, "Start setting lockscreen wallpaper async...")
 
                 val wm = WallpaperManager.getInstance(appContext)
-                // Application Context.getDisplay() throws UnsupportedOperationException on API 30+.
-                val display = runCatching { context.display }.getOrNull()
-                    ?: appContext.getSystemService(DisplayManager::class.java)
-                        ?.getDisplay(Display.DEFAULT_DISPLAY)
+                val display = appContext.getSystemService(DisplayManager::class.java)
+                    ?.getDisplay(Display.DEFAULT_DISPLAY)
                 val size = Point()
                 if (display == null) {
                     Log.w(TAG, "No display available; delaying wallpaper setup")
@@ -189,17 +189,8 @@ object DepthWallpaperSetup {
             } catch (e: Exception) {
                 Log.e(TAG, "Async: Failed to set wallpaper", e)
             } finally {
-                val retryForce: Boolean
-                val retryMTime: Long
-                synchronized(this) {
-                    applying = false
-                    retryForce = pendingForce || changedDuringApply
-                    retryMTime = pendingMTime
-                    pendingForce = false
-                    pendingMTime = 0
-                }
-                if (retryForce || retryMTime > lastAppliedMTime) {
-                    applyIfNeeded(appContext, force = retryForce)
+                if (changedDuringApply) {
+                    applyIfNeeded(appContext, force = true)
                 }
             }
         }

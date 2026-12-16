@@ -23,11 +23,13 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
+import android.os.SystemClock;
 import android.os.UserHandle;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.telecom.InCallService;
 import android.telecom.TelecomManager;
+import android.util.LruCache;
 import android.view.inputmethod.InputMethod;
 
 import java.util.List;
@@ -49,16 +51,41 @@ public final class PrivacyIndicatorUtils {
                     | MATCH_DIRECT_BOOT_FLAGS;
     private static final int INCALL_SERVICE_MATCH_FLAGS =
             PackageManager.GET_META_DATA | MATCH_DIRECT_BOOT_FLAGS;
+    private static final long ALWAYS_SHOWN_CACHE_TTL_MS = 30_000L;
+    private static final int ALWAYS_SHOWN_CACHE_MAX_SIZE = 128;
+
+    private static final class CacheEntry {
+        final boolean value;
+        final long expiresAtElapsedMs;
+
+        CacheEntry(boolean value, long expiresAtElapsedMs) {
+            this.value = value;
+            this.expiresAtElapsedMs = expiresAtElapsedMs;
+        }
+    }
+
+    private static final LruCache<String, CacheEntry> sAlwaysShownCache =
+            new LruCache<>(ALWAYS_SHOWN_CACHE_MAX_SIZE);
 
     private PrivacyIndicatorUtils() {}
 
     public static boolean showSystemApps(Context context) {
-        return Settings.System.getIntForUser(context.getContentResolver(), SHOW_SYSTEM_APPS,
-                0, UserHandle.USER_CURRENT) == 1;
+        try {
+            return Settings.System.getIntForUser(context.getContentResolver(), SHOW_SYSTEM_APPS,
+                    0, UserHandle.USER_CURRENT) == 1;
+        } catch (SecurityException e) {
+            return Settings.System.getIntForUser(context.getContentResolver(), SHOW_SYSTEM_APPS,
+                    0, context.getUserId()) == 1;
+        }
     }
 
     public static boolean shouldShowApplication(Context context, String packageName, int uid) {
-        if (showSystemApps(context) || packageName == null) {
+        return shouldShowApplication(context, packageName, uid, showSystemApps(context));
+    }
+
+    public static boolean shouldShowApplication(
+            Context context, String packageName, int uid, boolean showSystemApps) {
+        if (showSystemApps || packageName == null) {
             return true;
         }
         final PackageManager pm = context.getPackageManager();
@@ -72,11 +99,24 @@ public final class PrivacyIndicatorUtils {
                     | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) == 0) {
                 return true;
             }
-            return isAlwaysShownSystemApp(pm, packageName, userId);
+            return isAlwaysShownSystemAppCached(pm, packageName, userId);
         } catch (PackageManager.NameNotFoundException e) {
             // Keep access visible if a package disappears while its app op is being processed.
             return true;
         }
+    }
+
+    private static boolean isAlwaysShownSystemAppCached(
+            PackageManager pm, String packageName, int userId) {
+        final String key = userId + ":" + packageName;
+        final long now = SystemClock.elapsedRealtime();
+        final CacheEntry cached = sAlwaysShownCache.get(key);
+        if (cached != null && now < cached.expiresAtElapsedMs) {
+            return cached.value;
+        }
+        final boolean result = isAlwaysShownSystemApp(pm, packageName, userId);
+        sAlwaysShownCache.put(key, new CacheEntry(result, now + ALWAYS_SHOWN_CACHE_TTL_MS));
+        return result;
     }
 
     private static boolean isAlwaysShownSystemApp(

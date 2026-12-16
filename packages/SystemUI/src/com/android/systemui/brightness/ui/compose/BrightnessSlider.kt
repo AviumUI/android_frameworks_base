@@ -79,7 +79,9 @@ import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -278,6 +280,7 @@ private fun DrawAutoBrightnessButton(
     onIconClick: suspend () -> Unit,
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val hapticFeedback = LocalHapticFeedback.current
     val backgroundColor by
         animateColorAsState(
             targetValue =
@@ -304,7 +307,10 @@ private fun DrawAutoBrightnessButton(
         }
 
     IconButton(
-        onClick = { coroutineScope.launch { onIconClick() } },
+        onClick = {
+            hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
+            coroutineScope.launch { onIconClick() }
+        },
         modifier = Modifier.size(52.dp).clip(CircleShape).background(backgroundColor),
     ) {
         Icon(

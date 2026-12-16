@@ -289,7 +289,7 @@ public abstract class AbstractMultiProfilePagerAdapter extends PagerAdapter {
         return PROFILE_PERSONAL;
     }
 
-    private boolean rebuildTab(ResolverListAdapter activeListAdapter, boolean doPostProcessing) {
+    protected boolean rebuildTab(ResolverListAdapter activeListAdapter, boolean doPostProcessing) {
         if (shouldSkipRebuild(activeListAdapter)) {
             activeListAdapter.postListReadyRunnable(doPostProcessing, /* rebuildCompleted */ true);
             return false;

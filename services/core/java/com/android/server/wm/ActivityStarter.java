@@ -1489,7 +1489,8 @@ class ActivityStarter {
                 sourceDisplayId,
                 resultRecord != null ? requestCode : -1,
                 request.mOriginalCallerUid,
-                sourceRecord != null && sourceRecord.isResolverOrChildActivity());
+                sourceRecord != null && (sourceRecord.isResolverOrChildActivity()
+                        || ActivityStartInterceptor.isIntentResolverActivity(sourceRecord.info)));
         if (mInterceptor.intercept(intent, rInfo, aInfo, resolvedType, inTask, inTaskFragment,
                 callingPid, callingUid, checkedOptions, suggestedLaunchDisplayArea,
                 request.componentSpecified)) {

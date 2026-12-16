@@ -370,6 +370,12 @@ class ActivityStartInterceptor {
     @VisibleForTesting
     static final android.util.ArrayMap<IBinder, LaunchApproval> sLaunchApprovals =
             new android.util.ArrayMap<>();
+    private static final Object sApprovalCacheLock = new Object();
+    private static final SparseArray<Boolean> sApprovalEnabledCache = new SparseArray<>();
+    private static final SparseArray<org.json.JSONObject> sApprovalRulesCache = new SparseArray<>();
+    private static final java.util.concurrent.atomic.AtomicBoolean sApprovalObserverScheduled =
+            new java.util.concurrent.atomic.AtomicBoolean();
+    private static volatile boolean sApprovalObserverRegistered;
 
     @VisibleForTesting
     static final class LaunchApproval {
@@ -497,25 +503,178 @@ class ActivityStartInterceptor {
         return null;
     }
 
-    private String launchGrantKey(String source, int sourceUser, String target, int targetUser,
-            org.json.JSONObject scope)
+    private void ensureApprovalSettingsObserverRegistered() {
+        if (sApprovalObserverRegistered) return;
+        final android.content.ContentResolver resolver = mServiceContext.getContentResolver();
+        if (resolver == null) return;
+        if (!sApprovalObserverScheduled.compareAndSet(false, true)) return;
+        com.android.internal.os.BackgroundThread.getHandler().post(() -> {
+            final long token = android.os.Binder.clearCallingIdentity();
+            try {
+                final android.database.ContentObserver observer =
+                        new android.database.ContentObserver(
+                                com.android.internal.os.BackgroundThread.getHandler()) {
+                            @Override
+                            public void onChange(boolean selfChange,
+                                    java.util.Collection<android.net.Uri> uris,
+                                    int flags, int userId) {
+                                refreshApprovalSettingsForUser(resolver, userId);
+                            }
+                        };
+                resolver.registerContentObserver(
+                        android.provider.Settings.Secure.getUriFor(APPROVAL_ENABLED_SETTING),
+                        false, observer, UserHandle.USER_ALL);
+                resolver.registerContentObserver(
+                        android.provider.Settings.Secure.getUriFor(APPROVAL_RULES_MIRROR_SETTING),
+                        false, observer, UserHandle.USER_ALL);
+                sApprovalObserverRegistered = true;
+                refreshApprovalSettingsForUser(resolver, UserHandle.USER_ALL);
+            } catch (RuntimeException e) {
+                sApprovalObserverScheduled.set(false);
+                Slog.w(TAG, "Unable to register app launch approval settings observer", e);
+            } finally {
+                android.os.Binder.restoreCallingIdentity(token);
+            }
+        });
+    }
+
+    private static void refreshApprovalSettingsForUser(
+            @Nullable android.content.ContentResolver resolver, int userId) {
+        if (resolver == null) return;
+        if (userId == UserHandle.USER_ALL || userId < 0) {
+            final int[] users;
+            synchronized (sApprovalCacheLock) {
+                final android.util.ArraySet<Integer> userSet = new android.util.ArraySet<>();
+                for (int i = 0; i < sApprovalEnabledCache.size(); i++) {
+                    userSet.add(sApprovalEnabledCache.keyAt(i));
+                }
+                for (int i = 0; i < sApprovalRulesCache.size(); i++) {
+                    userSet.add(sApprovalRulesCache.keyAt(i));
+                }
+                users = new int[userSet.size()];
+                for (int i = 0; i < userSet.size(); i++) {
+                    users[i] = userSet.valueAt(i);
+                }
+            }
+            for (int u : users) {
+                refreshApprovalSettingsForUser(resolver, u);
+            }
+            return;
+        }
+        final long token = android.os.Binder.clearCallingIdentity();
+        final boolean enabled;
+        org.json.JSONObject rules;
+        try {
+            enabled = android.provider.Settings.Secure.getIntForUser(
+                    resolver, APPROVAL_ENABLED_SETTING, 1, userId) != 0;
+            final String stored = android.provider.Settings.Secure.getStringForUser(
+                    resolver, APPROVAL_RULES_MIRROR_SETTING, userId);
+            try {
+                rules = new org.json.JSONObject(
+                        stored == null || stored.isEmpty() ? "{}" : stored);
+            } catch (org.json.JSONException e) {
+                rules = new org.json.JSONObject();
+            }
+        } catch (RuntimeException e) {
+            Slog.w(TAG, "Unable to refresh app launch approval settings for user " + userId, e);
+            return;
+        } finally {
+            android.os.Binder.restoreCallingIdentity(token);
+        }
+        synchronized (sApprovalCacheLock) {
+            sApprovalEnabledCache.put(userId, enabled);
+            sApprovalRulesCache.put(userId, rules);
+        }
+    }
+
+    private boolean isApprovalEnabledCached(int owner) {
+        ensureApprovalSettingsObserverRegistered();
+        synchronized (sApprovalCacheLock) {
+            final Boolean cached = sApprovalEnabledCache.get(owner);
+            if (cached != null) {
+                return cached;
+            }
+        }
+        final android.content.ContentResolver resolver = mServiceContext.getContentResolver();
+        if (resolver == null) return true;
+        final boolean enabled;
+        final long token = android.os.Binder.clearCallingIdentity();
+        try {
+            enabled = android.provider.Settings.Secure.getIntForUser(
+                    resolver, APPROVAL_ENABLED_SETTING, 1, owner) != 0;
+        } finally {
+            android.os.Binder.restoreCallingIdentity(token);
+        }
+        synchronized (sApprovalCacheLock) {
+            sApprovalEnabledCache.put(owner, enabled);
+        }
+        return enabled;
+    }
+
+    private org.json.JSONObject getApprovalRulesCached(int owner) {
+        ensureApprovalSettingsObserverRegistered();
+        synchronized (sApprovalCacheLock) {
+            final org.json.JSONObject cached = sApprovalRulesCache.get(owner);
+            if (cached != null) {
+                return cached;
+            }
+        }
+        final android.content.ContentResolver resolver = mServiceContext.getContentResolver();
+        org.json.JSONObject rules = new org.json.JSONObject();
+        if (resolver != null) {
+            final long token = android.os.Binder.clearCallingIdentity();
+            try {
+                final String stored = android.provider.Settings.Secure.getStringForUser(
+                        resolver, APPROVAL_RULES_MIRROR_SETTING, owner);
+                rules = new org.json.JSONObject(
+                        stored == null || stored.isEmpty() ? "{}" : stored);
+            } catch (org.json.JSONException e) {
+                rules = new org.json.JSONObject();
+            } finally {
+                android.os.Binder.restoreCallingIdentity(token);
+            }
+        }
+        synchronized (sApprovalCacheLock) {
+            sApprovalRulesCache.put(owner, rules);
+        }
+        return rules;
+    }
+
+    private static android.content.pm.Signature[] getPackageSigners(
+            @Nullable PackageManagerInternal pmi, String packageName, int userId)
             throws android.content.pm.PackageManager.NameNotFoundException {
-        final var pm = mServiceContext.getPackageManager();
-        final var sourceInfo = pm.getPackageInfoAsUser(source,
-                android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES, sourceUser);
-        final var targetInfo = pm.getPackageInfoAsUser(target,
-                android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES, targetUser);
-        if (sourceInfo.signingInfo == null || targetInfo.signingInfo == null) {
+        final PackageManagerInternal resolvedPmi = pmi != null
+                ? pmi : LocalServices.getService(PackageManagerInternal.class);
+        if (resolvedPmi == null) {
+            throw new android.content.pm.PackageManager.NameNotFoundException(
+                    "PackageManagerInternal unavailable for " + packageName);
+        }
+        final com.android.server.pm.pkg.PackageStateInternal ps =
+                resolvedPmi.getPackageStateInternal(packageName);
+        if (ps == null || !ps.getUserStateOrDefault(userId).isInstalled()) {
+            throw new android.content.pm.PackageManager.NameNotFoundException(
+                    "Package not installed for user " + userId + ": " + packageName);
+        }
+        final android.content.pm.SigningDetails signingDetails = ps.getSigningDetails();
+        if (signingDetails == null) {
             throw new android.content.pm.PackageManager.NameNotFoundException(
                     "Missing signing info for launch grant");
         }
-        final var sourceSigners = sourceInfo.signingInfo.getApkContentsSigners();
-        final var targetSigners = targetInfo.signingInfo.getApkContentsSigners();
-        if (sourceSigners == null || sourceSigners.length == 0
-                || targetSigners == null || targetSigners.length == 0) {
+        final android.content.pm.Signature[] signers = signingDetails.getSignatures();
+        if (signers == null || signers.length == 0) {
             throw new android.content.pm.PackageManager.NameNotFoundException(
                     "Empty signers for launch grant");
         }
+        return signers;
+    }
+
+    private String launchGrantKey(@Nullable PackageManagerInternal pmi, String source,
+            int sourceUser, String target, int targetUser, org.json.JSONObject scope)
+            throws android.content.pm.PackageManager.NameNotFoundException {
+        final android.content.pm.Signature[] sourceSigners =
+                getPackageSigners(pmi, source, sourceUser);
+        final android.content.pm.Signature[] targetSigners =
+                getPackageSigners(pmi, target, targetUser);
         // Signer identity prevents a replacement package from inheriting another app's grant.
         final String identity = mUserManager.getSerialNumberForUser(UserHandle.of(sourceUser)) + ":" + source
                 + ":" + android.util.PackageUtils.computeSignaturesSha256Digest(sourceSigners)
@@ -531,10 +690,11 @@ class ActivityStartInterceptor {
         return digest;
     }
 
-    private boolean launchGrantStillMatches(String key, String source, int sourceUser,
-            String target, int targetUser, org.json.JSONObject scope) {
+    private boolean launchGrantStillMatches(@Nullable PackageManagerInternal pmi, String key,
+            String source, int sourceUser, String target, int targetUser,
+            org.json.JSONObject scope) {
         try {
-            return key.equals(launchGrantKey(source, sourceUser, target, targetUser, scope));
+            return key.equals(launchGrantKey(pmi, source, sourceUser, target, targetUser, scope));
         } catch (android.content.pm.PackageManager.NameNotFoundException e) {
             return false;
         }
@@ -730,20 +890,22 @@ class ActivityStartInterceptor {
         while (sLaunchApprovals.size() > 128) sLaunchApprovals.removeAt(0);
         final UserInfo parent = mUserManager.getProfileParent(sourceUser);
         final int owner = parent == null ? sourceUser : parent.id;
-        if (android.provider.Settings.Secure.getIntForUser(
-                mServiceContext.getContentResolver(), APPROVAL_ENABLED_SETTING, 1, owner) == 0) {
+        if (!isApprovalEnabledCached(owner)) {
             return false;
         }
         final UserInfo sourceProfile = mUserManager.getUserInfo(sourceUser);
         final UserInfo destinationProfile = mUserManager.getUserInfo(mUserId);
-        // Preserve a destination that has already crossed a user boundary. A launch within
-        // the source clone/private profile has not chosen a space yet and may still offer
-        // matching apps in the parent or another eligible profile.
+        // Keep Private Space strictly isolated: do not offer cross-space choices from a private
+        // profile or enumerate a private profile unless mUserId already targets it.
+        final boolean sourceIsPrivate = sourceProfile != null && sourceProfile.isPrivateProfile();
+        final boolean destinationIsPrivate =
+                destinationProfile != null && destinationProfile.isPrivateProfile();
         final boolean hasResolvedProfileDestination = mUserId != sourceUser;
-        final boolean canChooseSpace = (sourceUser == owner || sourceProfile != null
-                && (sourceProfile.isCloneProfile() || sourceProfile.isPrivateProfile()))
-                && (mUserId == owner || destinationProfile != null
-                && (destinationProfile.isCloneProfile() || destinationProfile.isPrivateProfile()));
+        final boolean canChooseSpace = !sourceIsPrivate && !destinationIsPrivate
+                && (sourceUser == owner
+                        || (sourceProfile != null && sourceProfile.isCloneProfile()))
+                && (mUserId == owner
+                        || (destinationProfile != null && destinationProfile.isCloneProfile()));
         final android.content.ComponentName dialogComponent = new android.content.ComponentName(
                 "org.avium.permission",
                 "org.avium.permission.ui.selection.AppLaunchApprovalActivity");
@@ -754,11 +916,13 @@ class ActivityStartInterceptor {
                 android.os.Process.SYSTEM_UID, android.os.Process.myPid());
         if (dialogInfo == null || dialogInfo.activityInfo == null) return false;
 
+        final PackageManagerInternal pmi = mService.getPackageManagerInternalLocked();
         final Intent original = new Intent(mIntent);
         final String targetPackage = mAInfo.packageName;
         final ComponentName resolvedComponent = new ComponentName(mAInfo.packageName, mAInfo.name);
         final java.util.ArrayList<String> targetPackages = new java.util.ArrayList<>();
         final java.util.ArrayList<ComponentName> targetComponents = new java.util.ArrayList<>();
+        final java.util.ArrayList<ActivityInfo> targetInfos = new java.util.ArrayList<>();
         final String sourcePackage = mCallingPackage;
         final int originalCaller = mCallingUid;
         final String featureId = mCallingFeatureId;
@@ -773,25 +937,22 @@ class ActivityStartInterceptor {
         final java.util.ArrayList<String> keys = new java.util.ArrayList<>();
         final java.util.ArrayList<String> anyKeys = new java.util.ArrayList<>();
         final java.util.ArrayList<org.json.JSONObject> scopes = new java.util.ArrayList<>();
-        final java.util.ArrayList<String> labels = new java.util.ArrayList<>();
         final java.util.ArrayList<Integer> spaces = new java.util.ArrayList<>();
         final java.util.ArrayList<Integer> targetUsers = new java.util.ArrayList<>();
         final org.json.JSONObject anyScope = buildAnyLaunchScope();
-        org.json.JSONObject rules;
-        try {
-            String stored = android.provider.Settings.Secure.getStringForUser(
-                    mServiceContext.getContentResolver(), APPROVAL_RULES_MIRROR_SETTING, owner);
-            rules = new org.json.JSONObject(stored == null || stored.isEmpty() ? "{}" : stored);
-        } catch (org.json.JSONException e) {
-            rules = new org.json.JSONObject();
-        }
+        final org.json.JSONObject rules = getApprovalRulesCached(owner);
         for (UserInfo profile : mUserManager.getProfiles(owner)) {
-            // Do not use the personal-space chooser to cross a managed-profile policy boundary.
+            // Do not use the personal-space chooser to cross a managed-profile or private-space
+            // policy boundary.
             if ((hasResolvedProfileDestination || !canChooseSpace) && profile.id != mUserId) {
                 continue;
             }
-            if (profile.id != mUserId && !profile.isCloneProfile() && !profile.isPrivateProfile()
-                    && profile.id != owner) continue;
+            if (profile.isPrivateProfile() && profile.id != mUserId) {
+                continue;
+            }
+            if (profile.id != mUserId && !profile.isCloneProfile() && profile.id != owner) {
+                continue;
+            }
             if (!mUserManager.isUserUnlocked(profile.id)
                     || mUserManager.isQuietModeEnabled(profile.getUserHandle())) continue;
             // The resolved Intent has already acquired a component. Remove only that
@@ -823,9 +984,9 @@ class ActivityStartInterceptor {
                 try {
                     final org.json.JSONObject candidateScope = buildLaunchScope(
                             original, resolvedType, component);
-                    final String key = launchGrantKey(sourcePackage, sourceUser,
+                    final String key = launchGrantKey(pmi, sourcePackage, sourceUser,
                             candidatePackage, profile.id, candidateScope);
-                    final String anyKey = launchGrantKey(sourcePackage, sourceUser,
+                    final String anyKey = launchGrantKey(pmi, sourcePackage, sourceUser,
                             candidatePackage, profile.id, anyScope);
                     final IBinder token = new android.os.Binder();
                     // The explicit component pins the approved activity. Keep the caller's
@@ -850,7 +1011,7 @@ class ActivityStartInterceptor {
                     targetUsers.add(profile.id);
                     targetPackages.add(candidatePackage);
                     targetComponents.add(component);
-                    labels.add(destination.loadLabel(pm).toString());
+                    targetInfos.add(destination);
                     spaces.add(profile.isCloneProfile() ? 1 : profile.isPrivateProfile() ? 2
                             : profile.isManagedProfile() ? 3 : 0);
                 } catch (android.content.pm.PackageManager.NameNotFoundException e) {
@@ -876,11 +1037,13 @@ class ActivityStartInterceptor {
             if (resolvedDecision != null) break;
         }
         if (resolvedDecision == null) {
-            for (int candidate = 0; candidate < keys.size(); candidate++) {
+            for (int candidate = 0; candidate < anyKeys.size(); candidate++) {
                 if (targetUsers.get(candidate) != mUserId
                         || !targetPackages.get(candidate).equals(mAInfo.packageName)) continue;
+                // Only apply the package/profile wildcard key here; do not leak another
+                // component's scoped rule onto resolvedComponent.
                 resolvedDecision = resolveLaunchRuleDecision(
-                        rules, keys.get(candidate), anyKeys.get(candidate));
+                        rules, null, anyKeys.get(candidate));
                 if (resolvedDecision != null) break;
             }
         }
@@ -901,9 +1064,22 @@ class ActivityStartInterceptor {
             if (result == null || !decisionReceived.compareAndSet(false, true)) return;
             final int choice = result.getInt("choice", -1);
             final int action = result.getInt("action", 0);
+            // Perform signer and profile-state verification outside mGlobalLock.
+            final boolean[] verifiedCandidates = new boolean[tokens.size()];
+            for (int i = 0; i < tokens.size(); i++) {
+                final boolean needsVerification =
+                        (i == choice && (action == 1 || action == 2))
+                                || (action == 3 && (choice < 0 || i == choice));
+                if (!needsVerification) continue;
+                verifiedCandidates[i] = launchGrantStillMatches(pmi, keys.get(i), sourcePackage,
+                                sourceUser, targetPackages.get(i), targetUsers.get(i),
+                                scopes.get(i))
+                        && mUserManager.isUserUnlocked(targetUsers.get(i))
+                        && !mUserManager.isQuietModeEnabled(UserHandle.of(targetUsers.get(i)));
+            }
             IntentSender approvedSender = null;
-            final java.util.ArrayList<org.json.JSONObject> recordsToPersist =
-                    new java.util.ArrayList<>();
+            final java.util.ArrayList<Integer> allowPersistIndices = new java.util.ArrayList<>();
+            final java.util.ArrayList<Integer> denyPersistIndices = new java.util.ArrayList<>();
             synchronized (mService.mGlobalLock) {
                 final long decisionNow = android.os.SystemClock.elapsedRealtime();
                 for (int i = 0; i < tokens.size(); i++) {
@@ -911,38 +1087,43 @@ class ActivityStartInterceptor {
                     final boolean validCandidate = approval != null
                             && !approval.allowed
                             && approval.expires >= decisionNow
-                            && launchGrantStillMatches(keys.get(i), sourcePackage, sourceUser,
-                                targetPackages.get(i), targetUsers.get(i), scopes.get(i))
-                            && mUserManager.isUserUnlocked(targetUsers.get(i))
-                            && !mUserManager.isQuietModeEnabled(UserHandle.of(targetUsers.get(i)));
+                            && verifiedCandidates[i];
                     if (i == choice && (action == 1 || action == 2) && validCandidate) {
                         approval.allowed = true;
                         approvedSender = senders.get(i);
                         if (action == 2) {
-                            try {
-                                recordsToPersist.add(buildLaunchRuleRecord(
-                                        keys.get(i), DECISION_ALLOW,
-                                        sourcePackage, sourceUser,
-                                        targetPackages.get(i), targetUsers.get(i),
-                                        scopes.get(i)));
-                            } catch (org.json.JSONException e) {
-                                Slog.w(TAG, "Could not build allow launch rule record", e);
-                            }
+                            allowPersistIndices.add(i);
                         }
                     } else {
                         if (action == 3 && validCandidate && (choice < 0 || i == choice)) {
-                            try {
-                                recordsToPersist.add(buildLaunchRuleRecord(
-                                        keys.get(i), DECISION_DENY,
-                                        sourcePackage, sourceUser,
-                                        targetPackages.get(i), targetUsers.get(i),
-                                        scopes.get(i)));
-                            } catch (org.json.JSONException e) {
-                                Slog.w(TAG, "Could not build deny launch rule record", e);
-                            }
+                            denyPersistIndices.add(i);
                         }
                         sLaunchApprovals.remove(tokens.get(i));
                     }
+                }
+            }
+            final java.util.ArrayList<org.json.JSONObject> recordsToPersist =
+                    new java.util.ArrayList<>();
+            for (int idx : allowPersistIndices) {
+                try {
+                    recordsToPersist.add(buildLaunchRuleRecord(
+                            keys.get(idx), DECISION_ALLOW,
+                            sourcePackage, sourceUser,
+                            targetPackages.get(idx), targetUsers.get(idx),
+                            scopes.get(idx)));
+                } catch (org.json.JSONException e) {
+                    Slog.w(TAG, "Could not build allow launch rule record", e);
+                }
+            }
+            for (int idx : denyPersistIndices) {
+                try {
+                    recordsToPersist.add(buildLaunchRuleRecord(
+                            keys.get(idx), DECISION_DENY,
+                            sourcePackage, sourceUser,
+                            targetPackages.get(idx), targetUsers.get(idx),
+                            scopes.get(idx)));
+                } catch (org.json.JSONException e) {
+                    Slog.w(TAG, "Could not build deny launch rule record", e);
                 }
             }
             final android.os.RemoteCallback response = result.getParcelable(
@@ -952,6 +1133,7 @@ class ActivityStartInterceptor {
                 com.android.internal.os.BackgroundThread.getHandler().post(() -> {
                     final boolean persisted = persistLaunchRulesToProvider(
                             owner, recordsToPersist);
+                    refreshApprovalSettingsForUser(mServiceContext.getContentResolver(), owner);
                     if (response != null) {
                         final Bundle reply = new Bundle();
                         if (finalSender != null) reply.putParcelable("sender", finalSender);
@@ -966,13 +1148,22 @@ class ActivityStartInterceptor {
                 response.sendResult(reply);
             }
         }, mService.mH);
+        // Defer label resolution until a dialog is actually needed (remembered allow/deny
+        // returns above without loading APK labels). AviumPermission requires "labels" and
+        // reads "source" (falling back to "sourcePackage"); "target" is unused.
+        final String[] labels = new String[targetInfos.size()];
+        for (int i = 0; i < targetInfos.size(); i++) {
+            final CharSequence label = targetInfos.get(i).loadLabel(pm);
+            labels[i] = label != null && label.length() > 0
+                    ? label.toString() : targetPackages.get(i);
+        }
         // Use the earliest candidate deadline so every displayed choice remains valid.
         // elapsedRealtime is shared with AviumPermission and does not reset on recreation.
         final org.json.JSONObject displayScope = buildLaunchScope(
                 original, resolvedType, resolvedComponent);
         dialog.putExtra("expiresAtElapsedRealtime",
                 sLaunchApprovals.get(tokens.get(0)).expires);
-        dialog.putExtra("labels", labels.toArray(new String[0]));
+        dialog.putExtra("labels", labels);
         dialog.putExtra("sourcePackage", sourcePackage);
         dialog.putExtra("sourceUser", sourceUser);
         dialog.putExtra("targetPackage", targetPackage);
@@ -983,11 +1174,10 @@ class ActivityStartInterceptor {
         dialog.putExtra("grantScope", displayScope.toString());
         dialog.putExtra("callback", callback);
         try {
-            dialog.putExtra("source", pm.getApplicationInfoAsUser(sourcePackage, 0, sourceUser).loadLabel(pm));
-            dialog.putExtra("target", mAInfo.loadLabel(pm));
+            dialog.putExtra("source",
+                    pm.getApplicationInfoAsUser(sourcePackage, 0, sourceUser).loadLabel(pm));
         } catch (android.content.pm.PackageManager.NameNotFoundException e) {
-            tokens.forEach(sLaunchApprovals::remove);
-            return false;
+            dialog.putExtra("source", sourcePackage);
         }
         mIntent = dialog;
         mInTask = null;

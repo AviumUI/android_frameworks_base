@@ -166,7 +166,7 @@ public class ResolverMultiProfilePagerAdapter extends AbstractMultiProfilePagerA
 
     private boolean rebuildTabForIndex(int index, boolean doPostProcessing) {
         ResolverListAdapter adapter = getAdapterForIndex(index);
-        return adapter.rebuildList(doPostProcessing);
+        return rebuildTab(adapter, doPostProcessing);
     }
 
     @Override

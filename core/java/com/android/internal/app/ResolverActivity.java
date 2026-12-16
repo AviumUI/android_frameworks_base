@@ -686,12 +686,30 @@ public class ResolverActivity extends Activity implements
                 /* devicePolicyEventId= */ RESOLVER_EMPTY_STATE_NO_SHARING_TO_WORK,
                 /* devicePolicyEventCategory= */ ResolverActivity.METRICS_CATEGORY_RESOLVER);
 
-        return new NoCrossProfileEmptyStateProvider(
+        final EmptyStateProvider workBlockerProvider = new NoCrossProfileEmptyStateProvider(
                 getPersonalProfileUserHandle(),
                 noWorkToPersonalEmptyState,
                 noPersonalToWorkEmptyState,
                 createCrossProfileIntentsChecker(),
                 getTabOwnerUserHandleForLaunch());
+        return new EmptyStateProvider() {
+            @Nullable
+            @Override
+            public AbstractMultiProfilePagerAdapter.EmptyState getEmptyState(
+                    ResolverListAdapter resolverListAdapter) {
+                final UserHandle tabUser = resolverListAdapter.getUserHandle();
+                final UserHandle launchOwner = getTabOwnerUserHandleForLaunch();
+                final UserHandle personalUser = getPersonalProfileUserHandle();
+                final UserHandle workUser = getWorkProfileUserHandle();
+                final boolean isPersonalWorkCross = workUser != null
+                        && ((launchOwner.equals(personalUser) && tabUser.equals(workUser))
+                                || (launchOwner.equals(workUser) && tabUser.equals(personalUser)));
+                if (!isPersonalWorkCross) {
+                    return null;
+                }
+                return workBlockerProvider.getEmptyState(resolverListAdapter);
+            }
+        };
     }
 
     protected EmptyStateProvider createEmptyStateProvider(
@@ -895,10 +913,18 @@ public class ResolverActivity extends Activity implements
     protected @Nullable UserHandle fetchPrivateProfileUserHandle() {
         mPrivateProfileUserHandle = null;
         UserManager userManager = getSystemService(UserManager.class);
+        if (userManager == null) {
+            return null;
+        }
         for (final UserInfo userInfo :
                 userManager.getProfiles(mPersonalProfileUserHandle.getIdentifier())) {
             if (userInfo.isPrivateProfile()) {
-                mPrivateProfileUserHandle = userInfo.getUserHandle();
+                final UserHandle userHandle = userInfo.getUserHandle();
+                if (UserHandle.myUserId() == userHandle.getIdentifier()
+                        || (!userManager.isQuietModeEnabled(userHandle)
+                                && userManager.isUserUnlocked(userHandle))) {
+                    mPrivateProfileUserHandle = userHandle;
+                }
                 break;
             }
         }
@@ -1315,6 +1341,12 @@ public class ResolverActivity extends Activity implements
         }
         if (mWorkPackageMonitor != null) {
             mWorkPackageMonitor = null;
+        }
+        if (mPrivatePackageMonitor != null) {
+            mPrivatePackageMonitor = null;
+        }
+        if (mClonePackageMonitor != null) {
+            mClonePackageMonitor = null;
         }
     }
 
@@ -1775,6 +1807,12 @@ public class ResolverActivity extends Activity implements
             }
             if (mWorkPackageMonitor != null) {
                 mWorkPackageMonitor.unregister();
+            }
+            if (mPrivatePackageMonitor != null) {
+                mPrivatePackageMonitor.unregister();
+            }
+            if (mClonePackageMonitor != null) {
+                mClonePackageMonitor.unregister();
             }
             mRegistered = false;
         }
@@ -2604,7 +2642,18 @@ public class ResolverActivity extends Activity implements
         if (!shouldShowTabs()) {
             return false;
         }
-        return mMultiProfilePagerAdapter.getInactiveListAdapter().getCount() > 0;
+        final int currentPage = mMultiProfilePagerAdapter.getCurrentPage();
+        for (int i = 0; i < mMultiProfilePagerAdapter.getCount(); i++) {
+            if (i == currentPage) {
+                continue;
+            }
+            final ResolverListAdapter adapter =
+                    mMultiProfilePagerAdapter.getListAdapterForIndex(i);
+            if (adapter != null && adapter.getCount() > 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private BroadcastReceiver createWorkProfileStateReceiver() {

@@ -75,6 +75,7 @@ import android.os.UserHandle;
 import android.os.UserManager;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.NotificationListenerService.RankingMap;
+import android.util.ArraySet;
 import android.util.Log;
 import android.util.Pair;
 import android.util.Slog;
@@ -359,6 +360,10 @@ public class BubbleController implements ConfigurationChangeListener,
 
     /** Used to indicate that bubbles should not be added back on move to fullscreen. */
     private boolean mSkipAddingBackBubbleOnMoveToFullScreen = false;
+
+    /** Tracks in-flight app-to-bubble conversions to prevent duplicate transitions. */
+    private final ArraySet<Integer> mConvertingTaskIds = new ArraySet<>();
+    private final ArraySet<String> mConvertingAppKeys = new ArraySet<>();
 
     public BubbleController(Context context,
             ShellInit shellInit,
@@ -4035,9 +4040,15 @@ public class BubbleController implements ConfigurationChangeListener,
             }
 
             final String appKey = Bubble.getAppBubbleKeyForApp(packageName, user);
+            if (mConvertingAppKeys.contains(appKey)) {
+                return;
+            }
             final ActivityManager.RunningTaskInfo runningTask =
                     findRunningAppTask(packageName, user);
             if (runningTask != null) {
+                if (mConvertingTaskIds.contains(runningTask.taskId)) {
+                    return;
+                }
                 if (mBubbleData.hasOverflowBubbleWithKey(appKey)) {
                     mBubbleData.dismissBubbleWithKey(appKey, Bubbles.DISMISS_NO_LONGER_BUBBLE);
                 }
@@ -4120,7 +4131,9 @@ public class BubbleController implements ConfigurationChangeListener,
                 continue;
             }
             final int windowingMode = taskInfo.getWindowingMode();
-            if (windowingMode == WindowConfiguration.WINDOWING_MODE_PINNED
+            if (taskInfo.parentTaskId != ActivityTaskManager.INVALID_TASK_ID
+                    || windowingMode == WINDOWING_MODE_MULTI_WINDOW
+                    || windowingMode == WindowConfiguration.WINDOWING_MODE_PINNED
                     || windowingMode == WindowConfiguration.WINDOWING_MODE_PINNED_WINDOW_EXT
                     || windowingMode == WindowConfiguration.WINDOWING_MODE_MINI_WINDOW_EXT) {
                 continue;
@@ -4156,14 +4169,32 @@ public class BubbleController implements ConfigurationChangeListener,
 
     private void convertTaskToAppBubble(
             @NonNull Bubble bubble, @NonNull ActivityManager.RunningTaskInfo taskInfo) {
-        bubble.enable(Notification.BubbleMetadata.FLAG_AUTO_EXPAND_BUBBLE);
-        ensureBubbleViewsAndWindowCreated();
-        final HomeIntentProvider homeIntentProvider =
-                taskInfo.isVisible ? mHomeIntentProvider : null;
-        mBubbleTransitions.startConvertToBubble(bubble, taskInfo, mExpandedViewManager,
-                mBubbleTaskViewFactory, mBubblePositioner, mStackView, mLayerView,
-                mBubbleIconFactory, homeIntentProvider, null /* dragData */,
-                mInflateSynchronously);
+        final int taskId = taskInfo.taskId;
+        final String bubbleKey = bubble.getKey();
+        if (!mConvertingTaskIds.add(taskId)) {
+            return;
+        }
+        mConvertingAppKeys.add(bubbleKey);
+        final Runnable clearConverting = () -> {
+            mConvertingTaskIds.remove(taskId);
+            mConvertingAppKeys.remove(bubbleKey);
+        };
+        boolean started = false;
+        try {
+            bubble.enable(Notification.BubbleMetadata.FLAG_AUTO_EXPAND_BUBBLE);
+            ensureBubbleViewsAndWindowCreated();
+            final HomeIntentProvider homeIntentProvider =
+                    taskInfo.isVisible ? mHomeIntentProvider : null;
+            mBubbleTransitions.startConvertToBubble(bubble, taskInfo, mExpandedViewManager,
+                    mBubbleTaskViewFactory, mBubblePositioner, mStackView, mLayerView,
+                    mBubbleIconFactory, homeIntentProvider, null /* dragData */,
+                    mInflateSynchronously, clearConverting);
+            started = true;
+        } finally {
+            if (!started) {
+                clearConverting.run();
+            }
+        }
     }
 
 }

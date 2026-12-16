@@ -36,18 +36,17 @@ public class TransitionInfoExt {
                 : task.getConfiguration().windowConfiguration.getWindowingMode();
 
         if (WindowConfiguration.isPopUpWindowMode(windowingMode)) {
-            final Rect displayBound = new Rect();
-            if (task.mDisplayContent != null) {
-                task.mDisplayContent.getBounds(displayBound);
-            }
-            final Rect bound = task.getBounds();
             final boolean isPinned = WindowConfiguration.isPinnedExtWindowMode(windowingMode);
             if (isPinned) {
-                WindowResizingAlgorithm.getPositionAndScaleFactorForTask(
-                        bound, displayBound, info.getWindowCenterPosition(), info.getWindowSurfaceScale(),
-                        false, out);
-                return info.getWindowSurfaceScale();
+                final Rect surfaceBounds = info.getTaskWindowSurfaceBounds();
+                out.set(surfaceBounds.left, surfaceBounds.top);
+                return info.getWindowSurfaceRealScale();
             } else {
+                final Rect displayBound = new Rect();
+                if (task.mDisplayContent != null) {
+                    task.mDisplayContent.getBounds(displayBound);
+                }
+                final Rect bound = task.getBounds();
                 info.setWindowSurfaceScaleFactor(WindowResizingAlgorithm.getPositionAndScaleFactorForTask(
                         bound, displayBound, info.getWindowCenterPosition(), info.getWindowSurfaceScale(),
                         false, out));

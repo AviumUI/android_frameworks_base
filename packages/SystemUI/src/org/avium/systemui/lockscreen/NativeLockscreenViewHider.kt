@@ -22,6 +22,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import androidx.core.view.isVisible
+import java.lang.ref.WeakReference
 import java.util.IdentityHashMap
 import com.android.systemui.dagger.SysUISingleton
 import org.avium.systemui.lockscreen.util.CustomLockscreenSettings
@@ -37,7 +38,8 @@ class NativeLockscreenViewHider @Inject constructor(private val context: Context
         val width: Int,
         val height: Int,
         val layoutListener: View.OnLayoutChangeListener,
-        val drawListener: ViewTreeObserver.OnDrawListener
+        val preDrawListener: ViewTreeObserver.OnPreDrawListener,
+        val observerRef: WeakReference<ViewTreeObserver>,
     )
 
     private val hiddenViews = IdentityHashMap<View, HiddenState>()
@@ -69,7 +71,7 @@ class NativeLockscreenViewHider @Inject constructor(private val context: Context
                 "keyguard_slice_view"
             ).map { resourceName ->
                 val resourceId = context.resources.getIdentifier(resourceName, "id", "com.android.systemui")
-                if (resourceId != 0) { 
+                if (resourceId != 0) {
                     rootView.findViewById<View?>(resourceId)
                 } else {
                     Log.w(TAG, "Resource not found for name: $resourceName")
@@ -78,7 +80,7 @@ class NativeLockscreenViewHider @Inject constructor(private val context: Context
             }.forEach { view ->
                 view?.hideView()
             }
-        }, 100) 
+        }, 100)
     }
 
     fun restoreNativeViews(entryView: View) {
@@ -95,8 +97,6 @@ class NativeLockscreenViewHider @Inject constructor(private val context: Context
         val originalVisibility = visibility
         val originalWidth = originalParams?.width ?: ViewGroup.LayoutParams.WRAP_CONTENT
         val originalHeight = originalParams?.height ?: ViewGroup.LayoutParams.WRAP_CONTENT
-        lateinit var layoutListener: View.OnLayoutChangeListener
-        lateinit var drawListener: ViewTreeObserver.OnDrawListener
 
         fun makeInvisible() {
             if (isVisible) {
@@ -116,21 +116,25 @@ class NativeLockscreenViewHider @Inject constructor(private val context: Context
         makeSizeZero()
         makeInvisible()
 
-        layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+        val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             makeSizeZero()
             makeInvisible()
         }
-        drawListener = ViewTreeObserver.OnDrawListener {
+        val preDrawListener = ViewTreeObserver.OnPreDrawListener {
+            makeSizeZero()
             makeInvisible()
+            true
         }
         addOnLayoutChangeListener(layoutListener)
-        viewTreeObserver?.takeIf { it.isAlive }?.addOnDrawListener(drawListener)
+        val observer = viewTreeObserver?.takeIf { it.isAlive }
+        observer?.addOnPreDrawListener(preDrawListener)
         hiddenViews[this] = HiddenState(
             originalVisibility,
             originalWidth,
             originalHeight,
             layoutListener,
-            drawListener
+            preDrawListener,
+            WeakReference(observer),
         )
         Log.d(TAG, "View ${this.id} hidden.")
     }
@@ -139,7 +143,14 @@ class NativeLockscreenViewHider @Inject constructor(private val context: Context
         if (this == null) return
         val state = hiddenViews.remove(this) ?: return
         removeOnLayoutChangeListener(state.layoutListener)
-        viewTreeObserver?.takeIf { it.isAlive }?.removeOnDrawListener(state.drawListener)
+        val storedObserver = state.observerRef.get()
+        if (storedObserver != null && storedObserver.isAlive) {
+            storedObserver.removeOnPreDrawListener(state.preDrawListener)
+        }
+        val currentObserver = viewTreeObserver
+        if (currentObserver != null && currentObserver.isAlive && currentObserver !== storedObserver) {
+            currentObserver.removeOnPreDrawListener(state.preDrawListener)
+        }
         layoutParams = layoutParams?.also {
             it.width = state.width
             it.height = state.height

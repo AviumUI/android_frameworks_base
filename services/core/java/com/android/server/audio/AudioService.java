@@ -4207,11 +4207,6 @@ public class AudioService extends IAudioService.Stub
                     "adjustStreamVolume: no stream vol alias for stream type " + streamType);
         }
 
-        if (mAppVolumeKeyController.maybeAdjustAppVolumeForKey(
-                streamTypeAlias, direction, flags, mVolumeController)) {
-            return;
-        }
-
         VolumeStreamState streamState = getVssForStreamOrDefault(streamTypeAlias);
 
 
@@ -4231,6 +4226,7 @@ public class AudioService extends IAudioService.Stub
             return;
         }
 
+        final int callerUid = uid;
         // If we are being called by the system (e.g. hardware keys) check for current user
         // so we handle user restrictions correctly.
         if (uid == android.os.Process.SYSTEM_UID) {
@@ -4239,6 +4235,22 @@ public class AudioService extends IAudioService.Stub
         // validate calling package and app op
         if (!checkNoteAppOp(
                 STREAM_VOLUME_OPS[streamTypeAlias], uid, callingPackage, attributionTag)) {
+            return;
+        }
+
+        final int restrictionUserId = UserHandle.getUserId(uid);
+        final boolean disallowAdjustVolume = mUserManagerInternal != null
+                && mUserManagerInternal.getUserRestriction(
+                        restrictionUserId, UserManager.DISALLOW_ADJUST_VOLUME);
+        final boolean disallowUnmuteDevice = mUserManagerInternal != null
+                && mUserManagerInternal.getUserRestriction(
+                        restrictionUserId, UserManager.DISALLOW_UNMUTE_DEVICE);
+        final boolean isUnmuteOrRaise = direction == AudioManager.ADJUST_RAISE
+                || direction == AudioManager.ADJUST_UNMUTE
+                || direction == AudioManager.ADJUST_TOGGLE_MUTE;
+        if (!disallowAdjustVolume && !(disallowUnmuteDevice && isUnmuteOrRaise)
+                && mAppVolumeKeyController.maybeAdjustAppVolumeForKey(
+                        streamTypeAlias, direction, flags, callerUid, pid, mVolumeController)) {
             return;
         }
 

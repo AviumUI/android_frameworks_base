@@ -16,6 +16,7 @@
 
 package com.android.server.audio;
 
+import android.Manifest;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.ContentResolver;
@@ -27,6 +28,8 @@ import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.media.AudioPlaybackConfiguration;
 import android.media.AudioSystem;
+import android.os.Binder;
+import android.os.Process;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.text.TextUtils;
@@ -129,11 +132,18 @@ final class AppVolumeKeyController {
             int streamTypeAlias,
             int direction,
             int flags,
+            int uid,
+            int pid,
             @NonNull AudioService.VolumeController volumeController) {
         if ((flags & AudioManager.FLAG_FROM_KEY) == 0
                 || direction == AudioManager.ADJUST_SAME
                 || streamTypeAlias != AudioSystem.STREAM_MUSIC
                 || !isEnabled()) {
+            return false;
+        }
+        if (uid != Process.SYSTEM_UID
+                && mContext.checkPermission(Manifest.permission.MODIFY_AUDIO_ROUTING, pid, uid)
+                        != PackageManager.PERMISSION_GRANTED) {
             return false;
         }
 
@@ -277,7 +287,13 @@ final class AppVolumeKeyController {
                             continue;
                         }
                     }
-                    final String[] pkgs = pm.getPackagesForUid(cfg.getClientUid());
+                    final String[] pkgs;
+                    final long ident = Binder.clearCallingIdentity();
+                    try {
+                        pkgs = pm.getPackagesForUid(cfg.getClientUid());
+                    } finally {
+                        Binder.restoreCallingIdentity(ident);
+                    }
                     if (pkgs != null) {
                         for (String pkg : pkgs) {
                             if (activePackages.contains(pkg)) {

@@ -21,10 +21,12 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Typeface;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.UserManager;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -43,6 +45,7 @@ import org.avium.systemui.lockscreen.ICustomLockScreenClock;
 import org.avium.systemui.lockscreen.util.CustomLockscreenSettings;
 
 import java.io.File;
+import java.io.IOException;
 
 public class WebViewLockscreenController implements ICustomLockScreenClock,
         StatusBarStateController.StateListener {
@@ -164,7 +167,7 @@ public class WebViewLockscreenController implements ICustomLockScreenClock,
         loadCurrentTheme();
         mWebViewInitialized = true;
         String zipPath = CustomLockscreenSettings.getThemeZipPath();
-        if (!zipPath.isEmpty() && new java.io.File(zipPath).isFile()) {
+        if (!zipPath.isEmpty()) {
             handleThemeZip(zipPath, CustomLockscreenSettings.getThemeName());
         }
     }
@@ -215,7 +218,12 @@ public class WebViewLockscreenController implements ICustomLockScreenClock,
         IntentFilter filter = new IntentFilter();
         filter.addAction(ACTION_THEME_CHANGED);
         filter.addAction(ACTION_APPLY_THEME);
-        mReceiverContext.registerReceiver(mThemeReceiver, filter, Context.RECEIVER_EXPORTED);
+        mReceiverContext.registerReceiver(
+                mThemeReceiver,
+                filter,
+                "android.permission.WRITE_SECURE_SETTINGS",
+                null,
+                Context.RECEIVER_EXPORTED);
 
         mUserUnlockReceiver = new UserUnlockReceiver();
         IntentFilter unlockFilter = new IntentFilter();
@@ -239,16 +247,75 @@ public class WebViewLockscreenController implements ICustomLockScreenClock,
         });
     }
 
+    private static boolean isValidThemeName(String themeName) {
+        if (themeName == null || themeName.isEmpty() || ".".equals(themeName)) {
+            return false;
+        }
+        return !themeName.contains("/") && !themeName.contains("\\") && !themeName.contains("..");
+    }
+
+    private static boolean isAllowedZipFile(File zipFile) {
+        try {
+            if (!zipFile.isFile()) {
+                return false;
+            }
+            String canonical = zipFile.getCanonicalPath();
+            String fileName = zipFile.getName();
+            if (!fileName.endsWith(".zip")) {
+                return false;
+            }
+            if (canonical.startsWith("/data/data/org.avium.lockscreenedit/cache/")) {
+                return true;
+            }
+            if (canonical.startsWith("/data/user/")) {
+                int nextSlash = canonical.indexOf('/', "/data/user/".length());
+                if (nextSlash > "/data/user/".length()) {
+                    String rest = canonical.substring(nextSlash);
+                    if (rest.startsWith("/org.avium.lockscreenedit/cache/")) {
+                        return true;
+                    }
+                }
+            }
+            File downloadsDir = Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_DOWNLOADS);
+            if (downloadsDir != null) {
+                String downloadsCanonical = downloadsDir.getCanonicalPath() + File.separator;
+                if (canonical.startsWith(downloadsCanonical)
+                        && fileName.startsWith("lockscreen-theme-")) {
+                    return true;
+                }
+            }
+            if ((canonical.startsWith("/storage/emulated/") || canonical.startsWith("/data/media/"))
+                    && canonical.contains("/Download/")
+                    && fileName.startsWith("lockscreen-theme-")) {
+                return true;
+            }
+            return false;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
     private void handleThemeZip(String zipPath, String themeName) {
-        if (mBgHandler == null) {
+        if (mBgHandler == null || zipPath == null || zipPath.isEmpty()) {
+            return;
+        }
+        if (!isValidThemeName(themeName)) {
+            Log.w(TAG, "Rejected invalid lockscreen theme name");
             return;
         }
         final Handler mainHandler = mMainHandler;
         final ThemeManagerHelper themeManager = mThemeManager;
         mBgHandler.post(() -> {
-            boolean success = themeManager.processThemeZip(zipPath, themeName);
+            File zipFile = new File(zipPath);
+            if (!isAllowedZipFile(zipFile)) {
+                Log.w(TAG, "Rejected lockscreen theme zip outside allowed staging directories");
+                return;
+            }
+            boolean success = themeManager.processThemeZip(zipFile.getAbsolutePath(), themeName);
             if (success) {
-                new java.io.File(zipPath).delete();
+                zipFile.delete();
+                CustomLockscreenSettings.clearThemeZipPath();
                 mainHandler.post(() -> {
                     if (!mWebViewInitialized || mWebView == null) return;
                     mJsInterface.setThemeName(themeName);
@@ -260,7 +327,6 @@ public class WebViewLockscreenController implements ICustomLockScreenClock,
 
     private void reloadTheme() {
         mIsLoaded = false;
-        mThemeManager.cacheThemeResources();
         loadCurrentTheme();
     }
 

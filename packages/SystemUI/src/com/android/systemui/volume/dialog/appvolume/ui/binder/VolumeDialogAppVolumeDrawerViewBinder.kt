@@ -114,7 +114,9 @@ import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -596,78 +598,92 @@ private fun AppVolumeSliderColumn(
                             val currentContext = currentCoroutineContext()
                             var overscrollStartY: Float? = null
                             var activeDirection = 0f
-                            awaitPointerEventScope {
-                                while (currentContext.isActive) {
-                                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    val pointerY = event.changes.firstOrNull()?.position?.y
-                                    when (event.type) {
-                                        PointerEventType.Press,
-                                        PointerEventType.Move -> {
-                                            if (pointerY == null) continue
-                                            val vol = latestDisplayVolume.value
-                                            val direction =
-                                                when {
-                                                    vol <= 0.001f -> 1f
-                                                    vol >= 0.999f -> -1f
-                                                    else -> 0f
-                                                }
-                                            if (direction == 0f) {
-                                                if (overscrollStartY != null) {
-                                                    overscrollStartY = null
-                                                    activeDirection = 0f
-                                                    cardScope.launch {
-                                                        overscrollOffsetPx.animateTo(
-                                                            0f,
-                                                            overscrollSpring,
-                                                        )
-                                                    }
-                                                }
-                                            } else if (
-                                                overscrollStartY == null ||
-                                                    activeDirection != direction
-                                            ) {
-                                                overscrollStartY = pointerY
-                                                activeDirection = direction
-                                            } else {
-                                                val rawOffset =
-                                                    (pointerY - overscrollStartY!!) /
-                                                        OVERSCROLL_RATIO
-                                                val sameSign =
-                                                    (direction < 0f && rawOffset < 0f) ||
-                                                        (direction > 0f && rawOffset > 0f)
-                                                val target =
-                                                    if (sameSign) {
-                                                        val fraction =
-                                                            (abs(rawOffset) /
-                                                                    maxOverscrollDeviationPx)
-                                                                .coerceIn(0f, 1f)
-                                                        sign(rawOffset) *
-                                                            maxOverscrollDeviationPx *
-                                                            offsetInterpolator.getInterpolation(
-                                                                fraction
-                                                            )
-                                                    } else {
-                                                        0f
-                                                    }
-                                                cardScope.launch {
-                                                    overscrollOffsetPx.snapTo(target)
-                                                }
-                                            }
+                            var overscrollAnimJob: Job? = null
+
+                            fun launchOverscrollAnim(block: suspend CoroutineScope.() -> Unit) {
+                                overscrollAnimJob?.cancel()
+                                overscrollAnimJob = cardScope.launch(block = block)
+                            }
+
+                            fun resetOverscroll(animate: Boolean) {
+                                overscrollStartY = null
+                                activeDirection = 0f
+                                if (overscrollOffsetPx.value != 0f) {
+                                    launchOverscrollAnim {
+                                        if (animate) {
+                                            overscrollOffsetPx.animateTo(0f, overscrollSpring)
+                                        } else {
+                                            overscrollOffsetPx.snapTo(0f)
                                         }
-                                        PointerEventType.Release -> {
-                                            overscrollStartY = null
-                                            activeDirection = 0f
-                                            if (overscrollOffsetPx.value != 0f) {
-                                                cardScope.launch {
-                                                    overscrollOffsetPx.animateTo(
-                                                        0f,
-                                                        overscrollSpring,
-                                                    )
+                                    }
+                                }
+                            }
+
+                            try {
+                                awaitPointerEventScope {
+                                    while (currentContext.isActive) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        if (event.type == PointerEventType.Release ||
+                                            event.type == PointerEventType.Exit ||
+                                            event.changes.none { it.pressed }
+                                        ) {
+                                            resetOverscroll(animate = true)
+                                            continue
+                                        }
+                                        val pointerY = event.changes.firstOrNull()?.position?.y
+                                        when (event.type) {
+                                            PointerEventType.Press,
+                                            PointerEventType.Move -> {
+                                                if (pointerY == null) continue
+                                                val vol = latestDisplayVolume.value
+                                                val direction =
+                                                    when {
+                                                        vol <= 0.001f -> 1f
+                                                        vol >= 0.999f -> -1f
+                                                        else -> 0f
+                                                    }
+                                                if (direction == 0f) {
+                                                    if (overscrollStartY != null) {
+                                                        resetOverscroll(animate = true)
+                                                    }
+                                                } else if (
+                                                    overscrollStartY == null ||
+                                                        activeDirection != direction
+                                                ) {
+                                                    overscrollStartY = pointerY
+                                                    activeDirection = direction
+                                                } else {
+                                                    val rawOffset =
+                                                        (pointerY - overscrollStartY!!) /
+                                                            OVERSCROLL_RATIO
+                                                    val sameSign =
+                                                        (direction < 0f && rawOffset < 0f) ||
+                                                            (direction > 0f && rawOffset > 0f)
+                                                    val target =
+                                                        if (sameSign) {
+                                                            val fraction =
+                                                                (abs(rawOffset) /
+                                                                        maxOverscrollDeviationPx)
+                                                                    .coerceIn(0f, 1f)
+                                                            sign(rawOffset) *
+                                                                maxOverscrollDeviationPx *
+                                                                offsetInterpolator.getInterpolation(
+                                                                    fraction
+                                                                )
+                                                        } else {
+                                                            0f
+                                                        }
+                                                    launchOverscrollAnim {
+                                                        overscrollOffsetPx.snapTo(target)
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
+                            } catch (e: CancellationException) {
+                                resetOverscroll(animate = false)
+                                throw e
                             }
                         }
                     },

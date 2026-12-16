@@ -738,7 +738,8 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
         if (!isShownWithNotifications()) {
             int measuredWidth = getMeasuredWidth();
             int measuredHeight = getMeasuredHeight();
-            if (mIcon != null && mIcon.shape == Shape.WRAP_CONTENT && getDrawable() != null) {
+            if (mIcon != null && mIcon.shape == Shape.WRAP_CONTENT
+                    && getDrawable() != null && getDrawable().getIntrinsicWidth() > 0) {
                 // System assets are scaled in onDraw, but ImageView measures their
                 // unscaled intrinsic width. Reserve the painted width so narrow
                 // icons (such as location) do not leave an invisible frame around them.

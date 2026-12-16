@@ -381,14 +381,20 @@ public class ClipboardOverlayView extends DraggableConstraintLayout {
         ValueAnimator scaleAnim = ValueAnimator.ofFloat(0, 1);
         scaleAnim.setInterpolator(scaleInterpolator);
         scaleAnim.setDuration(333);
-        final float previewPivotX = mClipboardPreview.getWidth() / 2f
-                + mClipboardPreview.getX();
-        final float actionBackgroundPivotX = previewPivotX - mActionContainerBackground.getX();
-        final float actionContainerPivotX = previewPivotX
-                - ((View) mActionContainer.getParent()).getX();
-        mActionContainerBackground.setPivotX(actionBackgroundPivotX);
-        mActionContainer.setPivotX(actionContainerPivotX);
+        final boolean[] pivotSet = {false};
         scaleAnim.addUpdateListener(animation -> {
+            if (!pivotSet[0] && mClipboardPreview.isLaidOut()
+                    && mClipboardPreview.getWidth() > 0) {
+                final float previewPivotX = mClipboardPreview.getWidth() / 2f
+                        + mClipboardPreview.getX();
+                final float actionBackgroundPivotX =
+                        previewPivotX - mActionContainerBackground.getX();
+                final float actionContainerPivotX = previewPivotX
+                        - ((View) mActionContainer.getParent()).getX();
+                mActionContainerBackground.setPivotX(actionBackgroundPivotX);
+                mActionContainer.setPivotX(actionContainerPivotX);
+                pivotSet[0] = true;
+            }
             float previewScale = MathUtils.lerp(.9f, 1f, animation.getAnimatedFraction());
             mMinimizedPreview.setScaleX(previewScale);
             mMinimizedPreview.setScaleY(previewScale);

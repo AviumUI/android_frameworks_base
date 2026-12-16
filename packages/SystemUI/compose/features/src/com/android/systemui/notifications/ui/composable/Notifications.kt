@@ -577,8 +577,14 @@ fun ContentScope.NestedScrollingNotificationPanel(
                                 // swipe gestures.
                                 enabled = !layoutState.isTransitioning(),
                                 // Disable visuals; The effect applies to the scrim.
+                                // When the scrim background is not drawn (DualShade overlay),
+                                // let overscroll bubble up to OverlayPanel's unified effect.
                                 overscrollEffect =
-                                    scrollingContentOverscrollEffect?.withoutVisualEffect(),
+                                    if (shouldDrawScrimBackground) {
+                                        scrollingContentOverscrollEffect?.withoutVisualEffect()
+                                    } else {
+                                        null
+                                    },
                             )
                             // Workaround: Separate scrollable to enable overscroll on short
                             // content that fits in the vertical bounds (b/295810376).
@@ -586,8 +592,9 @@ fun ContentScope.NestedScrollingNotificationPanel(
                                 orientation = Orientation.Vertical,
                                 // This node doesn't apply visuals; No wrapper needed.
                                 overscrollEffect = shortContentOverscrollEffect,
-                                // Active only when the content is non-scrollable.
-                                enabled = enableShortContentScrollable,
+                                // Active only when the content is non-scrollable and this panel
+                                // renders its own scrim overscroll visuals.
+                                enabled = shouldDrawScrimBackground && enableShortContentScrollable,
                             )
                             .thenIf(NsslTouchDispatchFix.isEnabled) {
                                 Modifier.swipeToExpandNotification(

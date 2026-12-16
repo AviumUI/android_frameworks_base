@@ -681,7 +681,7 @@ private fun ContentScope.QuickSettingsLayoutWithAdaptiveScrolling(
         if (limitTilesGridHeight) {
             modifier
         } else {
-            modifier.verticalScroll(scrollState)
+            modifier.verticalScroll(scrollState, overscrollEffect = null)
         }
 
     val footerBarContent: @Composable ColumnScope.() -> Unit = {
@@ -706,7 +706,12 @@ private fun ContentScope.QuickSettingsLayoutWithAdaptiveScrolling(
                 // Important: Only one vertical scroll should be applied at once.
                 // We apply it to the grid when its height is limited, otherwise we
                 // apply it to the quick settings container.
-                Column(Modifier.weight(1f, fill = false).verticalScroll(scrollState)) { tiles() }
+                Column(
+                    Modifier.weight(1f, fill = false)
+                        .verticalScroll(scrollState, overscrollEffect = null)
+                ) {
+                    tiles()
+                }
 
                 FadingHorizontalDivider(visible = scrollState.canScrollForward)
             } else {
@@ -732,7 +737,9 @@ private fun ContentScope.LegacyQuickSettingsLayoutContent(
 
     LaunchedEffectWithLifecycle(Unit) { scrollState.scrollTo(0) }
 
-    Column(modifier = modifier.fillMaxWidth().verticalScroll(scrollState)) {
+    Column(
+        modifier = modifier.fillMaxWidth().verticalScroll(scrollState, overscrollEffect = null)
+    ) {
         if (showMedia) {
             media()
             VerticalSeparator(QuickSettingsShade.Dimensions.VerticalPadding)

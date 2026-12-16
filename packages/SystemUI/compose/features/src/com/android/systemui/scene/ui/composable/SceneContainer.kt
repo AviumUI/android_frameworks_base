@@ -19,7 +19,6 @@
 package com.android.systemui.scene.ui.composable
 
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
-import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -350,16 +349,11 @@ private fun InternalSceneContainer(
         }
     }
 
-    // Overlays use the offset overscroll effect when shown on large screens, otherwise they
-    // stretch. All scenes use the OffsetOverscrollEffect.
+    // Use the unified OffsetOverscrollEffect for both scenes and overlays so that
+    // layout-driven elements (including NotificationStackScrollLayout) move in lockstep
+    // with the Compose overlay panel instead of mismatching GPU stretch distortion.
     val offsetOverscrollEffectFactory = rememberOffsetOverscrollEffectFactory()
-    val stretchOverscrollEffectFactory = checkNotNull(LocalOverscrollFactory.current)
-    val overlayEffectFactory =
-        if (isFullWidthShade) {
-            stretchOverscrollEffectFactory
-        } else {
-            offsetOverscrollEffectFactory
-        }
+    val overlayEffectFactory = offsetOverscrollEffectFactory
 
     SceneFrameworkTracing.Trace(state)
 

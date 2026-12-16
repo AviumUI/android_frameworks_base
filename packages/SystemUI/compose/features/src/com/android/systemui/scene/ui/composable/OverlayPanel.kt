@@ -37,8 +37,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.approachLayout
@@ -68,6 +71,7 @@ import com.android.systemui.scene.ui.composable.OverlayPanel.rememberPanelExpans
 import com.android.systemui.shade.ui.ShadeColors.shadePanel
 import com.android.systemui.shade.ui.composable.OverlayScrim
 import com.android.systemui.shared.Flags.enableSurfaceShadow
+import kotlin.math.ceil
 import kotlin.math.min
 
 /** Renders a lightweight, vertically-expandable UI container, as an overlay. */
@@ -149,6 +153,8 @@ fun ContentScope.VerticalExpandContainer(
     content: @Composable () -> Unit,
 ) {
     val panelCornerRadiusPx = with(LocalDensity.current) { panelSpec.radius.toPx() }
+    val panelBackgroundColor = Colors.panelBackground(enableTransparency)
+    var panelTopPx by remember { mutableFloatStateOf(0f) }
 
     Panel(
         enableTransparency = enableTransparency,
@@ -156,6 +162,18 @@ fun ContentScope.VerticalExpandContainer(
         modifier =
             Modifier.overscroll(verticalOverscrollEffect)
                 .element(panelElement)
+                .thenIf(!panelSpec.isFloating) {
+                    Modifier.drawBehind {
+                        val bleedHeight = ceil(panelTopPx).coerceAtLeast(0f)
+                        if (bleedHeight > 0f && size.height > 0f) {
+                            drawRect(
+                                color = panelBackgroundColor,
+                                topLeft = Offset(0f, -bleedHeight),
+                                size = Size(size.width, bleedHeight),
+                            )
+                        }
+                    }
+                }
                 .thenIf(addShadow) {
                     if (enableSurfaceShadow()) {
                         Modifier.surfaceShadow(shape = RoundedCornerShape(panelSpec.radius))
@@ -180,7 +198,14 @@ fun ContentScope.VerticalExpandContainer(
                 // TODO(440566878): Investigate if this can be optimized by replacing with
                 // onLayoutRectChanged.
                 .onPlaced { coordinates ->
-                    val bounds = coordinates.boundsInWindow()
+                    val rawBounds = coordinates.boundsInWindow()
+                    panelTopPx = coordinates.boundsInWindow(clipBounds = false).top
+                    val bounds =
+                        if (!panelSpec.isFloating && rawBounds.top > 0f) {
+                            rawBounds.copy(top = 0f)
+                        } else {
+                            rawBounds
+                        }
                     val isTopRounded = panelSpec.isFloating
                     val bottomRadius: Float =
                         min(

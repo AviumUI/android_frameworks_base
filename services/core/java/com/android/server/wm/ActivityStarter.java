@@ -1371,7 +1371,9 @@ class ActivityStarter {
                 computeSuggestedLaunchDisplayArea(inTask, sourceRecord, checkedOptions);
         mInterceptor.setStates(userId, realCallingPid, realCallingUid, startFlags,
                 callingPackage,
-                callingFeatureId, sourceRecord != null && sourceRecord.isResolverOrChildActivity());
+                callingFeatureId,
+                sourceRecord != null && (sourceRecord.isResolverOrChildActivity()
+                        || ActivityStartInterceptor.isIntentResolverActivity(sourceRecord.info)));
         if (mInterceptor.intercept(intent, rInfo, aInfo, resolvedType, inTask, inTaskFragment,
                 callingPid, callingUid, checkedOptions, suggestedLaunchDisplayArea,
                 request.componentSpecified)) {

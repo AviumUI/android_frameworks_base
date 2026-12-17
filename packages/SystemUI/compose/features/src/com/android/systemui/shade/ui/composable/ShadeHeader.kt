@@ -82,6 +82,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.DeviceFontFamilyName
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -681,6 +682,98 @@ fun QuickSettingsOverlayHeader(viewModel: ShadeHeaderViewModel, modifier: Modifi
     }
 }
 
+/**
+ * Editorial full-bleed header for the Quick Settings shade overlay:
+ * Left: Date -> Expressive Big Clock -> Carrier
+ * Right: Compact Google Toolbar actions -> Google StatusIcons + Battery aligned with Carrier.
+ */
+@Composable
+fun ContentScope.QuickSettingsEditorialHeader(
+    viewModel: ShadeHeaderViewModel,
+    headerElement: ElementKey,
+    statusBarElement: ElementKey,
+    actions: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val view = LocalView.current
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Row(
+        modifier = modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top,
+    ) {
+        // Left editorial column: Date -> Big Clock -> Carrier
+        Column(
+            modifier =
+                Modifier.weight(1f, fill = false).padding(end = 12.dp).element(headerElement),
+            verticalArrangement = Arrangement.Top,
+        ) {
+            Column(
+                modifier =
+                    Modifier.clickable {
+                        onClickWithSound(view, "clock", viewModel::onClockClicked)
+                    }
+            ) {
+                Text(
+                    text = viewModel.clockViewModel.dateTexts.longerDateText,
+                    color = onSurfaceVariant,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                )
+                Text(
+                    text = viewModel.clockViewModel.clockTexts.clockText,
+                    color = onSurface,
+                    style =
+                        TextStyle(
+                            fontSize = 44.sp,
+                            lineHeight = 46.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = (-1.2).sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                    maxLines = 1,
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            ShadeCarrierGroup(viewModel = viewModel, compact = true)
+        }
+
+        // Right column: Top circular Google actions -> Bottom Google status icons + battery
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.Top,
+        ) {
+            actions()
+            Spacer(modifier = Modifier.height(30.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.element(statusBarElement),
+            ) {
+                val paddingEnd = with(LocalDensity.current) { 3.sp.toDp() }
+                StatusIcons(
+                    viewModel = viewModel,
+                    systemStatusIconBlocklistInteractor =
+                        viewModel.emptySystemStatusIconBlocklistInteractor,
+                    useExpandedFormat = false,
+                    modifier = Modifier.padding(end = paddingEnd),
+                    foregroundColor = onSurface.toArgb(),
+                    backgroundColor = Color.Transparent.toArgb(),
+                )
+                BatteryInfo(
+                    viewModel = viewModel,
+                    showIcon = true,
+                    useExpandedFormat = false,
+                    textColor = onSurface,
+                    chipHighlightModel = null,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun ContentScope.QuickSettingsOverlayPrivacyChip(
     viewModel: ShadeHeaderViewModel,
@@ -934,6 +1027,7 @@ private fun CarrierTextWithSubscriptionId(
     textColor: Color,
     inverseTextColor: Color,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val config = LocalConfiguration.current
     val density = LocalDensity.current
@@ -955,7 +1049,14 @@ private fun CarrierTextWithSubscriptionId(
                     }
                 }
         },
-        modifier = modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+        modifier =
+            modifier.then(
+                if (compact) {
+                    Modifier.defaultMinSize(minWidth = 24.dp, minHeight = 20.dp)
+                } else {
+                    Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                }
+            ),
         update = { view ->
             val newConfig = config
             val newDensity = density
@@ -989,7 +1090,11 @@ private fun CarrierTextNoSubscriptionId(
 }
 
 @Composable
-private fun ShadeCarrierGroup(viewModel: ShadeHeaderViewModel, modifier: Modifier = Modifier) {
+private fun ShadeCarrierGroup(
+    viewModel: ShadeHeaderViewModel,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+) {
     if (StatusBarMobileIconKairos.isEnabled) {
         ShadeCarrierGroupKairos(viewModel, modifier)
         return
@@ -1011,6 +1116,7 @@ private fun ShadeCarrierGroup(viewModel: ShadeHeaderViewModel, modifier: Modifie
                         textColor,
                         inverseTextColor,
                         modifier = Modifier.weight(1f, fill = false),
+                        compact = compact,
                     )
                 }
             }

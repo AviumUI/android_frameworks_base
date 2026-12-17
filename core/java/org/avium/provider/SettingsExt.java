@@ -21,13 +21,6 @@ public class SettingsExt {
 
     public static class Secure {
         /**
-         * Per-user JSON map of autostart-blocked packages and their APK signing digests.
-         * @hide
-         */
-        public static final String AVIUM_AUTOSTART_BLOCKED_PACKAGES =
-                "avium_autostart_blocked_packages";
-
-        /**
          * Per-user JSON map of clipboard read/write permission policies.
          * @hide
          */

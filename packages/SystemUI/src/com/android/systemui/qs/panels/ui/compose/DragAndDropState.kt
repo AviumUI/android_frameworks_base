@@ -172,6 +172,89 @@ fun Modifier.dragAndDropTileList(
     )
 }
 
+/**
+ * Registers a paged tile grid container as a single [DragAndDropTarget] so page turns inside a
+ * HorizontalPager never trigger spurious [onExited] removals and drop indices map cleanly back to
+ * global [EditTileListState] indices.
+ */
+@Composable
+fun Modifier.dragAndDropPagedTileList(
+    gridStateProvider: () -> LazyGridState?,
+    contentOffsetProvider: () -> Offset,
+    indexOffsetProvider: () -> Int,
+    emptySpaceTargetIndexProvider: () -> Int,
+    isPagingProvider: () -> Boolean,
+    dragAndDropState: DragAndDropState,
+    onDrop: (TileSpec) -> Unit,
+): Modifier {
+    val currentGridStateProvider by rememberUpdatedState(gridStateProvider)
+    val currentContentOffsetProvider by rememberUpdatedState(contentOffsetProvider)
+    val currentIndexOffsetProvider by rememberUpdatedState(indexOffsetProvider)
+    val currentEmptySpaceTargetIndexProvider by rememberUpdatedState(emptySpaceTargetIndexProvider)
+    val currentIsPagingProvider by rememberUpdatedState(isPagingProvider)
+    val currentOnDrop by rememberUpdatedState(onDrop)
+    val target =
+        remember(dragAndDropState) {
+            object : DragAndDropTarget {
+                override fun onEnded(event: DragAndDropEvent) {
+                    onDropInternal()
+                }
+
+                override fun onExited(event: DragAndDropEvent) {
+                    if (!dragAndDropState.isDraggedCellRemovable) return
+                    dragAndDropState.movedOutOfBounds()
+                }
+
+                override fun onMoved(event: DragAndDropEvent) {
+                    val offset = event.toOffset()
+                    dragAndDropState.onMoved(offset)
+
+                    // Wait for in-flight page turns to settle so mid-scroll page offsets never
+                    // mis-target or jitter-reorder tiles across pages.
+                    if (currentIsPagingProvider()) return
+
+                    val gridState = currentGridStateProvider() ?: return
+                    val relativeDragOffset = offset - currentContentOffsetProvider()
+                    val targetItem =
+                        gridState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
+                            IntRect(item.offset, item.size).toRect().contains(relativeDragOffset)
+                        }
+
+                    if (targetItem != null) {
+                        val globalIndex = currentIndexOffsetProvider() + targetItem.index
+                        dragAndDropState.onTargeting(
+                            globalIndex,
+                            insertAfter(targetItem, relativeDragOffset),
+                        )
+                    } else if (relativeDragOffset.y >= 0f) {
+                        val emptyTarget = currentEmptySpaceTargetIndexProvider()
+                        if (emptyTarget >= 0) {
+                            dragAndDropState.onTargeting(emptyTarget, insertAfter = false)
+                        }
+                    }
+                }
+
+                override fun onDrop(event: DragAndDropEvent): Boolean {
+                    return onDropInternal()
+                }
+
+                private fun onDropInternal(): Boolean {
+                    return dragAndDropState.draggedCell?.let {
+                        currentOnDrop(it.tile.tileSpec)
+                        dragAndDropState.onDrop()
+                        true
+                    } ?: false
+                }
+            }
+        }
+    return dragAndDropTarget(
+        target = target,
+        shouldStartDragAndDrop = { event ->
+            event.mimeTypes().contains(QsDragAndDrop.TILESPEC_MIME_TYPE)
+        },
+    )
+}
+
 private fun DragAndDropEvent.toOffset(): Offset {
     return toAndroidDragEvent().run { Offset(x, y) }
 }

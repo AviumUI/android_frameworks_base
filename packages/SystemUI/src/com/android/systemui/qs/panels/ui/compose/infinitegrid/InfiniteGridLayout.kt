@@ -18,7 +18,15 @@ package com.android.systemui.qs.panels.ui.compose.infinitegrid
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.nonInteractiveScrollbar
@@ -29,7 +37,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.toMutableStateList
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -39,6 +49,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastMap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.animation.scene.ContentScope
+import com.android.compose.modifiers.padding as lambdaPadding
+import com.android.compose.modifiers.thenIf
+import com.android.systemui.common.ui.compose.PagerDots
+import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.grid.ui.compose.VerticalSpannedGrid
 import com.android.systemui.haptics.msdl.qs.TileHapticsViewModel
@@ -46,7 +60,10 @@ import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.qs.panels.shared.model.SizedTileImpl
 import com.android.systemui.qs.panels.ui.compose.EditTileListState
 import com.android.systemui.qs.panels.ui.compose.PaginatableGridLayout
+import com.android.systemui.qs.panels.ui.compose.LocalQsPaginationConfig
+import com.android.systemui.qs.panels.ui.compose.LocalQsWaterfallProgress
 import com.android.systemui.qs.panels.ui.compose.TileListener
+import com.android.systemui.qs.panels.ui.compose.qsWaterfallRow
 import com.android.systemui.qs.panels.ui.compose.bounceableInfo
 import com.android.systemui.qs.panels.ui.viewmodel.BounceableTileViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.DetailsViewModel
@@ -99,34 +116,200 @@ constructor(
         val columns = viewModel.columnsWithMediaViewModel.columns
         val largeTilesSpan = viewModel.columnsWithMediaViewModel.largeSpan
         val largeTiles by viewModel.iconTilesViewModel.largeTilesState
-        // Tiles or largeTiles may be updated while this is composed, so listen to any changes
+        val squishiness by viewModel.squishinessViewModel.squishiness.collectAsStateWithLifecycle()
+        val scope = rememberCoroutineScope()
+        val waterfallProgress = LocalQsWaterfallProgress.current
+        val paginationConfig = LocalQsPaginationConfig.current
+        val columnSpacing = dimensionResource(R.dimen.qs_tile_margin_horizontal)
+        val rowSpacing = dimensionResource(R.dimen.qs_tile_margin_vertical)
+
+        val pages =
+            if (paginationConfig != null) {
+                val maxRows = paginationConfig.maxRowsPerPage
+                remember(tiles, maxRows, *viewModel.pageKeys) {
+                    viewModel.splitIntoPages(tiles, maxRows).ifEmpty { listOf(emptyList()) }
+                }
+            } else {
+                null
+            }
+
+        if (paginationConfig != null && pages != null && pages.size > 1) {
+            val maxRows = paginationConfig.maxRowsPerPage
+            val pagerState = rememberPagerState(initialPage = 0) { pages.size.coerceAtLeast(1) }
+
+            LaunchedEffect(pagerState, paginationConfig.isQsClosedIdle) {
+                snapshotFlow { paginationConfig.isQsClosedIdle() }
+                    .collect { closedIdle ->
+                        if (closedIdle && pagerState.currentPage != 0) {
+                            pagerState.scrollToPage(0)
+                        }
+                    }
+            }
+
+            val edgePadding = QuickSettingsShade.Dimensions.HorizontalPadding
+            // HorizontalPager applies clipScrollableContainer(Orientation.Horizontal) which clips
+            // vertically at +/-30dp (MaxSupportedElevation). Extend its vertical bounds with
+            // negative top/bottom padding + equal contentPadding so whip-in (-110dp) and downward
+            // rubber-band over-pull (+170dp) are never clipped!
+            val topClipAllowance = 120.dp
+            val bottomClipAllowance = 220.dp
+            val tileHeight = dimensionResource(R.dimen.common_tile_default_tile_height)
+            val pageGridHeight = tileHeight * maxRows + rowSpacing * (maxRows - 1)
+
+            Column(modifier = modifier) {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier =
+                        Modifier.sysuiResTag("qs_pager")
+                            .fillMaxWidth()
+                            .lambdaPadding(
+                                start = { -edgePadding.roundToPx() },
+                                end = { -edgePadding.roundToPx() },
+                                top = { -topClipAllowance.roundToPx() },
+                                bottom = { -bottomClipAllowance.roundToPx() },
+                            )
+                            .heightIn(min = pageGridHeight + topClipAllowance + bottomClipAllowance),
+                    contentPadding =
+                        PaddingValues(
+                            start = edgePadding,
+                            end = edgePadding,
+                            top = topClipAllowance,
+                            bottom = bottomClipAllowance,
+                        ),
+                    userScrollEnabled = isAlwaysComposedContentVisible() && (contentKey !is com.android.compose.animation.scene.OverlayKey || layoutState.currentOverlays.any { it == contentKey }),
+                    pageSpacing = 16.dp,
+                    beyondViewportPageCount = 1,
+                    verticalAlignment = Alignment.Top,
+                ) { pageIndex ->
+                    val pageTiles = pages.getOrElse(pageIndex) { emptyList() }
+                    RenderTilesPage(
+                        pageTiles = pageTiles,
+                        columns = columns,
+                        largeTilesSpan = largeTilesSpan,
+                        largeTiles = largeTiles,
+                        squishiness = { squishiness },
+                        columnSpacing = columnSpacing,
+                        rowSpacing = rowSpacing,
+                        waterfallProgress = waterfallProgress,
+                        listening = listening,
+                        enableRevealEffect = enableRevealEffect,
+                        scope = scope,
+                        textFeedbackViewModel = textFeedbackViewModel,
+                        pageModifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                Box(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .padding(top = 12.dp)
+                            .qsWaterfallRow(
+                                rowIndex = (2 + maxRows).coerceAtMost(6),
+                                progressProvider = waterfallProgress,
+                            ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PagerDots(
+                        pagerState = pagerState,
+                        activeColor = MaterialTheme.colorScheme.onSurface,
+                        nonActiveColor =
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                        modifier = Modifier.wrapContentWidth(),
+                        dotSize = 7.dp,
+                        spaceSize = 6.dp,
+                        clickToCyclePages = true,
+                    )
+                }
+            }
+        } else {
+            RenderTilesPage(
+                pageTiles = tiles,
+                columns = columns,
+                largeTilesSpan = largeTilesSpan,
+                largeTiles = largeTiles,
+                squishiness = { squishiness },
+                columnSpacing = columnSpacing,
+                rowSpacing = rowSpacing,
+                waterfallProgress = waterfallProgress,
+                listening = listening,
+                enableRevealEffect = enableRevealEffect,
+                scope = scope,
+                textFeedbackViewModel = textFeedbackViewModel,
+                pageModifier = modifier,
+            )
+        }
+
+        TileListener(tiles, listening)
+    }
+
+    @Composable
+    private fun ContentScope.RenderTilesPage(
+        pageTiles: List<TileViewModel>,
+        columns: Int,
+        largeTilesSpan: Int,
+        largeTiles: Set<TileSpec>,
+        squishiness: () -> Float,
+        columnSpacing: androidx.compose.ui.unit.Dp,
+        rowSpacing: androidx.compose.ui.unit.Dp,
+        waterfallProgress: (() -> Float)?,
+        listening: () -> Boolean,
+        enableRevealEffect: Boolean,
+        scope: kotlinx.coroutines.CoroutineScope,
+        textFeedbackViewModel: TextFeedbackContentViewModel,
+        pageModifier: Modifier,
+    ) {
         val sizedTiles =
-            remember(tiles, largeTiles, largeTilesSpan) {
-                tiles.map {
+            remember(pageTiles, largeTiles, largeTilesSpan) {
+                pageTiles.map {
                     SizedTileImpl(it, if (largeTiles.contains(it.spec)) largeTilesSpan else 1)
                 }
             }
-        val squishiness by viewModel.squishinessViewModel.squishiness.collectAsStateWithLifecycle()
-        val scope = rememberCoroutineScope()
-
         val bounceables =
             remember(sizedTiles) { List(sizedTiles.size) { BounceableTileViewModel() } }
         val spans by remember(sizedTiles) { derivedStateOf { sizedTiles.fastMap { it.width } } }
+        val rowIndices =
+            remember(spans, columns) {
+                var currentRow = 0
+                var currentCol = 0
+                IntArray(spans.size) { i ->
+                    val span = spans[i].coerceAtLeast(1)
+                    if (currentCol + span > columns) {
+                        currentRow++
+                        currentCol = 0
+                    }
+                    val row = currentRow
+                    currentCol += span
+                    if (currentCol >= columns) {
+                        currentRow++
+                        currentCol = 0
+                    }
+                    row
+                }
+            }
         VerticalSpannedGrid(
             columns = columns,
-            columnSpacing = dimensionResource(R.dimen.qs_tile_margin_horizontal),
-            rowSpacing = dimensionResource(R.dimen.qs_tile_margin_vertical),
+            columnSpacing = columnSpacing,
+            rowSpacing = rowSpacing,
             spans = spans,
             keys = { sizedTiles[it].tile.spec },
-            modifier = modifier,
+            modifier = pageModifier,
         ) { spanIndex, column, isFirstInColumn, isLastInColumn ->
             val it = sizedTiles[spanIndex]
+            val tileRowModifier =
+                if (waterfallProgress != null) {
+                    Modifier.qsWaterfallRow(
+                        rowIndex = 2 + rowIndices[spanIndex],
+                        progressProvider = waterfallProgress,
+                    )
+                } else {
+                    Modifier
+                }
 
-            Element(it.tile.spec.toElementKey(enableRevealEffect), Modifier) {
+            Element(it.tile.spec.toElementKey(enableRevealEffect), tileRowModifier) {
                 Tile(
                     tile = it.tile,
                     iconOnly = iconTilesViewModel.isIconTile(it.tile.spec),
-                    squishiness = { squishiness },
+                    squishiness = squishiness,
                     tileHapticsViewModelFactory = tileHapticsViewModelFactory,
                     coroutineScope = scope,
                     bounceableInfo =
@@ -145,8 +328,6 @@ constructor(
                 )
             }
         }
-
-        TileListener(tiles, listening)
     }
 
     @Composable

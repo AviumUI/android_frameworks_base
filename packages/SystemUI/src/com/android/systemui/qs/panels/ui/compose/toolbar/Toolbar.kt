@@ -26,11 +26,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.padding
@@ -83,7 +85,16 @@ fun Toolbar(
     viewModel: ToolbarViewModel,
     isFullyVisible: () -> Boolean,
     modifier: Modifier = Modifier,
+    compactHeaderStyle: Boolean = false,
 ) {
+    if (compactHeaderStyle) {
+        CompactHeaderToolbar(
+            viewModel = viewModel,
+            isFullyVisible = isFullyVisible,
+            modifier = modifier,
+        )
+        return
+    }
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         val securityInfoCollapsed = viewModel.securityInfoShowCollapsed
 
@@ -182,55 +193,143 @@ private fun SharedTransitionScope.StandardToolbarLayout(
 }
 
 @Composable
+private fun CompactHeaderToolbar(
+    viewModel: ToolbarViewModel,
+    isFullyVisible: () -> Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+    val buttonSize = 38.dp
+    val iconSize = 19.dp
+    Row(
+        modifier = modifier.height(buttonSize),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(
+            model = viewModel.userSwitcherViewModel,
+            modifier = Modifier.sysuiResTag("multi_user_switch"),
+            iconColor = Color.Unspecified,
+            useIconColorProtection = true,
+            buttonSize = buttonSize,
+            iconSize = iconSize,
+            borderColor = borderColor,
+        )
+
+        val editModeButtonViewModel =
+            rememberViewModel("Toolbar.Compact") { viewModel.editModeButtonViewModelFactory.create() }
+        EditModeButton(
+            viewModel = editModeButtonViewModel,
+            isVisible = isFullyVisible(),
+            useContainerStyle = true,
+        )
+
+        IconButton(
+            model = viewModel.settingsButtonViewModel,
+            modifier = Modifier.sysuiResTag("settings_button_container"),
+            useIconColorProtection = true,
+            buttonSize = buttonSize,
+            iconSize = iconSize,
+            borderColor = borderColor,
+        )
+
+        if (viewModel.useInlinePowerMenu) {
+            Box {
+                PowerMenuToggleButton(
+                    viewModel = viewModel.powerMenuToggleButtonUiState,
+                    modifier = Modifier.sysuiResTag("pm_lite"),
+                )
+                if (viewModel.isInlinePowerMenuVisible) {
+                    PowerMenu(
+                        viewModelFactory = viewModel.powerMenuViewModelFactory,
+                        onDismiss = viewModel::onPowerMenuDismissed,
+                    )
+                }
+            }
+        } else {
+            IconButton(
+                model = viewModel.powerButtonViewModel,
+                modifier = Modifier.sysuiResTag("pm_lite"),
+                iconColor = MaterialTheme.colorScheme.onErrorContainer,
+                useIconColorProtection = true,
+                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f),
+                buttonSize = buttonSize,
+                iconSize = iconSize,
+                borderColor = borderColor,
+            )
+        }
+    }
+}
+
+@Composable
 private fun IconButton(
     model: FooterActionsButtonViewModel?,
     modifier: Modifier = Modifier,
     iconColor: Color = MaterialTheme.colorScheme.onSurface,
     useIconColorProtection: Boolean = false,
+    containerColor: Color? = null,
+    buttonSize: Dp? = null,
+    iconSize: Dp? = null,
+    borderColor: Color? = null,
 ) {
     if (model == null) {
         return
     }
     val interactionSource = remember { MutableInteractionSource() }
+    val minSize = buttonSize ?: IconButtonDimensions.MinimumSize
+    val bgSize = buttonSize ?: IconButtonDimensions.ColoredBackgroundSize
+    val resolvedIconSize = iconSize ?: IconButtonDimensions.IconSize
     Expandable(
         color = Color.Unspecified,
         shape = CircleShape,
         onClick = model.onClick,
         modifier =
             modifier
-                .sizeIn(
-                    minHeight = IconButtonDimensions.MinimumSize,
-                    minWidth = IconButtonDimensions.MinimumSize,
+                .then(
+                    if (buttonSize != null) {
+                        Modifier.size(buttonSize)
+                    } else {
+                        Modifier.sizeIn(
+                            minHeight = minSize,
+                            minWidth = minSize,
+                        ).aspectRatio(1.0F).wrapContentSize()
+                    }
                 )
                 .semantics { role = Role.Button }
-                .aspectRatio(1.0F)
-                .wrapContentSize()
                 .clip(CircleShape),
         useModifierBasedImplementation = true,
         interactionSource = interactionSource,
     ) {
         val protectionColor =
-            if (useIconColorProtection) {
-                LocalAndroidColorScheme.current.surfaceEffect1
-            } else {
-                Color.Transparent
-            }
+            containerColor
+                ?: if (useIconColorProtection) {
+                    LocalAndroidColorScheme.current.surfaceEffect1
+                } else {
+                    Color.Transparent
+                }
         Box(
             modifier =
-                Modifier.size(IconButtonDimensions.ColoredBackgroundSize)
+                Modifier.size(bgSize)
                     .background(color = protectionColor, shape = CircleShape)
+                    .then(
+                        if (borderColor != null) {
+                            Modifier.border(width = 1.dp, color = borderColor, shape = CircleShape)
+                        } else {
+                            Modifier
+                        }
+                    )
                     .indication(
                         interactionSource,
                         ripple(
                             focusRingShape = CircleShape,
-                            radius = IconButtonDimensions.ColoredBackgroundSize / 2,
+                            radius = bgSize / 2,
                         ),
                     ),
             contentAlignment = Alignment.Center,
         ) {
             ToolbarIcon(
                 icon = model.icon,
-                modifier = Modifier.size(IconButtonDimensions.IconSize),
+                modifier = Modifier.size(resolvedIconSize),
                 tint = iconColor,
             )
         }

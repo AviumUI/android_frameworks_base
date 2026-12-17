@@ -72,6 +72,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridItemScope
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -101,11 +102,13 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -176,6 +179,7 @@ import com.android.compose.theme.LocalAndroidColorScheme
 import com.android.compose.ui.graphics.painter.rememberDrawablePainter
 import com.android.systemui.brightness.ui.compose.BrightnessSliderContent
 import com.android.systemui.common.shared.model.Icon
+import com.android.systemui.common.ui.compose.PagerDots
 import com.android.systemui.common.ui.compose.load
 import com.android.systemui.common.ui.icons.Undo
 import com.android.systemui.compose.modifiers.sysuiResTag
@@ -186,6 +190,8 @@ import com.android.systemui.qs.panels.ui.compose.DragAndDropState
 import com.android.systemui.qs.panels.ui.compose.DragType
 import com.android.systemui.qs.panels.ui.compose.EditTileListState
 import com.android.systemui.qs.panels.ui.compose.EditTileListState.Companion.INVALID_INDEX
+import com.android.systemui.qs.panels.ui.compose.LocalQsPaginationConfig
+import com.android.systemui.qs.panels.ui.compose.dragAndDropPagedTileList
 import com.android.systemui.qs.panels.ui.compose.dragAndDropRemoveZone
 import com.android.systemui.qs.panels.ui.compose.dragAndDropTileList
 import com.android.systemui.qs.panels.ui.compose.dragAndDropTileSource
@@ -228,6 +234,7 @@ import com.android.systemui.qs.panels.ui.viewmodel.InfiniteGridSnapshotViewModel
 import com.android.systemui.qs.pipeline.shared.TileSpec
 import com.android.systemui.qs.shared.model.TileCategory
 import com.android.systemui.qs.shared.model.groupAndSort
+import com.android.systemui.qs.ui.composable.QuickSettingsShade
 import com.android.systemui.res.R
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -350,7 +357,15 @@ fun DefaultEditTileGrid(
                             )
                         }
                     },
-                    modifier = Modifier.statusBarsPadding().then(topBarModifier),
+                    modifier = run {
+                        val isPagedNoScrollbar =
+                            LocalQsPaginationConfig.current != null &&
+                                scrollbarModifierFactory == null
+                        val edgePad = QuickSettingsShade.Dimensions.HorizontalPadding
+                        Modifier.statusBarsPadding()
+                            .thenIf(isPagedNoScrollbar) { Modifier.padding(horizontal = edgePad) }
+                            .then(topBarModifier)
+                    },
                     scrollBehavior = scrollBehavior,
                     collapsibleActions = topBarActions,
                     actions = {
@@ -559,6 +574,8 @@ private fun EditTab(
 
     // Only show available tiles when a drag or placement isn't in progress, OR the drag is within
     // the current tiles grid.
+    val isFullWidthPaged = LocalQsPaginationConfig.current != null
+    val availableGridHorizontalPadding = QuickSettingsShade.Dimensions.HorizontalPadding
     AnimatedAvailableTilesGrid(
         allTiles = allTiles,
         listState = listState,
@@ -568,6 +585,10 @@ private fun EditTab(
         showAvailableTiles =
             !(listState.dragInProgress || selectionState.placementEnabled) ||
                 listState.dragType == DragType.Move,
+        modifier =
+            Modifier.thenIf(isFullWidthPaged) {
+                Modifier.padding(horizontal = availableGridHorizontalPadding)
+            },
     )
 }
 
@@ -839,12 +860,29 @@ private fun RemoveButton(
     }
 }
 
+private data class EditTilePage(
+    val startIndex: Int,
+    val endIndexExclusive: Int,
+    val cells: List<GridCell>,
+)
+
 @Composable
 private fun CurrentTilesGrid(
     listState: EditTileListState,
     selectionState: MutableSelectionState,
     onEditAction: (EditAction) -> Unit,
 ) {
+    val paginationConfig = LocalQsPaginationConfig.current
+    if (paginationConfig != null) {
+        PagedCurrentTilesGrid(
+            listState = listState,
+            selectionState = selectionState,
+            maxRowsPerPage = paginationConfig.editMaxRowsPerPage,
+            onEditAction = onEditAction,
+        )
+        return
+    }
+
     val currentListState by rememberUpdatedState(listState)
     val totalRows = listState.tiles.lastOrNull()?.row ?: 0
     val totalHeight by
@@ -912,6 +950,329 @@ private fun CurrentTilesGrid(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PagedCurrentTilesGrid(
+    listState: EditTileListState,
+    selectionState: MutableSelectionState,
+    maxRowsPerPage: Int,
+    onEditAction: (EditAction) -> Unit,
+) {
+    val currentListState by rememberUpdatedState(listState)
+    val coroutineScope = rememberCoroutineScope()
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val edgePadding = QuickSettingsShade.Dimensions.HorizontalPadding
+    val pageBoxHeight by
+        animateDpAsState(
+            gridHeight(maxRowsPerPage, TileHeight, TileArrangementPadding, CurrentTilesGridPadding),
+            label = "QSEditPagedCurrentTilesGridHeight",
+        )
+
+    val allCells = listState.tiles.toList()
+    val maxRow = allCells.lastOrNull()?.row ?: 0
+    val filledPageCount = (maxRow / maxRowsPerPage) + 1
+    val lastPageRowCount = if (allCells.isEmpty()) 0 else (maxRow % maxRowsPerPage) + 1
+    val showTrailingDragPage = listState.dragInProgress && lastPageRowCount >= maxRowsPerPage
+    val naturalPages = (filledPageCount + if (showTrailingDragPage) 1 else 0).coerceAtLeast(1)
+
+    // Keep peak page count stable throughout an active drag so moving tiles across pages never
+    // collapses the page out from under the user's finger mid-drag.
+    var minDragPages by remember { mutableIntStateOf(1) }
+    LaunchedEffect(listState.dragInProgress, naturalPages) {
+        if (listState.dragInProgress) {
+            if (naturalPages > minDragPages) {
+                minDragPages = naturalPages
+            }
+        } else {
+            minDragPages = 1
+        }
+    }
+    val totalPages = if (listState.dragInProgress) maxOf(naturalPages, minDragPages) else naturalPages
+
+    val pages =
+        List(totalPages) { pageIdx ->
+            val rowStart = pageIdx * maxRowsPerPage
+            val rowEndExclusive = rowStart + maxRowsPerPage
+            val startIdx = allCells.indexOfFirst { it.row in rowStart until rowEndExclusive }
+            if (startIdx == -1) {
+                EditTilePage(
+                    startIndex = allCells.size,
+                    endIndexExclusive = allCells.size,
+                    cells = emptyList(),
+                )
+            } else {
+                var endIdx = startIdx
+                while (endIdx < allCells.size && allCells[endIdx].row < rowEndExclusive) {
+                    endIdx++
+                }
+                EditTilePage(
+                    startIndex = startIdx,
+                    endIndexExclusive = endIdx,
+                    cells = allCells.subList(startIdx, endIdx).toList(),
+                )
+            }
+        }
+
+    val currentPages by rememberUpdatedState(pages)
+    val pagerState = rememberPagerState(initialPage = 0) { currentPages.size.coerceAtLeast(1) }
+
+    // Scroll to the page containing a newly selected tile (e.g., after tapping "+" on an available
+    // tile or performing undo), without snapping back when the user manually swipes between pages.
+    var lastScrolledSelection by remember { mutableStateOf<TileSpec?>(null) }
+    LaunchedEffect(selectionState.selection, allCells.size, listState.dragInProgress) {
+        val selected = selectionState.selection
+        if (selected == null || listState.dragInProgress) return@LaunchedEffect
+        if (selected == lastScrolledSelection) return@LaunchedEffect
+        val selectedCell =
+            allCells.firstOrNull { it is TileGridCell && it.tile.tileSpec == selected }
+        if (selectedCell != null) {
+            lastScrolledSelection = selected
+            val targetPage = (selectedCell.row / maxRowsPerPage).coerceIn(0, currentPages.lastIndex)
+            if (targetPage != pagerState.settledPage) {
+                coroutineScope.launch { pagerState.animateScrollToPage(targetPage) }
+            }
+        }
+    }
+
+    val pageGridStates = remember { mutableMapOf<Int, LazyGridState>() }
+    val pageOffsets = remember { mutableMapOf<Int, Offset>() }
+    var pagerBoxOffset by remember { mutableStateOf(Offset.Zero) }
+    var pagerBoxWidthPx by remember { mutableIntStateOf(0) }
+    var pagerBoxHeightPx by remember { mutableIntStateOf(0) }
+    var isAutoPaging by remember { mutableStateOf(false) }
+
+    // Auto-flip page when holding a dragged tile near the left or right edge of the box.
+    // Use a generous 68dp zone (comfortably clear of system back gesture) and run
+    // animateScrollToPage on coroutineScope so mid-scroll state changes NEVER cancel it halfway!
+    val edgeThresholdPx = with(LocalDensity.current) { (edgePadding + 28.dp).toPx() }
+    val dragEdgeDirection by
+        remember(pagerState, edgeThresholdPx) {
+            derivedStateOf {
+                if (!listState.dragInProgress || pagerBoxWidthPx <= 0) {
+                    0
+                } else {
+                    val pos = listState.draggedPosition
+                    if (!pos.isSpecified) {
+                        0
+                    } else {
+                        val relX = pos.x - pagerBoxOffset.x
+                        val relY = pos.y - pagerBoxOffset.y
+                        val insideVertical =
+                            relY >= -edgeThresholdPx && relY <= pagerBoxHeightPx + edgeThresholdPx
+                        when {
+                            !insideVertical -> 0
+                            relX < edgeThresholdPx && pagerState.settledPage > 0 -> -1
+                            relX > pagerBoxWidthPx - edgeThresholdPx &&
+                                pagerState.settledPage < pagerState.pageCount - 1 -> 1
+                            else -> 0
+                        }
+                    }
+                }
+            }
+        }
+    LaunchedEffect(dragEdgeDirection, listState.dragInProgress, isAutoPaging) {
+        if (!listState.dragInProgress || dragEdgeDirection == 0 || isAutoPaging) {
+            return@LaunchedEffect
+        }
+        delay(350L)
+        val targetPage =
+            (pagerState.settledPage + dragEdgeDirection).coerceIn(0, pagerState.pageCount - 1)
+        if (targetPage != pagerState.settledPage) {
+            isAutoPaging = true
+            coroutineScope.launch {
+                try {
+                    pagerState.animateScrollToPage(targetPage)
+                } finally {
+                    isAutoPaging = false
+                }
+            }
+        }
+    }
+
+    // Safety net: ensure pager always settles cleanly onto a full page after drag ends.
+    LaunchedEffect(listState.dragInProgress) {
+        if (!listState.dragInProgress && pagerState.currentPageOffsetFraction != 0f) {
+            val settleTarget = pagerState.currentPage.coerceIn(0, pagerState.pageCount - 1)
+            pagerState.animateScrollToPage(settleTarget)
+        }
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Box(
+            modifier =
+                Modifier.fillMaxWidth()
+                    .onGloballyPositioned { coordinates ->
+                        pagerBoxOffset = coordinates.positionInRoot()
+                        pagerBoxWidthPx = coordinates.size.width
+                        pagerBoxHeightPx = coordinates.size.height
+                    }
+                    .dragAndDropPagedTileList(
+                        gridStateProvider = { pageGridStates[pagerState.settledPage] },
+                        contentOffsetProvider = {
+                            pageOffsets[pagerState.settledPage] ?: pagerBoxOffset
+                        },
+                        indexOffsetProvider = {
+                            currentPages.getOrNull(pagerState.settledPage)?.startIndex
+                                ?: currentListState.tiles.size
+                        },
+                        emptySpaceTargetIndexProvider = {
+                            val activePage = currentPages.getOrNull(pagerState.settledPage)
+                            val draggedSpec = currentListState.draggedCell?.tile?.tileSpec
+                            if (activePage == null) {
+                                -1
+                            } else {
+                                val lastTileCell =
+                                    activePage.cells.lastOrNull { it is TileGridCell }
+                                        as? TileGridCell
+                                if (draggedSpec != null && lastTileCell?.tile?.tileSpec == draggedSpec) {
+                                    -1
+                                } else {
+                                    activePage.endIndexExclusive
+                                }
+                            }
+                        },
+                        isPagingProvider = { isAutoPaging || pagerState.isScrollInProgress },
+                        dragAndDropState = listState,
+                    ) { spec ->
+                        onEditAction(EditAction.SetTiles(currentListState.tileSpecs()))
+                        selectionState.select(spec)
+                    }
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .sysuiResTag(CURRENT_TILES_GRID_TEST_TAG),
+                contentPadding = PaddingValues(horizontal = edgePadding),
+                pageSpacing = 12.dp,
+                userScrollEnabled = !listState.dragInProgress && pages.size > 1,
+                beyondViewportPageCount = 1,
+                verticalAlignment = Alignment.Top,
+            ) { pageIndex ->
+                val page = pages.getOrElse(pageIndex) {
+                    EditTilePage(allCells.size, allCells.size, emptyList())
+                }
+                val pageGridState = rememberLazyGridState()
+                DisposableEffect(pageIndex, pageGridState) {
+                    pageGridStates[pageIndex] = pageGridState
+                    onDispose {
+                        if (pageGridStates[pageIndex] === pageGridState) {
+                            pageGridStates.remove(pageIndex)
+                            pageOffsets.remove(pageIndex)
+                        }
+                    }
+                }
+
+                TileLazyGrid(
+                    state = pageGridState,
+                    columns = GridCells.Fixed(listState.columns),
+                    contentPadding = PaddingValues(CurrentTilesGridPadding),
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .height { pageBoxHeight.roundToPx() }
+                            .border(
+                                width = 2.dp,
+                                color = primaryColor,
+                                shape = RoundedCornerShape(GridBackgroundCornerRadius),
+                            )
+                            .onGloballyPositioned { coordinates ->
+                                pageOffsets[pageIndex] = coordinates.positionInRoot()
+                            }
+                            .drawBehind {
+                                drawRoundRect(
+                                    primaryColor,
+                                    cornerRadius = CornerRadius(GridBackgroundCornerRadius.toPx()),
+                                    alpha = .15f,
+                                )
+                            }
+                            .semantics {
+                                collectionInfo =
+                                    CollectionInfo(rowCount = 1, columnCount = listState.tilesCount)
+                            },
+                ) {
+                    EditTiles(
+                        listState = listState,
+                        selectionState = selectionState,
+                        gridState = pageGridState,
+                        coroutineScope = coroutineScope,
+                        onRemoveTile = { onEditAction(EditAction.RemoveTile(it)) },
+                        cells = page.cells,
+                        indexOffset = page.startIndex,
+                    ) { resizingOperation ->
+                        when (resizingOperation) {
+                            is TemporaryResizeOperation -> {
+                                val prevPage =
+                                    currentListState.tiles
+                                        .firstOrNull {
+                                            it is TileGridCell &&
+                                                it.tile.tileSpec == resizingOperation.spec
+                                        }
+                                        ?.let { it.row / maxRowsPerPage }
+                                currentListState.resizeTile(
+                                    resizingOperation.spec,
+                                    resizingOperation.toIcon,
+                                )
+                                val newPage =
+                                    currentListState.tiles
+                                        .firstOrNull {
+                                            it is TileGridCell &&
+                                                it.tile.tileSpec == resizingOperation.spec
+                                        }
+                                        ?.let { it.row / maxRowsPerPage }
+                                if (prevPage != null && newPage != null && prevPage != newPage) {
+                                    val isIcon =
+                                        resizingOperation.spec !in currentListState.largeTilesSpecs
+                                    if (isIcon != resizingOperation.toIcon) {
+                                        onEditAction(
+                                            EditAction.ResizeTile(
+                                                resizingOperation.spec,
+                                                resizingOperation.toIcon,
+                                            )
+                                        )
+                                    }
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(
+                                            newPage.coerceIn(0, pagerState.pageCount - 1)
+                                        )
+                                    }
+                                }
+                            }
+                            is FinalResizeOperation -> {
+                                with(resizingOperation) {
+                                    val isIcon = spec !in listState.largeTilesSpecs
+                                    if (isIcon != toIcon) {
+                                        onEditAction(EditAction.ResizeTile(spec, toIcon))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+        }
+
+        if (pages.size > 1) {
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                PagerDots(
+                    pagerState = pagerState,
+                    activeColor = MaterialTheme.colorScheme.primary,
+                    nonActiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.wrapContentWidth(),
+                    dotSize = 7.dp,
+                    spaceSize = 6.dp,
+                    clickToCyclePages = true,
+                )
             }
         }
     }
@@ -1094,14 +1455,17 @@ fun LazyGridScope.EditTiles(
     gridState: LazyGridState,
     coroutineScope: CoroutineScope,
     onRemoveTile: (TileSpec) -> Unit,
+    cells: List<GridCell> = listState.tiles,
+    indexOffset: Int = 0,
     onResize: (operation: ResizeOperation) -> Unit,
 ) {
     itemsIndexed(
-        items = listState.tiles,
-        key = { index, item -> item.key(index) },
+        items = cells,
+        key = { index, item -> item.key(indexOffset + index) },
         span = { _, item -> item.span },
         contentType = { _, _ -> TileType },
     ) { index, cell ->
+        val globalIndex = indexOffset + index
         when (cell) {
             is TileGridCell ->
                 if (listState.isMoving(cell.tile.tileSpec)) {
@@ -1118,7 +1482,7 @@ fun LazyGridScope.EditTiles(
                 } else {
                     TileGridCell(
                         cell = cell,
-                        index = index,
+                        index = globalIndex,
                         dragAndDropState = listState,
                         selectionState = selectionState,
                         gridState = gridState,
@@ -1138,7 +1502,7 @@ fun LazyGridScope.EditTiles(
                                 indication = null,
                                 onClickLabel = placeTileLabel,
                             ) {
-                                selectionState.onTap(index)
+                                selectionState.onTap(globalIndex)
                             }
                             .semantics { contentDescription = placeTileLabel }
                     }

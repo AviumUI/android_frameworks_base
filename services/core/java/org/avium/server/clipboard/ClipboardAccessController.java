@@ -100,12 +100,6 @@ public class ClipboardAccessController extends SystemService {
     private static final String PERMISSION_PACKAGE = "org.avium.permission";
     private static final String APPROVAL_ACTIVITY =
             "org.avium.permission.ui.clipboard.ClipboardApprovalActivity";
-    private static final String LIVE_NOTIF_RECEIVER =
-            "org.avium.permission.ui.clipboard.ClipboardLiveNotificationReceiver";
-    private static final String ACTION_SHOW_REPEATED_DENY_LIVE_NOTIFICATION =
-            "org.avium.permission.action.SHOW_CLIPBOARD_LIVE_NOTIFICATION";
-    private static final String ACTION_CANCEL_REPEATED_DENY_LIVE_NOTIFICATION =
-            "org.avium.permission.action.CANCEL_CLIPBOARD_LIVE_NOTIFICATION";
     private static final String LOG_FILE_NAME = "avium_clipboard_logs.json";
 
     private static final int MAX_LOG_ENTRIES = 500;
@@ -884,52 +878,10 @@ public class ClipboardAccessController extends SystemService {
         return false;
     }
 
-    private void sendLiveNotificationBroadcast(
-            @UserIdInt int userId,
-            @NonNull String pkg,
-            int op,
-            int tempMinutes,
-            boolean show) {
-        mHandler.post(() -> {
-            final long token = Binder.clearCallingIdentity();
-            try {
-                int notifUserId = userId;
-                final UserManager um = getContext().getSystemService(UserManager.class);
-                if (um != null) {
-                    final UserHandle parent = um.getProfileParent(UserHandle.of(userId));
-                    if (parent != null) {
-                        notifUserId = parent.getIdentifier();
-                    }
-                }
-                final Intent intent = new Intent(show
-                        ? ACTION_SHOW_REPEATED_DENY_LIVE_NOTIFICATION
-                        : ACTION_CANCEL_REPEATED_DENY_LIVE_NOTIFICATION);
-                intent.setComponent(new ComponentName(PERMISSION_PACKAGE, LIVE_NOTIF_RECEIVER));
-                intent.addFlags(Intent.FLAG_RECEIVER_INCLUDE_BACKGROUND
-                        | Intent.FLAG_RECEIVER_FOREGROUND);
-                intent.putExtra(EXTRA_PACKAGE_NAME, pkg);
-                intent.putExtra(EXTRA_USER_ID, userId);
-                intent.putExtra(EXTRA_OP, op);
-                if (show) {
-                    intent.putExtra(EXTRA_TEMP_MINUTES, tempMinutes);
-                }
-                getContext().sendBroadcastAsUser(
-                        intent,
-                        UserHandle.of(notifUserId),
-                        Manifest.permission.WRITE_SECURE_SETTINGS);
-            } catch (RuntimeException e) {
-                Slog.w(TAG, "Unable to send clipboard live notification broadcast for " + pkg, e);
-            } finally {
-                Binder.restoreCallingIdentity(token);
-            }
-        });
-    }
-
     private void maybeLaunchApprovalPrompt(
             @UserIdInt int userId, @NonNull String pkg, int op, long nowElapsed) {
         final String key = opKey(userId, pkg, op);
         final int tempMinutes;
-        boolean escalateToLiveNotification = false;
         synchronized (mLock) {
             final Long cooldownUntil = mDenyCooldowns.get(key);
             if (cooldownUntil != null && nowElapsed < cooldownUntil) {
@@ -942,16 +894,12 @@ public class ClipboardAccessController extends SystemService {
                 }
                 // Previous prompt expired without a choice; count as unanswered.
                 mActivePrompts.remove(key);
-                escalateToLiveNotification = recordUnansweredPromptLocked(key, nowElapsed);
+                if (recordUnansweredPromptLocked(key, nowElapsed)) {
+                    return;
+                }
             }
             tempMinutes = mTempDurationMinutes.get(userId, DEFAULT_TEMP_DURATION_MINUTES);
-            if (!escalateToLiveNotification) {
-                mActivePrompts.put(key, nowElapsed);
-            }
-        }
-        if (escalateToLiveNotification) {
-            sendLiveNotificationBroadcast(userId, pkg, op, tempMinutes, true);
-            return;
+            mActivePrompts.put(key, nowElapsed);
         }
 
         mHandler.post(() -> {
@@ -1404,7 +1352,6 @@ public class ClipboardAccessController extends SystemService {
                     synchronized (mLock) {
                         mRules.put(resolved, nextMap);
                     }
-                    sendLiveNotificationBroadcast(resolved, packageName, op, 0, false);
                 }
                 return saved;
             } finally {
@@ -1422,15 +1369,9 @@ public class ClipboardAccessController extends SystemService {
             }
             final String key = opKey(resolved, packageName, op);
             final long nowElapsed = SystemClock.elapsedRealtime();
-            final boolean escalate;
-            final int tempMinutes;
             synchronized (mLock) {
                 mActivePrompts.remove(key);
-                escalate = recordUnansweredPromptLocked(key, nowElapsed);
-                tempMinutes = mTempDurationMinutes.get(resolved, DEFAULT_TEMP_DURATION_MINUTES);
-            }
-            if (escalate) {
-                sendLiveNotificationBroadcast(resolved, packageName, op, tempMinutes, true);
+                recordUnansweredPromptLocked(key, nowElapsed);
             }
         }
 

@@ -81,16 +81,25 @@ class PopUpViewTransitionAnimationAdapter {
                     ", mMatrix=" + mTransformation.getMatrix() +
                     ", getAlpha()=" + mTransformation.getAlpha());
         }
-        if (mAnimation.getDuration() > 0) {
-            final float interpolation = mAnimation.getInterpolator().getInterpolation(
-                    (float) (currentPlayTime - mAnimation.getStartTime() - mAnimation.getStartOffset())
-                    / mAnimation.getDuration());
-            final float cornerRadius = mChange.hasFlags(FLAG_LAUNCH_POP_UP_VIEW_FROM_RECENTS)
-                    ? mChange.mPopUpView.mEndCornerRadius
-                    : mChange.mPopUpView.mStartCornerRadius
-                            + (mChange.mPopUpView.mEndCornerRadius
-                                    - mChange.mPopUpView.mStartCornerRadius) * interpolation;
-            t.setCornerRadius(mLeash, cornerRadius);
+        final long duration = mAnimation.getDuration();
+        final float interpolation;
+        if (duration > 0) {
+            final long startTime = mAnimation.getStartTime() >= 0L ? mAnimation.getStartTime() : 0L;
+            final float rawProgress = Math.max(0.0f, Math.min(1.0f,
+                    (float) (currentPlayTime - startTime - mAnimation.getStartOffset()) / duration));
+            interpolation = mAnimation.getInterpolator() != null
+                    ? mAnimation.getInterpolator().getInterpolation(rawProgress)
+                    : rawProgress;
+        } else {
+            interpolation = 1.0f;
+        }
+        final float cornerRadius = mChange.hasFlags(FLAG_LAUNCH_POP_UP_VIEW_FROM_RECENTS)
+                ? mChange.mPopUpView.mEndCornerRadius
+                : mChange.mPopUpView.mStartCornerRadius
+                        + (mChange.mPopUpView.mEndCornerRadius
+                                - mChange.mPopUpView.mStartCornerRadius) * interpolation;
+        t.setCornerRadius(mLeash, Math.max(0.0f, cornerRadius));
+        if (mChange.mPopUpView.mWindowCrop != null && !mChange.mPopUpView.mWindowCrop.isEmpty()) {
             t.setWindowCrop(mLeash, mChange.mPopUpView.mWindowCrop);
         }
     }
@@ -155,8 +164,8 @@ class PopUpViewTransitionAnimationAdapter {
             mVecs[2] = 0.0f;
             mVecs[3] = 1.0f;
             mTransformation.getMatrix().mapVectors(mVecs);
-            mVecs[0] = 1.0f / mVecs[0];
-            mVecs[3] = 1.0f / mVecs[3];
+            mVecs[0] = Math.abs(mVecs[0]) > 1e-4f ? (1.0f / mVecs[0]) : 1.0f;
+            mVecs[3] = Math.abs(mVecs[3]) > 1e-4f ? (1.0f / mVecs[3]) : 1.0f;
 
             final Rect clipRect = mTransformation.getClipRect();
             mRect.left = (int) (clipRect.left * mVecs[0] + 0.5f);
@@ -164,6 +173,20 @@ class PopUpViewTransitionAnimationAdapter {
             mRect.top = (int) (clipRect.top * mVecs[3] + 0.5f);
             mRect.bottom = (int) (clipRect.bottom * mVecs[3] + 0.5f);
             t.setCrop(mLeash, mRect);
+
+            if (mChange.mPopUpView != null) {
+                final long duration = mAnimation.getDuration();
+                final float rawProgress = duration > 0
+                        ? Math.max(0.0f, Math.min(1.0f, (float) currentPlayTime / duration))
+                        : 1.0f;
+                final float interp = mAnimation.getInterpolator() != null
+                        ? mAnimation.getInterpolator().getInterpolation(rawProgress)
+                        : rawProgress;
+                final float cornerRadius = mChange.mPopUpView.mStartCornerRadius
+                        + (mChange.mPopUpView.mEndCornerRadius
+                                - mChange.mPopUpView.mStartCornerRadius) * interp;
+                t.setCornerRadius(mLeash, Math.max(0.0f, cornerRadius));
+            }
         }
     }
 }

@@ -20,6 +20,7 @@ import android.os.IBinder;
 import android.util.Slog;
 import android.view.Choreographer;
 import android.view.SurfaceControl;
+import android.view.animation.LinearInterpolator;
 import android.window.TransitionInfo;
 
 import java.util.ArrayList;
@@ -51,21 +52,30 @@ class PopUpViewTransitionAnimationRunner {
             SurfaceControl.Transaction endT, Runnable runnable) {
         final List<PopUpViewTransitionAnimationAdapter> adapters = createAnimationAdapters(info, startT);
         final ValueAnimator valueAnimator = ValueAnimator.ofFloat(0.0f, 1.0f);
+        valueAnimator.setInterpolator(new LinearInterpolator());
         long maxDurationHint = 0;
         if (!adapters.isEmpty()) {
             for (PopUpViewTransitionAnimationAdapter adapter : adapters) {
                 maxDurationHint = Math.max(maxDurationHint, adapter.getDurationHint());
             }
+            final boolean[] skippedInitialZeroFrame = {false};
             valueAnimator.addUpdateListener(anim -> {
-                final SurfaceControl.Transaction t = new SurfaceControl.Transaction();
-                t.setFrameTimelineVsync(Choreographer.getInstance().getVsyncId());
-                for (PopUpViewTransitionAnimationAdapter adapter : adapters) {
-                    if (DEBUG_POP_UP) {
-                        Slog.d(TAG, "onAnimationUpdate, adapter=" + adapter);
-                    }
-                    adapter.onAnimationUpdate(t, valueAnimator.getCurrentPlayTime());
+                final long playTime = valueAnimator.getCurrentPlayTime();
+                if (!skippedInitialZeroFrame[0] && playTime == 0L) {
+                    skippedInitialZeroFrame[0] = true;
+                    return;
                 }
-                t.apply();
+                skippedInitialZeroFrame[0] = true;
+                try (SurfaceControl.Transaction t = new SurfaceControl.Transaction()) {
+                    t.setFrameTimelineVsync(Choreographer.getInstance().getVsyncId());
+                    for (PopUpViewTransitionAnimationAdapter adapter : adapters) {
+                        if (DEBUG_POP_UP) {
+                            Slog.d(TAG, "onAnimationUpdate, adapter=" + adapter);
+                        }
+                        adapter.onAnimationUpdate(t, playTime);
+                    }
+                    t.apply();
+                }
             });
             prepareForFirstFrame(startT, adapters);
         }

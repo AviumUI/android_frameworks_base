@@ -18,12 +18,18 @@ package com.android.systemui.qs.panels.ui.compose.toolbar
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
@@ -40,7 +46,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
@@ -63,6 +71,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import com.android.compose.lifecycle.DisposableEffectWithLifecycle
+import com.android.compose.theme.LocalAndroidColorScheme
 import com.android.systemui.Flags
 import com.android.systemui.common.ui.icons.Dashboard2Edit
 import com.android.systemui.compose.modifiers.sysuiResTag
@@ -79,6 +88,7 @@ fun EditModeButton(
     viewModel: EditModeButtonViewModel,
     modifier: Modifier = Modifier,
     isVisible: Boolean = true,
+    useContainerStyle: Boolean = false,
 ) {
     if (!viewModel.isEditButtonVisible) {
         return
@@ -179,14 +189,52 @@ fun EditModeButton(
             IconButton(
                 onClick = viewModel::onButtonClick,
                 interactionSource = interactionSource,
-                shape = RoundedCornerShape(CornerSize(28.dp)),
-                modifier = Modifier.sysuiResTag("qs_edit_mode_button"),
+                shape = if (useContainerStyle) CircleShape else RoundedCornerShape(CornerSize(28.dp)),
+                colors =
+                    if (useContainerStyle) {
+                        IconButtonDefaults.iconButtonColors(
+                            containerColor = Color.Transparent,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        )
+                    } else {
+                        IconButtonDefaults.iconButtonColors()
+                    },
+                modifier =
+                    Modifier.sysuiResTag("qs_edit_mode_button")
+                        .then(if (useContainerStyle) Modifier.size(38.dp) else Modifier),
             ) {
-                Icon(
-                    imageVector = Dashboard2Edit,
-                    contentDescription =
-                        stringResource(id = R.string.accessibility_quick_settings_edit),
-                )
+                if (useContainerStyle) {
+                    Box(
+                        modifier =
+                            Modifier.size(38.dp)
+                                .background(
+                                    color = LocalAndroidColorScheme.current.surfaceEffect1,
+                                    shape = CircleShape,
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color =
+                                        MaterialTheme.colorScheme.outlineVariant.copy(
+                                            alpha = 0.25f
+                                        ),
+                                    shape = CircleShape,
+                                ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Dashboard2Edit,
+                            contentDescription =
+                                stringResource(id = R.string.accessibility_quick_settings_edit),
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                } else {
+                    Icon(
+                        imageVector = Dashboard2Edit,
+                        contentDescription =
+                            stringResource(id = R.string.accessibility_quick_settings_edit),
+                    )
+                }
             }
         }
     }

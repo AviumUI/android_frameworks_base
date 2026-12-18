@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "1e8df6b1_34614f5b",
+        "filename": "services/core/java/com/android/server/wm/DisplayContent.java",
+        "patchSetId": 1
+      },
+      "lineNbr": 4170,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T07:42:25Z",
+      "side": 1,
+      "message": "此处在 `mFocusedApp \u003d newFocus`（L4171）之前传入了 `mFocusedApp`，导致传给 `onAppFocusChanged(newFocus, newTask)` 的实参为旧焦点 Activity（或 `null`）而非 `newFocus`。请改为传入 `newFocus`，或将该调用移回 `mFocusedApp \u003d newFocus` 之后。",
+      "revId": "6b39a7c9128a166bea8f9963138c08e81758dd39",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "e7fa8f4d_b42ebd4b",
+        "filename": "services/core/java/com/android/server/wm/PopUpViewWmBridgeImpl.java",
+        "patchSetId": 1
+      },
+      "lineNbr": 727,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T07:42:25Z",
+      "side": 1,
+      "message": "AOSP 16 QPR2 的 `WindowManagerService` 不存在 2 参数 `windowForClient(Session, IWindow)`（该签名来自 AOSP 17 QPR2），此处会导致编译失败。请改为 `mWms.windowForClientLocked((Session) sessionObj, window, false)`。",
+      "revId": "6b39a7c9128a166bea8f9963138c08e81758dd39",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

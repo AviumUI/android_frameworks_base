@@ -148,6 +148,7 @@ private class SceneTransitionsBuilderImpl : SceneTransitionsBuilder {
             distance = impl.distance,
             intrinsicDirection = impl.intrinsicDirection,
             transformationMatchers = impl.transformationMatchers,
+            minHideDurationMillis = impl.minHideDurationMillis,
         )
     }
 }
@@ -235,6 +236,7 @@ internal abstract class BaseTransitionBuilderImpl : BaseTransitionBuilder {
 internal class TransitionBuilderImpl(override val transition: TransitionState.Transition) :
     BaseTransitionBuilderImpl(), TransitionBuilder {
     override var spec: AnimationSpec<Float>? = null
+    override var minHideDurationMillis: Long = 0L
     override var distance: UserActionDistance? = null
     override var cuj: Int? = null
     override var cujTag: String? = null

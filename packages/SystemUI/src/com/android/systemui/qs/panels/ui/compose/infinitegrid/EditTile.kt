@@ -186,6 +186,9 @@ import com.android.systemui.qs.panels.ui.compose.DragAndDropState
 import com.android.systemui.qs.panels.ui.compose.DragType
 import com.android.systemui.qs.panels.ui.compose.EditTileListState
 import com.android.systemui.qs.panels.ui.compose.EditTileListState.Companion.INVALID_INDEX
+import androidx.compose.ui.platform.LocalContext
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks
+import com.android.systemui.qs.panels.ui.compose.LocalQsPaginationConfig
 import com.android.systemui.qs.panels.ui.compose.dragAndDropRemoveZone
 import com.android.systemui.qs.panels.ui.compose.dragAndDropTileList
 import com.android.systemui.qs.panels.ui.compose.dragAndDropTileSource
@@ -228,9 +231,9 @@ import com.android.systemui.qs.panels.ui.viewmodel.InfiniteGridSnapshotViewModel
 import com.android.systemui.qs.pipeline.shared.TileSpec
 import com.android.systemui.qs.shared.model.TileCategory
 import com.android.systemui.qs.shared.model.groupAndSort
+import com.android.systemui.qs.ui.composable.QuickSettingsShade
 import com.android.systemui.res.R
 import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -238,6 +241,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 object TileType
@@ -350,7 +354,15 @@ fun DefaultEditTileGrid(
                             )
                         }
                     },
-                    modifier = Modifier.statusBarsPadding().then(topBarModifier),
+                    modifier = run {
+                        val isPagedNoScrollbar =
+                            LocalQsPaginationConfig.current != null &&
+                                scrollbarModifierFactory == null
+                        val edgePad = QuickSettingsShade.Dimensions.HorizontalPadding
+                        Modifier.statusBarsPadding()
+                            .thenIf(isPagedNoScrollbar) { Modifier.padding(horizontal = edgePad) }
+                            .then(topBarModifier)
+                    },
                     scrollBehavior = scrollBehavior,
                     collapsibleActions = topBarActions,
                     actions = {
@@ -361,19 +373,29 @@ fun DefaultEditTileGrid(
                             enter = fadeIn(),
                             exit = fadeOut(),
                         ) {
+                            val topBarContext = LocalContext.current
+                            val shadeProvider = AviumShadeHooks.provider
                             RemoveButton(
                                 enabled =
-                                    selectionState.selection?.let { isTileRemovable(it) } ?: false
+                                    selectionState.selection?.let {
+                                        (shadeProvider?.isWidgetSpec(it) == true) ||
+                                            isTileRemovable(it)
+                                    } ?: false
                             ) {
                                 selectionState.selection?.let { currentSelection ->
-                                    // Auto-select an adjacent tile when removing the selection,
-                                    // prioritizing the next tile and falling back to the
-                                    // previous
-                                    // tile
-                                    listState
-                                        .findNeighboringTile(currentSelection)
-                                        ?.let(selectionState::select)
-                                    onEditAction(EditAction.RemoveTile(currentSelection))
+                                    if (shadeProvider?.isWidgetSpec(currentSelection) == true) {
+                                        selectionState.unSelect()
+                                        shadeProvider.removeWidget(topBarContext, currentSelection)
+                                    } else {
+                                        listState
+                                            .findNeighboringTile(currentSelection)
+                                            ?.let(selectionState::select)
+                                        shadeProvider?.removeRegularTile(
+                                            topBarContext,
+                                            currentSelection.spec,
+                                        )
+                                        onEditAction(EditAction.RemoveTile(currentSelection))
+                                    }
                                 }
                             }
                         }
@@ -559,6 +581,19 @@ private fun EditTab(
 
     // Only show available tiles when a drag or placement isn't in progress, OR the drag is within
     // the current tiles grid.
+    val isFullWidthPaged = LocalQsPaginationConfig.current != null
+    val availableGridHorizontalPadding = QuickSettingsShade.Dimensions.HorizontalPadding
+    val showAvailableForWidgets =
+        !(listState.dragInProgress || selectionState.placementEnabled) ||
+            listState.dragType == DragType.Move
+    val shadeProvider = AviumShadeHooks.provider
+    if (isFullWidthPaged && showAvailableForWidgets && shadeProvider != null) {
+        shadeProvider.RenderAvailableModularWidgetsCard(
+            columns = listState.columns,
+            selectionState = selectionState,
+            modifier = Modifier.padding(horizontal = availableGridHorizontalPadding),
+        )
+    }
     AnimatedAvailableTilesGrid(
         allTiles = allTiles,
         listState = listState,
@@ -568,6 +603,10 @@ private fun EditTab(
         showAvailableTiles =
             !(listState.dragInProgress || selectionState.placementEnabled) ||
                 listState.dragType == DragType.Move,
+        modifier =
+            Modifier.thenIf(isFullWidthPaged) {
+                Modifier.padding(horizontal = availableGridHorizontalPadding)
+            },
     )
 }
 
@@ -655,15 +694,16 @@ private fun NavBarInsetScrollZone(modifier: Modifier = Modifier, content: @Compo
 private fun AutoSelectTiles(listState: EditTileListState, selectionState: MutableSelectionState) {
     val specs = listState.tileSpecs()
     val selection = selectionState.selection
+    val isActiveWidget = AviumShadeHooks.provider?.rememberIsActiveWidgetSpec(selection) ?: false
 
-    LaunchedEffect(listState.dragInProgress, selection, specs) {
+    LaunchedEffect(listState.dragInProgress, selection, specs, isActiveWidget) {
         // Avoid changing the selection while a drag is in progress
         if (listState.dragInProgress) return@LaunchedEffect
 
         // Select the first tile if:
         // - Nothing is selected
         // - The selection was removed
-        val selectFirstTile = selection == null || selection !in specs
+        val selectFirstTile = selection == null || (!isActiveWidget && selection !in specs)
 
         if (selectFirstTile) {
             // Debounce specs updates
@@ -845,6 +885,18 @@ private fun CurrentTilesGrid(
     selectionState: MutableSelectionState,
     onEditAction: (EditAction) -> Unit,
 ) {
+    val paginationConfig = LocalQsPaginationConfig.current
+    val shadeProvider = AviumShadeHooks.provider
+    if (paginationConfig != null && shadeProvider != null) {
+        shadeProvider.RenderModularPagedEditGrid(
+            listState = listState,
+            selectionState = selectionState,
+            maxRowsPerPage = paginationConfig.editMaxRowsPerPage,
+            onEditAction = onEditAction,
+        )
+        return
+    }
+
     val currentListState by rememberUpdatedState(listState)
     val totalRows = listState.tiles.lastOrNull()?.row ?: 0
     val totalHeight by
@@ -1070,7 +1122,7 @@ private fun AvailableTileGrid(
     }
 }
 
-private fun gridHeight(rows: Int, tileHeight: Dp, tilePadding: Dp, gridPadding: Dp): Dp {
+fun gridHeight(rows: Int, tileHeight: Dp, tilePadding: Dp, gridPadding: Dp): Dp {
     return ((tileHeight + tilePadding) * rows) + gridPadding * 2
 }
 
@@ -1149,7 +1201,7 @@ fun LazyGridScope.EditTiles(
 }
 
 @Composable
-private fun rememberTileState(
+fun rememberTileState(
     tile: EditTileViewModel,
     selectionState: MutableSelectionState,
 ): State<TileState> {
@@ -1721,7 +1773,7 @@ private fun MeasureScope.iconHorizontalCenter(
     return (containerSize - toggleTargetSize.roundToPx()) / 2f - padding.toPx()
 }
 
-private fun Modifier.tileBackground(
+fun Modifier.tileBackground(
     cornerRadius: Dp,
     alpha: () -> Float = { 1f },
     color: () -> Color,
@@ -1759,7 +1811,7 @@ private fun Modifier.keyboardShortcuts(
     }
 }
 
-private object EditModeTileDefaults {
+object EditModeTileDefaults {
     const val PLACEHOLDER_ALPHA = .3f
     const val AUTO_SCROLL_DISTANCE = 100
     const val AUTO_SCROLL_SPEED = 2 // 2ms per pixel
@@ -1791,3 +1843,6 @@ private const val CURRENT_TILES_GRID_TEST_TAG = "CurrentTilesGrid"
 private const val AVAILABLE_TILES_GRID_TEST_TAG = "AvailableTilesGrid"
 private const val AVAILABLE_TILE_TEST_TAG = "AvailableTileTestTag"
 private const val EDIT_MODE_LAYOUT_TAB_ROOT_TAG = "EditModeLayoutTabRoot"
+
+
+

@@ -209,6 +209,9 @@ internal interface TransformationSpec {
     /** The list of [TransformationMatcher] applied to elements during this transformation. */
     val transformationMatchers: List<TransformationMatcher>
 
+    /** Minimum duration (ms) to hold a closing overlay transition after swipe release. */
+    val minHideDurationMillis: Long
+
     companion object {
         internal val Empty =
             TransformationSpecImpl(
@@ -259,6 +262,7 @@ internal class TransitionSpecImpl(
                             )
                         },
                     isReversed = !reverse.isReversed,
+                    minHideDurationMillis = reverse.minHideDurationMillis,
                 )
             },
         )
@@ -288,6 +292,7 @@ internal class TransformationSpecImpl(
     override val intrinsicDirection: SwipeDirection?,
     override val transformationMatchers: List<TransformationMatcher>,
     val isReversed: Boolean = false,
+    override val minHideDurationMillis: Long = 0L,
 ) : TransformationSpec {
     private val cache = mutableMapOf<ElementKey, MutableMap<ContentKey, ElementTransformations?>>()
 

@@ -25,7 +25,6 @@ import com.android.compose.animation.scene.UserActionResult.ShowOverlay
 import com.android.compose.animation.scene.UserActionResult.ShowOverlay.HideCurrentOverlays
 import com.android.systemui.qs.panels.ui.viewmodel.EditModeViewModel
 import com.android.systemui.scene.shared.model.Overlays
-import com.android.systemui.scene.ui.viewmodel.SceneContainerArea.BottomEdge
 import com.android.systemui.scene.ui.viewmodel.SceneContainerArea.TopEdgeStartHalf
 import com.android.systemui.scene.ui.viewmodel.UserActionsViewModel
 import dagger.assisted.AssistedFactory
@@ -42,22 +41,18 @@ constructor(private val editModeViewModel: EditModeViewModel) : UserActionsViewM
             .map { isEditing ->
                 val hideQuickSettings = HideOverlay(Overlays.QuickSettingsShade)
                 buildMap {
-                    if (isEditing) {
-                        // When editing, the back gesture is handled outside of this view-model.
-                        put(Swipe.Up(fromSource = BottomEdge), hideQuickSettings)
-                    } else {
+                    if (!isEditing) {
                         put(Back, hideQuickSettings)
                         put(Swipe.Up, hideQuickSettings)
+                        put(
+                            Swipe.Down(fromSource = TopEdgeStartHalf),
+                            ShowOverlay(
+                                Overlays.NotificationsShade,
+                                hideCurrentOverlays =
+                                    HideCurrentOverlays.Some(Overlays.QuickSettingsShade),
+                            ),
+                        )
                     }
-
-                    put(
-                        Swipe.Down(fromSource = TopEdgeStartHalf),
-                        ShowOverlay(
-                            Overlays.NotificationsShade,
-                            hideCurrentOverlays =
-                                HideCurrentOverlays.Some(Overlays.QuickSettingsShade),
-                        ),
-                    )
                 }
             }
             .collect { actions -> setActions(actions) }

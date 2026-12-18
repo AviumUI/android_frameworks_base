@@ -200,6 +200,16 @@ constructor(
         enqueueOnActivatedScope { applyWindowBackgroundBlur(transitionState) }
     }
 
+    /** Computes the raw target [BlurEffect] for legacy (non-DepthControllerCleanup) blur mode. */
+    fun computeLegacyBackgroundBlur(transitionState: TransitionState): BlurEffect? {
+        if (!isBlurCurrentlySupported) {
+            return BlurEffect(0f, 1f)
+        }
+        val blurRadius = computeBlurRadius(transitionState) ?: return null
+        val scale = transitionState.computeBackgroundBlurScale(blurRadius = blurRadius)
+        return BlurEffect(blurRadius, scale)
+    }
+
     /** Calculates the combined transition and AOD doze blur effect. */
     fun calculateBackgroundBlur(
         transitionState: TransitionState,

@@ -22,6 +22,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -68,6 +69,7 @@ import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenEl
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenMovableParentKeys
 import com.android.systemui.res.R
 import com.android.systemui.scene.session.ui.composable.SaveableSession
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.ui.composable.Overlay
 import com.android.systemui.scene.ui.composable.OverlayPanel
@@ -164,6 +166,16 @@ constructor(
                 }
             }
         val shadeContainerState = remember { ContainerState() }
+        val isFullBleed = isFullWidth
+        val chasingScrimAlphaTarget =
+            if (isFullBleed) {
+                AviumShadeHooks.provider?.rememberChasingScrimAlphaTarget(
+                    layoutState = layoutState,
+                    overlayKey = Overlays.NotificationsShade,
+                )
+            } else {
+                null
+            }
 
         OverlayPanel(
             panelElement = NotificationsShade.Elements.Panel,
@@ -171,7 +183,9 @@ constructor(
             statusBarHeightPx = viewModel.statusBarHeightPx,
             dimensions = shadeDimensions,
             enableTransparency = viewModel.isTransparencyEnabled,
-            addShadow = viewModel.addShadow,
+            addShadow = viewModel.addShadow && !isFullBleed,
+            isFullBleed = isFullBleed,
+            chasingScrimAlphaTarget = chasingScrimAlphaTarget,
             modifier =
                 modifier
                     .blur("shade-Overlay") { animatedBlurRadiusPx }
@@ -207,7 +221,8 @@ constructor(
 
             Column(
                 modifier =
-                    Modifier.focusRequester(focusRequester)
+                    Modifier.thenIf(isFullBleed) { Modifier.fillMaxSize() }
+                        .focusRequester(focusRequester)
                         .focusable()
                         .semantics { paneTitle = accessibilityTitle }
                         .sysuiResTag("notifications_container")

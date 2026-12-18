@@ -150,6 +150,12 @@ interface TransitionBuilder : BaseTransitionBuilder {
     var spec: AnimationSpec<Float>?
 
     /**
+     * Optional minimum duration (ms) to keep a closing overlay transition mounted after swipe
+     * release so independent exit springs finish smoothly even on very fast flicks.
+     */
+    var minHideDurationMillis: Long
+
+    /**
      * Hints at the intrinsic, "design intent" direction of the transition.
      *
      * Provides the direction for direction-dependent animations when they are triggered

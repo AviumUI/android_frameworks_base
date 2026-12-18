@@ -34,6 +34,7 @@ import com.android.compose.modifiers.clickableWithoutFocus
 import com.android.compose.modifiers.thenIf
 import com.android.systemui.shade.ui.ShadeColors
 import com.android.systemui.shade.ui.composable.OverlayScrim.Colors
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks
 import com.android.systemui.shade.ui.composable.OverlayScrim.Elements
 import platform.test.motion.compose.values.MotionTestValueKey
 import platform.test.motion.compose.values.motionTestValues
@@ -45,8 +46,18 @@ fun ContentScope.OverlayScrim(
     showBackgroundColor: Boolean,
     onClicked: () -> Unit,
     modifier: Modifier = Modifier,
+    backgroundColor: Color? = null,
+    chasingAlphaTarget: (() -> Float)? = null,
 ) {
-    val scrimBackgroundColor = Colors.ScrimBackground
+    val scrimBackgroundColor = backgroundColor ?: Colors.ScrimBackground
+    val chasingModifier =
+        if (chasingAlphaTarget != null) {
+            AviumShadeHooks.provider?.run {
+                Modifier.applyChasingScrimAlpha(chasingAlphaTarget)
+            } ?: Modifier
+        } else {
+            Modifier
+        }
     Spacer(
         modifier =
             modifier
@@ -57,6 +68,7 @@ fun ContentScope.OverlayScrim(
                     }
                 }
                 .fillMaxSize()
+                .then(chasingModifier)
                 .thenIf(showBackgroundColor) { Modifier.background(scrimBackgroundColor) }
                 .clickableWithoutFocus(
                     onClick = onClicked,

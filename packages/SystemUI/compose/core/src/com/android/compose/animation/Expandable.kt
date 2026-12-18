@@ -78,6 +78,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.lifecycle.findViewTreeViewModelStoreOwner
 import androidx.lifecycle.setViewTreeLifecycleOwner
@@ -274,15 +275,13 @@ fun Expandable(
 
     var thisExpandableSize by remember { mutableStateOf(Size.Zero) }
 
-    /** Set the current element size as this Expandable size. */
+    /** Set the current element unscaled layout size as this Expandable size. */
     fun Modifier.updateExpandableSize(): Modifier {
         return this.onGloballyPositioned { coords ->
-            thisExpandableSize =
-                coords
-                    .findRootCoordinates()
-                    // Make sure that we report the actual size, and not the visual/clipped one.
-                    .localBoundingBoxOf(coords, clipBounds = false)
-                    .size
+            // Use the element's unscaled local layout size so parent graphicsLayer scaling
+            // (e.g. scaled media tiles) does not double-shrink the Spacer or squeeze the
+            // unscaled AnimatedContentInOverlay ComposeView below its natural content size.
+            thisExpandableSize = coords.size.toSize()
         }
     }
 
@@ -311,11 +310,19 @@ fun Expandable(
             )
 
             // The content and its animated background in the overlay. We draw it only when we are
-            // animating.
+            // animating. Lay out at the element's unscaled local layout size so parent
+            // graphicsLayer scaling is applied uniformly via animatorState / startSize instead of
+            // squeezing inner padding/icons before snapping back at animation end.
+            val overlayLayoutSize =
+                if (thisExpandableSize.width > 0f && thisExpandableSize.height > 0f) {
+                    thisExpandableSize
+                } else {
+                    controller.boundsInComposeViewRoot.size
+                }
             AnimatedContentInOverlay(
                 expandable,
                 color,
-                controller.boundsInComposeViewRoot.size,
+                overlayLayoutSize,
                 controller.overlay
                     ?: error("AnimatedContentInOverlay shouldn't be composed with null overlay."),
                 controller,
@@ -622,7 +629,15 @@ private class DrawExpandableInOverlayNode(
             )
 
             // Content, scaled & centered w.r.t. the animated state bounds.
-            val contentSize = controller.boundsInComposeViewRoot.size
+            // Prefer the recorded unscaled graphicsLayer size when available so parent
+            // graphicsLayer scaling does not cause a scale mismatch on transition end.
+            val layerSize = contentGraphicsLayer.size.toSize()
+            val contentSize =
+                if (layerSize.width > 0f && layerSize.height > 0f) {
+                    layerSize
+                } else {
+                    controller.boundsInComposeViewRoot.size
+                }
             val contentWidth = contentSize.width
             val contentHeight = contentSize.height
             val scale = min(state.width / contentWidth, state.height / contentHeight)

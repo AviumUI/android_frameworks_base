@@ -126,12 +126,14 @@ constructor(
             // an Idle scene is that the SYSUI_STATE_NOTIFICATION_PANEL_EXPANDED flag should be set
             // as soon at the notification shade (note: does not include QS) starts expanding
             return transitionState.toContent == Overlays.NotificationsShade ||
+                transitionState.fromContent == Overlays.NotificationsShade ||
                 transitionState.toContent == Scenes.Shade
         } else if (
             flag == SYSUI_STATE_QUICK_SETTINGS_EXPANDED &&
                 transitionState is ObservableTransitionState.Transition
         ) {
             return transitionState.toContent == Overlays.QuickSettingsShade ||
+                transitionState.fromContent == Overlays.QuickSettingsShade ||
                 transitionState.toContent == Scenes.QuickSettings
         }
         return null
@@ -181,8 +183,7 @@ constructor(
                             !it.isVisible -> false
                             it.scene == Scenes.QuickSettings -> true
                             it.scene == Scenes.Shade && it.shadeMode is ShadeMode.Split -> true
-                            Overlays.QuickSettingsShade in it.overlays ->
-                                it.shadeMode !is ShadeMode.Dual
+                            Overlays.QuickSettingsShade in it.overlays -> true
                             else -> false
                         }
                     },

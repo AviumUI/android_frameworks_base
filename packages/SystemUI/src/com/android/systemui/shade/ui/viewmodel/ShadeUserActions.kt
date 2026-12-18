@@ -80,6 +80,10 @@ fun dualShadeActions(
                     Swipe.Down(fromSource = SceneContainerArea.TopEdgeEndHalf, pointerType = it) to
                         Overlays.QuickSettingsShade
                 )
+                add(
+                    Swipe.Down(fromSource = SceneContainerArea.EndHalf, pointerType = it) to
+                        Overlays.QuickSettingsShade
+                )
             }
             if (twoFingerSwipeEnabled) {
                 add(Swipe.Down(pointerCount = 2) to Overlays.QuickSettingsShade)

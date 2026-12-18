@@ -19,13 +19,13 @@
 package com.android.systemui.scene.ui.composable
 
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
-import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
@@ -70,6 +71,8 @@ import com.android.systemui.lifecycle.rememberActivated
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.res.R
 import com.android.systemui.scene.shared.flag.DepthControllerCleanupFlag
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks
+import com.android.systemui.qs.panels.ui.compose.LocalQsOverPullPx
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.SceneDataSourceDelegator
 import com.android.systemui.scene.shared.model.Scenes
@@ -284,7 +287,12 @@ private fun InternalSceneContainer(
     if (DepthControllerCleanupFlag.isEnabled) {
         WindowBackgroundBlur(viewModel.blurViewModel, state)
     } else {
-        ObserveReads { viewModel.blurViewModel.requestWindowBackgroundBlur(state.transitionState) }
+        val shadeProvider = AviumShadeHooks.provider
+        if (shadeProvider != null) {
+            shadeProvider.RenderLegacyChasingWindowBlur(viewModel.blurViewModel, state)
+        } else {
+            ObserveReads { viewModel.blurViewModel.requestWindowBackgroundBlur(state.transitionState) }
+        }
     }
 
     val shadeAuthRequest by
@@ -350,16 +358,24 @@ private fun InternalSceneContainer(
         }
     }
 
-    // Overlays use the offset overscroll effect when shown on large screens, otherwise they
-    // stretch. All scenes use the OffsetOverscrollEffect.
     val offsetOverscrollEffectFactory = rememberOffsetOverscrollEffectFactory()
-    val stretchOverscrollEffectFactory = checkNotNull(LocalOverscrollFactory.current)
-    val overlayEffectFactory =
-        if (isFullWidthShade) {
-            stretchOverscrollEffectFactory
-        } else {
-            offsetOverscrollEffectFactory
+    val overlayEffectFactory = offsetOverscrollEffectFactory
+    val qsOverPullController = remember { AviumShadeHooks.provider?.createQsOverPullController() }
+    val qsOverPullPxProvider = qsOverPullController?.overPullPxProvider
+
+    if (qsOverPullController != null) {
+        LaunchedEffect(state, qsOverPullController) {
+            snapshotFlow {
+                val ts = state.transitionState
+                ts is TransitionState.Idle ||
+                    (ts is TransitionState.Transition && !ts.isUserInputOngoing)
+            }.collect { shouldReset ->
+                if (shouldReset) {
+                    qsOverPullController.resetAll()
+                }
+            }
         }
+    }
 
     SceneFrameworkTracing.Trace(state)
 
@@ -368,6 +384,9 @@ private fun InternalSceneContainer(
             modifier.fillMaxSize().pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(false)
+                    if (state.transitionState is TransitionState.Idle) {
+                        qsOverPullController?.resetAll()
+                    }
                     viewModel.onSceneContainerUserInputStarted()
                 }
             }
@@ -440,7 +459,12 @@ private fun InternalSceneContainer(
                 overlay(
                     key = overlayKey,
                     userActions = userActionsByContentKey.getOrDefault(overlayKey, emptyMap()),
-                    effectFactory = overlayEffectFactory,
+                    effectFactory =
+                        if (overlayKey == Overlays.QuickSettingsShade && qsOverPullController != null) {
+                            qsOverPullController.effectFactory
+                        } else {
+                            overlayEffectFactory
+                        },
                     alwaysCompose = overlay.alwaysCompose,
                     // The bouncer overlay is special and not rendered here, so avoid adding
                     // the fullscreen clickable which modals typically introduce. This avoids
@@ -463,7 +487,15 @@ private fun InternalSceneContainer(
                     }
 
                     // Render the overlay.
-                    with(overlay) { this@overlay.Content(Modifier) }
+                    if (overlayKey == Overlays.QuickSettingsShade && qsOverPullPxProvider != null) {
+                        CompositionLocalProvider(
+                            LocalQsOverPullPx provides qsOverPullPxProvider
+                        ) {
+                            with(overlay) { this@overlay.Content(Modifier) }
+                        }
+                    } else {
+                        with(overlay) { this@overlay.Content(Modifier) }
+                    }
                 }
             }
         }

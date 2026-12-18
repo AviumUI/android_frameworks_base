@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.util.fastCoerceIn
 import com.android.compose.animation.scene.content.Content
+import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.compose.animation.scene.content.state.TransitionState.Companion.DistanceUnspecified
 import com.android.compose.animation.scene.effect.GestureEffect
 import com.android.compose.animation.scene.mechanics.UserActionGestureFlag
@@ -88,6 +89,26 @@ internal class DraggableHandler(
         val fromContent = layoutImpl.contentForUserActions()
 
         swipes.updateSwipesResults(fromContent)
+        val activeTransition = layoutImpl.state.transitionState
+        val closingOverlay =
+            if (
+                orientation == Orientation.Vertical &&
+                    sign > 0f &&
+                    activeTransition is TransitionState.Transition.ShowOrHideOverlay &&
+                    !activeTransition.isEffectivelyShown &&
+                    activeTransition.fromOrToScene == fromContent.key &&
+                    layoutImpl.state.canShowOverlay(activeTransition.overlay)
+            ) {
+                activeTransition.overlay
+            } else {
+                null
+            }
+        if (closingOverlay != null && !swipes.downOrRightMatchedExplicitSource) {
+            // Mid-hide interruption: pulling down anywhere in the screen body while an overlay is
+            // animating closed catches THAT overlay right back open instead of routing to a
+            // generic default down-swipe overlay (e.g., NotificationsShade).
+            swipes.downOrRightResult = UserActionResult.ShowOverlay(closingOverlay)
+        }
         val upOrLeft = swipes.upOrLeftResult
         val downOrRight = swipes.downOrRightResult
         val result =
@@ -97,19 +118,25 @@ internal class DraggableHandler(
                 else -> null
             } ?: return NoOpDragController
 
+        val isMidHideCatch =
+            closingOverlay != null &&
+                result is UserActionResult.ShowOverlay &&
+                result.overlay == closingOverlay
+
         if (result is UserActionResult.ShowOverlay) {
             layoutImpl.hideOverlays(result.hideCurrentOverlays)
         }
 
         val swipeAnimation = createSwipeAnimation(swipes, result)
-        return updateDragController(swipes, swipeAnimation)
+        return updateDragController(swipes, swipeAnimation, isMidHideCatch = isMidHideCatch)
     }
 
     private fun updateDragController(
         swipes: Swipes,
         swipeAnimation: SwipeAnimation<*>,
+        isMidHideCatch: Boolean = false,
     ): DragControllerImpl {
-        val newDragController = DragControllerImpl(this, swipes, swipeAnimation)
+        val newDragController = DragControllerImpl(this, swipes, swipeAnimation, isMidHideCatch)
         newDragController.updateTransition(swipeAnimation, force = true)
         dragController = newDragController
         return newDragController
@@ -441,6 +468,7 @@ private class DragControllerImpl(
     private val draggableHandler: DraggableHandler,
     val swipes: Swipes,
     var swipeAnimation: SwipeAnimation<*>,
+    private val isMidHideCatch: Boolean = false,
 ) :
     NestedDraggable.Controller,
     SpaceVectorConverter by SpaceVectorConverter(draggableHandler.orientation) {
@@ -468,10 +496,20 @@ private class DragControllerImpl(
 
     fun updateTransition(newTransition: SwipeAnimation<*>, force: Boolean = false) {
         if (force || isDrivingTransition) {
+            val prev = layoutState.transitionState
+            val next = newTransition.contentTransition
+            // When reversing an in-flight ShowOrHideOverlay on the SAME overlay (e.g., catching a
+            // closing QS shade or flicking up an opening QS shade), replace the stale transition
+            // immediately instead of chaining it so its minHideDurationMillis hold doesn't linger
+            // and cause frame jank or block Idle.
+            val isSameOverlayInterrupt =
+                prev is TransitionState.Transition.ShowOrHideOverlay &&
+                    next is TransitionState.Transition.ShowOrHideOverlay &&
+                    prev.overlay == next.overlay
             layoutState.startTransitionImmediately(
                 animationScope = draggableHandler.layoutImpl.animationScope,
-                newTransition.contentTransition,
-                true,
+                next,
+                chain = !isSameOverlayInterrupt,
             )
         }
 
@@ -546,6 +584,11 @@ private class DragControllerImpl(
         val shouldCommitSwipe =
             when {
                 distance == DistanceUnspecified -> false
+                isMidHideCatch ->
+                    // User intentionally swiped downward to catch an actively closing overlay:
+                    // commit open unless they actively reversed and flicked back upward.
+                    effectiveDragOffset >= 0f &&
+                        velocity > -draggableHandler.velocityThreshold * 0.35f
                 UserActionGestureFlag.isEnabled ->
                     shouldCommitSwipeWithUserActionGesture(
                         effectiveDragOffset = effectiveDragOffset,
@@ -682,12 +725,15 @@ internal class Swipes(val upOrLeft: Swipe.Resolved, val downOrRight: Swipe.Resol
     /** The [UserActionResult] associated to up and down swipes. */
     var upOrLeftResult: UserActionResult? = null
     var downOrRightResult: UserActionResult? = null
+    var downOrRightMatchedExplicitSource: Boolean = false
 
     private fun computeSwipesResults(
         fromContent: Content
     ): Pair<UserActionResult?, UserActionResult?> {
-        val upOrLeftResult = fromContent.findActionResultBestMatch(swipe = upOrLeft)
-        val downOrRightResult = fromContent.findActionResultBestMatch(swipe = downOrRight)
+        val (upOrLeftResult, _) = fromContent.findActionResultBestMatch(swipe = upOrLeft)
+        val (downOrRightResult, downExplicitSource) =
+            fromContent.findActionResultBestMatch(swipe = downOrRight)
+        this.downOrRightMatchedExplicitSource = downExplicitSource
         return upOrLeftResult to downOrRightResult
     }
 
@@ -696,11 +742,15 @@ internal class Swipes(val upOrLeft: Swipe.Resolved, val downOrRight: Swipe.Resol
      * Prioritizes actions with matching [Swipe.Resolved.fromSource].
      *
      * @param swipe The swipe to match against.
-     * @return The best matching [UserActionResult], or `null` if no match is found.
+     * @return Pair of best matching [UserActionResult] (or `null`) and whether the winning action
+     *   explicitly required a non-null [Swipe.Resolved.fromSource].
      */
-    private fun Content.findActionResultBestMatch(swipe: Swipe.Resolved): UserActionResult? {
+    private fun Content.findActionResultBestMatch(
+        swipe: Swipe.Resolved
+    ): Pair<UserActionResult?, Boolean> {
         var bestPoints = Int.MIN_VALUE
         var bestMatch: UserActionResult? = null
+        var bestExplicitSource = false
         userActions.forEach { (actionSwipe, actionResult) ->
             if (
                 actionSwipe !is Swipe.Resolved ||
@@ -723,9 +773,10 @@ internal class Swipes(val upOrLeft: Swipe.Resolved, val downOrRight: Swipe.Resol
 
             val sameFromSource = actionSwipe.fromSource == swipe.fromSource
             val samePointerType = actionSwipe.pointerType == swipe.pointerType
+            val explicitSource = actionSwipe.fromSource != null
             // Prioritize actions with a perfect match.
             if (sameFromSource && samePointerType) {
-                return actionResult
+                return actionResult to explicitSource
             }
 
             var points = 0
@@ -736,9 +787,10 @@ internal class Swipes(val upOrLeft: Swipe.Resolved, val downOrRight: Swipe.Resol
             if (points > bestPoints) {
                 bestPoints = points
                 bestMatch = actionResult
+                bestExplicitSource = explicitSource
             }
         }
-        return bestMatch
+        return bestMatch to bestExplicitSource
     }
 
     /** Whether [result] is a valid user action in the current state. */

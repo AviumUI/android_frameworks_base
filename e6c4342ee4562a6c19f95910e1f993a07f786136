@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "382fc5f5_10629ba6",
+        "filename": "packages/SystemUI/multivalentTests/src/com/android/systemui/keyguard/ui/view/layout/blueprints/DefaultKeyguardBlueprintTest.kt",
+        "patchSetId": 6
+      },
+      "lineNbr": 118,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T07:42:22Z",
+      "side": 1,
+      "message": "同提交修改的 `DefaultKeyguardBlueprint.kt` 在 `customLockscreenRepository.isEnabled.value` 为 true 时已通过 `filterNot { ... || it is AodNotificationIconsSection }` 移除了 `aodNotificationIconsSection`，此处 `containsAtLeast(..., aodNotificationIconsSection, ...)` 必然失败；请与生产实现对齐。",
+      "revId": "e6c4342ee4562a6c19f95910e1f993a07f786136",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "7fcae427_1aa9fe44",
+        "filename": "packages/SystemUI/tests/src/com/android/systemui/shade/NotificationShadeWindowViewControllerTest.kt",
+        "patchSetId": 6
+      },
+      "lineNbr": 480,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T07:42:22Z",
+      "side": 1,
+      "message": "`NotificationShadeWindowViewController.shouldInterceptTouchEventInternal()` 实际调用 `mStackScrollLayout.isTouchInsideLockscreenDrawer(ev.getRawX(), ev.getRawY())`，而 `stackScrollLayout` 为 Mockito mock，仅打桩 `isLockscreenDrawerShowing` 会使 `isTouchInsideLockscreenDrawer` 默认返回 `false`，导致第 487 行断言失败；请改为打桩 `isTouchInsideLockscreenDrawer(anyFloat(), anyFloat())`。",
+      "revId": "e6c4342ee4562a6c19f95910e1f993a07f786136",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

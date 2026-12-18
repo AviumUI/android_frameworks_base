@@ -58,6 +58,8 @@ import com.android.systemui.keyguard.ui.viewmodel.LockscreenFrontScrimViewModel
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementContext
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementKeys
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks
+import com.android.systemui.scene.shared.model.Overlays
 import kotlin.math.min
 import kotlinx.coroutines.flow.first
 import com.android.systemui.statusbar.notification.domain.interactor.ActiveNotificationsInteractor
@@ -220,7 +222,40 @@ class LockscreenContent(
                         },
                         modifier =
                             Modifier.fillMaxSize().graphicsLayer {
-                                alpha = min(viewModel.alpha, contentAlphaAnimatable.value)
+                                val transitions = layoutState.currentTransitions
+                                val hideForDualShadeSwitch =
+                                    AviumShadeHooks.provider != null &&
+                                        transitions.isNotEmpty() &&
+                                        ((transitions.any {
+                                            it.fromContent == Overlays.NotificationsShade ||
+                                                it.fromContent == Overlays.QuickSettingsShade
+                                        } &&
+                                            transitions.any {
+                                                it.toContent == Overlays.NotificationsShade ||
+                                                    it.toContent == Overlays.QuickSettingsShade
+                                            }) ||
+                                            (Overlays.QuickSettingsShade in
+                                                layoutState.currentOverlays &&
+                                                transitions.any {
+                                                    it.fromContent == Overlays.NotificationsShade
+                                                }) ||
+                                            (Overlays.NotificationsShade in
+                                                layoutState.currentOverlays &&
+                                                transitions.any {
+                                                    it.fromContent == Overlays.QuickSettingsShade
+                                                }))
+                                val rootAlpha =
+                                    if (hideForDualShadeSwitch) {
+                                        0f
+                                    } else {
+                                        LockscreenElementKeys.Root.currentAlpha() ?: 1f
+                                    }
+                                val rootScale = LockscreenElementKeys.Root.currentScale()
+                                alpha = min(viewModel.alpha, contentAlphaAnimatable.value) * rootAlpha
+                                if (rootScale != null) {
+                                    scaleX = rootScale.scaleX
+                                    scaleY = rootScale.scaleY
+                                }
                             },
                     )
                 }
@@ -231,7 +266,34 @@ class LockscreenContent(
                 LockscreenElementKeys.Root,
                 modifier
                     .sysuiResTag("keyguard_root_view")
-                    .graphicsLayer { alpha = min(viewModel.alpha, contentAlphaAnimatable.value) }
+                    .graphicsLayer {
+                        val transitions = layoutState.currentTransitions
+                        val hideForDualShadeSwitch =
+                            AviumShadeHooks.provider != null &&
+                                transitions.isNotEmpty() &&
+                                ((transitions.any {
+                                    it.fromContent == Overlays.NotificationsShade ||
+                                        it.fromContent == Overlays.QuickSettingsShade
+                                } &&
+                                    transitions.any {
+                                        it.toContent == Overlays.NotificationsShade ||
+                                            it.toContent == Overlays.QuickSettingsShade
+                                    }) ||
+                                    (Overlays.QuickSettingsShade in layoutState.currentOverlays &&
+                                        transitions.any {
+                                            it.fromContent == Overlays.NotificationsShade
+                                        }) ||
+                                    (Overlays.NotificationsShade in layoutState.currentOverlays &&
+                                        transitions.any {
+                                            it.fromContent == Overlays.QuickSettingsShade
+                                        }))
+                        alpha =
+                            if (hideForDualShadeSwitch) {
+                                0f
+                            } else {
+                                min(viewModel.alpha, contentAlphaAnimatable.value)
+                            }
+                    }
                     .motionTestValues {
                         LockscreenElementKeys.Root.currentAlpha()?.let { alpha ->
                             alpha exportAs LockscreenContentMotionTestKeys.Alpha

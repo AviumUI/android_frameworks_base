@@ -65,6 +65,8 @@ import com.android.systemui.shade.domain.interactor.DisplayAwareShadeElementTogg
 import com.android.systemui.shade.domain.interactor.NotificationShadeElement
 import com.android.systemui.shade.domain.interactor.QSShadeElement
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks
+import com.android.systemui.shade.shared.flag.DualShadeFlag
 import com.android.systemui.shared.notifications.domain.interactor.NotificationSettingsInteractor
 import com.android.systemui.statusbar.chips.mediaprojection.domain.model.MediaProjectionStopDialogModel
 import com.android.systemui.statusbar.chips.sharetoapp.ui.viewmodel.ShareToAppChipViewModel
@@ -224,6 +226,10 @@ interface HomeStatusBarViewModel : Activatable {
      *   need this flow anymore.
      */
     val isHomeStatusBarAllowed: StateFlow<Boolean>
+
+    /** Smooth interactive alpha [0f, 1f] for delayed status bar fade during dual-shade drags. */
+    val shadeFadeAlpha: Flow<Float>
+        get() = flowOf(1f)
 
     /** True if the operator name view is not hidden due to HUN or other visibility state */
     val shouldShowOperatorNameView: Flow<Boolean>
@@ -496,6 +502,23 @@ constructor(
         deviceProvisioningInteractor.isDeviceProvisioned.hydratedStateOf(initialValue = false)
 
     override val isHomeStatusBarAllowed = homeStatusBarVisibilityInteractor.isHomeStatusBarAllowed
+
+    override val shadeFadeAlpha: Flow<Float> =
+        if (DualShadeFlag.isEnabled) {
+            val aviumAlpha = AviumShadeHooks.provider?.homeStatusBarShadeAlpha
+            if (aviumAlpha != null) {
+                combine(
+                    aviumAlpha,
+                    homeStatusBarVisibilityInteractor.isShadeWindowOnThisDisplay,
+                ) { alpha, hasShade ->
+                    if (hasShade) alpha else 1f
+                }.distinctUntilChanged()
+            } else {
+                flowOf(1f)
+            }
+        } else {
+            flowOf(1f)
+        }
 
     private val shadeInvocationSplitRatio: Float =
         resources.getFloat(R.dimen.config_invocationGestureSplitRatio)

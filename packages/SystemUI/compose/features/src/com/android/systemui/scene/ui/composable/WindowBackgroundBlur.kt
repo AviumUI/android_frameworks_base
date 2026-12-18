@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import com.android.compose.animation.scene.SceneTransitionLayoutState
 import com.android.compose.snapshot.ObserveReads
 import com.android.systemui.Flags.lockscreenBlurThrottling
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks
 import com.android.systemui.scene.ui.viewmodel.SceneTransitionBlurViewModel
 import com.android.systemui.shared.system.BlurUtils.isLockscreenBlurEnabled
 import com.android.systemui.shared.system.BlurUtils.isLockscreenBlurForNotificationsEnabled
@@ -43,6 +44,26 @@ fun WindowBackgroundBlur(
             animationSpec =
                 spring(stiffness = Spring.StiffnessLow, dampingRatio = Spring.DampingRatioNoBouncy),
         )
+
+    if (
+        (isLockscreenBlurEnabled() || isLockscreenBlurForNotificationsEnabled()) &&
+            lockscreenBlurThrottling()
+    ) {
+        val shouldThrottleBlur by remember {
+            derivedStateOf { viewModel.shouldThrottleBlur(layoutState.transitionState) }
+        }
+        ObserveReads { viewModel.requestBlurThrottling(shouldThrottleBlur) }
+    }
+
+    val shadeProvider = AviumShadeHooks.provider
+    if (shadeProvider != null) {
+        shadeProvider.RenderDualShadeWindowBlur(
+            viewModel = viewModel,
+            layoutState = layoutState,
+            brightnessMirrorBlurProgress = brightnessMirrorBlurProgress,
+        )
+        return
+    }
 
     ObserveReads {
         val transitionState = layoutState.transitionState
@@ -64,13 +85,5 @@ fun WindowBackgroundBlur(
         )
     }
 
-    if (
-        (isLockscreenBlurEnabled() || isLockscreenBlurForNotificationsEnabled()) &&
-            lockscreenBlurThrottling()
-    ) {
-        val shouldThrottleBlur by remember {
-            derivedStateOf { viewModel.shouldThrottleBlur(layoutState.transitionState) }
-        }
-        ObserveReads { viewModel.requestBlurThrottling(shouldThrottleBlur) }
-    }
+    // lockscreenBlurThrottling already applied above for both stock and Avium dual-shade paths.
 }

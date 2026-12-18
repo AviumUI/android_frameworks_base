@@ -32,6 +32,7 @@ import com.android.systemui.lifecycle.viewModel
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.shade.shared.flag.DualShadeFlag
 import com.android.systemui.statusbar.notification.shared.NsslTouchDispatchFix
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks
 import com.android.systemui.statusbar.notification.stack.ui.view.NotificationScrollView
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.NotificationScrollViewModel
 import com.android.systemui.util.kotlin.FlowDumperImpl
@@ -123,7 +124,11 @@ constructor(
                     .collectLatestTraced { (isOnLockscreen, maxNotifications) ->
                         view.setOnLockscreen(isOnLockscreen)
                         view.setMaxDisplayedNotifications(maxNotifications)
-                        if (maxNotifications == -1 && shouldAnimate.value) {
+                        if (
+                            maxNotifications == -1 &&
+                                shouldAnimate.value &&
+                                AviumShadeHooks.notificationWaterfallController == null
+                        ) {
                             view.animateGoToFullShade()
                         }
                     }

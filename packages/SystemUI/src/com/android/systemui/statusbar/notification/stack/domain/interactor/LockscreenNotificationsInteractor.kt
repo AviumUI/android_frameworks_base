@@ -23,6 +23,7 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.deviceentry.domain.interactor.DeviceUnlockedInteractor
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.scene.domain.interactor.LegacySceneInteractor
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.shared.notifications.domain.interactor.NotificationSettingsInteractor
@@ -86,10 +87,23 @@ constructor(
                     }
                 }
                 is Transition.OverlayTransition ->
-                    flowOf(
-                        transitionState.currentScene in keyguardScenes &&
-                            transitionState.fromContent != Overlays.NotificationsShade
-                    )
+                    if (
+                        AviumShadeHooks.provider != null &&
+                            transitionState.currentScene in keyguardScenes
+                    ) {
+                        when {
+                            transitionState.toContent == Overlays.NotificationsShade ->
+                                transitionState.progress.map { it < 0.24f }.distinctUntilChanged()
+                            transitionState.fromContent == Overlays.NotificationsShade ->
+                                transitionState.progress.map { it >= 0.62f }.distinctUntilChanged()
+                            else -> flowOf(true)
+                        }
+                    } else {
+                        flowOf(
+                            transitionState.currentScene in keyguardScenes &&
+                                transitionState.fromContent != Overlays.NotificationsShade
+                        )
+                    }
             }
         }
 

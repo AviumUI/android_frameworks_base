@@ -31,6 +31,7 @@ import com.android.systemui.scene.domain.interactor.SceneInteractor
 import com.android.systemui.scene.domain.interactor.SceneInteractor.HideOverlayCommand
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.shared.logger.SceneLogger
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.SceneFamilies
 import com.android.systemui.scene.shared.model.Scenes
@@ -499,7 +500,23 @@ constructor(
                                 // animation to unlock
                                 flowOf(1f)
                             } else {
-                                state.progress.map { progress -> 1 - progress }
+                                state.progress.map { progress ->
+                                    val raw = 1f - progress
+                                    // Keep expansion > 0 while the NotificationsShade hide
+                                    // transition is still mounted for its 120Hz exit waterfall, so
+                                    // NSSL finishes fading every row cleanly to alpha=0 and
+                                    // HeadsUpManager never pins a mid-close HUN only to kill it
+                                    // on finishTransition reordering.
+                                    if (
+                                        overlay == Overlays.NotificationsShade &&
+                                            AviumShadeHooks.provider != null &&
+                                            raw <= 0f
+                                    ) {
+                                        0.001f
+                                    } else {
+                                        raw
+                                    }
+                                }
                             }
                         } else {
                             state.currentOverlays().map { if (overlay in it) 1f else 0f }
@@ -519,7 +536,16 @@ constructor(
                     if (key == ToAlwaysOnDisplay || key == WithAnimationOverLockscreen) {
                         1f
                     } else {
-                        1f - progress
+                        val raw = 1f - progress
+                        if (
+                            overlay == Overlays.NotificationsShade &&
+                                AviumShadeHooks.provider != null &&
+                                raw <= 0f
+                        ) {
+                            0.001f
+                        } else {
+                            raw
+                        }
                     }
                 } else {
                     if (overlay in currentOverlays) 1f else 0f

@@ -71,6 +71,7 @@ import com.android.systemui.common.ui.compose.load
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.qs.footer.ui.viewmodel.FooterActionsButtonViewModel
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks
 import com.android.systemui.qs.panels.ui.compose.toolbar.Toolbar.TransitionKeys.SecurityInfoKey
 import com.android.systemui.qs.panels.ui.viewmodel.TextFeedbackContentViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.TextFeedbackViewModel
@@ -83,7 +84,19 @@ fun Toolbar(
     viewModel: ToolbarViewModel,
     isFullyVisible: () -> Boolean,
     modifier: Modifier = Modifier,
+    compactHeaderStyle: Boolean = false,
 ) {
+    if (compactHeaderStyle) {
+        val shadeProvider = AviumShadeHooks.provider
+        if (shadeProvider != null) {
+            shadeProvider.RenderCompactHeaderToolbar(
+                viewModel = viewModel,
+                isFullyVisible = isFullyVisible,
+                modifier = modifier,
+            )
+            return
+        }
+    }
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         val securityInfoCollapsed = viewModel.securityInfoShowCollapsed
 
@@ -155,6 +168,8 @@ private fun SharedTransitionScope.StandardToolbarLayout(
         val editModeButtonViewModel =
             rememberViewModel("Toolbar") { viewModel.editModeButtonViewModelFactory.create() }
         EditModeButton(editModeButtonViewModel, isVisible = isFullyVisible())
+
+        AviumShadeHooks.provider?.RenderShadeSettingsButton(Modifier)
 
         // Settings button
         IconButton(

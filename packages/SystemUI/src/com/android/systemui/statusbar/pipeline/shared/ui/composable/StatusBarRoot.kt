@@ -120,6 +120,8 @@ import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.lifecycle.viewModel
 import com.android.systemui.plugins.DarkIconDispatcher
 import com.android.systemui.res.R
+import org.avium.systemui.island.ui.window.AviumIslandStatusBarClearance
+import org.avium.systemui.island.ui.window.aviumIslandClearanceFade
 import com.android.systemui.scene.ui.view.WindowRootView
 import com.android.systemui.shade.TouchLogger
 import com.android.systemui.statusbar.chips.ui.compose.OngoingActivityChips
@@ -701,6 +703,7 @@ private fun addStartSideComposable(
                                                     end = 2.dp,
                                                 )
                                                 .wrapContentSize()
+                                                .aviumIslandClearanceFade()
                                                 .onPlaced { coordinates ->
                                                     val boundsInWindow =
                                                         coordinates.boundsInWindow()
@@ -713,6 +716,7 @@ private fun addStartSideComposable(
                                                         )
                                                     statusBarBoundsViewModel
                                                         .updateComposeClockBounds(bounds)
+                                                    AviumIslandStatusBarClearance.updateClockRightPx(bounds.right)
                                                 },
                                     )
                                 }
@@ -882,7 +886,15 @@ private fun addBatteryComposable(
                         statusBarViewModel.unifiedBatteryViewModel.create()
                     }
                 UnifiedBattery(
-                    modifier = Modifier.sysUiResTagContainer().height(height).wrapContentWidth(),
+                    modifier =
+                        Modifier.sysUiResTagContainer()
+                            .height(height)
+                            .wrapContentWidth()
+                            .onPlaced { coordinates ->
+                                AviumIslandStatusBarClearance.updateBatteryLeftPx(
+                                    coordinates.boundsInWindow().left.toInt()
+                                )
+                            },
                     viewModel = viewModel,
                     isDarkProvider = { statusBarViewModel.areaDark },
                 )
@@ -963,7 +975,12 @@ fun SystemStatusIconsContainer(
         UnifiedBattery(
             viewModel = batteryViewModel,
             isDarkProvider = { isDark },
-            modifier = Modifier.height(height).wrapContentWidth(),
+            modifier =
+                Modifier.height(height).wrapContentWidth().onPlaced { coordinates ->
+                    AviumIslandStatusBarClearance.updateBatteryLeftPx(
+                        coordinates.boundsInWindow().left.toInt()
+                    )
+                },
         )
     }
 }

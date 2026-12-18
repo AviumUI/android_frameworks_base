@@ -805,6 +805,7 @@ android_library {
     defaults: ["SystemUI-srcs-defaults"],
     static_libs: [
         "SystemUI-core",
+        "AviumIsland",
         "SystemUISharedLib",
         "com.android.systemui.bundle.aosp_dagger",
         "com.android.systemui.bundle.core_dagger",

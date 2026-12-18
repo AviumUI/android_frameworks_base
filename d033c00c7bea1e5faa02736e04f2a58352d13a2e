@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "a82e4667_5f74deb3",
+        "filename": "packages/SystemUI/src/com/android/systemui/screenshot/ImageExporter.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 572,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:26Z",
+      "side": 1,
+      "message": "此处仅检查 `foregroundAppName !\u003d null`，但 `ScreenshotController.kt` 获取失败时传入的是空字符串 `\"\"`，会生成 `Screenshot_YYYYMMDD-HHMMSS_.png`。建议改为 `if (!TextUtils.isEmpty(foregroundAppName))`。",
+      "revId": "d033c00c7bea1e5faa02736e04f2a58352d13a2e",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "3ae254a0_0171ee7c",
+        "filename": "packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotController.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 174,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:26Z",
+      "side": 1,
+      "message": "锁屏或跨用户应用导致 `getApplicationInfo()` 异常时 `.getOrDefault(\"\")` 返回空串，与 `ImageExporter.createFilename()` 的 `!\u003d null` 判断不匹配，导致文件名尾部多出下划线。建议改为 `String?` 并使用 `.getOrNull()`。",
+      "revId": "d033c00c7bea1e5faa02736e04f2a58352d13a2e",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

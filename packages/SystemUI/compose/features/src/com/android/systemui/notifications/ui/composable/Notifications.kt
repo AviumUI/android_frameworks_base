@@ -572,13 +572,20 @@ fun ContentScope.NestedScrollingNotificationPanel(
                             // Scroll vertically when content exceeds available height.
                             .verticalScroll(
                                 contentScrollState,
-                                // Disable list scrolling during transitions so layout height
-                                // changes do not generate synthetic scroll deltas or lock out outer
-                                // swipe gestures.
-                                enabled = !layoutState.isTransitioning(),
-                                // Disable visuals; The effect applies to the scrim.
+                                // Keep verticalScroll enabled during full-bleed Avium transitions
+                                // so flipping enabled mid-gesture never resets Compose's
+                                // ScrollableNode pointer stream when dragging from
+                                // NotificationsShade into QuickSettingsShade (and into over-pull).
+                                enabled = !useVerticalOverscrollEffect || !layoutState.isTransitioning(),
+                                // When vertical overscroll is handled externally (e.g. Avium
+                                // full-bleed over-pull physics), leave overscrollEffect null so
+                                // 100% of downward over-pull bubbles cleanly to STL.
                                 overscrollEffect =
-                                    scrollingContentOverscrollEffect?.withoutVisualEffect(),
+                                    if (useVerticalOverscrollEffect) {
+                                        scrollingContentOverscrollEffect?.withoutVisualEffect()
+                                    } else {
+                                        null
+                                    },
                             )
                             // Workaround: Separate scrollable to enable overscroll on short
                             // content that fits in the vertical bounds (b/295810376).
@@ -586,8 +593,8 @@ fun ContentScope.NestedScrollingNotificationPanel(
                                 orientation = Orientation.Vertical,
                                 // This node doesn't apply visuals; No wrapper needed.
                                 overscrollEffect = shortContentOverscrollEffect,
-                                // Active only when the content is non-scrollable.
-                                enabled = enableShortContentScrollable,
+                                // Active only when the content is non-scrollable and using stock overscroll.
+                                enabled = useVerticalOverscrollEffect && enableShortContentScrollable,
                             )
                             .thenIf(NsslTouchDispatchFix.isEnabled) {
                                 Modifier.swipeToExpandNotification(
@@ -603,7 +610,12 @@ fun ContentScope.NestedScrollingNotificationPanel(
                                         isExpandingNotification = false
                                         jankMonitor.end(CUJ_NOTIFICATION_SHADE_ROW_EXPAND)
                                     },
-                                    overscrollEffect = expansionOverscrollEffect,
+                                    overscrollEffect =
+                                        if (useVerticalOverscrollEffect) {
+                                            expansionOverscrollEffect
+                                        } else {
+                                            verticalOverscrollEffect
+                                        },
                                     layoutCoordinatesProvider = { layoutCoordinates },
                                     allowStartGesture = allowSwipeToExpandChildren,
                                     velocityThresholdPx = with(density) { 125.dp.toPx() }, // px/sec

@@ -102,6 +102,8 @@ import com.android.systemui.plugins.PluginListener;
 import com.android.systemui.plugins.statusbar.NotificationMenuRowPlugin;
 import com.android.systemui.plugins.statusbar.NotificationMenuRowPlugin.MenuItem;
 import com.android.systemui.plugins.statusbar.StatusBarStateController;
+import com.android.systemui.qs.panels.ui.compose.AviumNotificationPolicy;
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.statusbar.NotificationLockscreenUserManager.RedactionType;
@@ -3990,6 +3992,14 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     }
 
     @Override
+    protected boolean shouldUseSmoothAddAppearAnimation(
+            boolean isHeadsUpAppear, boolean isHeadsUpCycling) {
+        AviumNotificationPolicy policy = AviumShadeHooks.getNotificationPolicy();
+        return policy != null && policy.shouldUseSmoothAddAppearAnimation(
+                isHeadsUpAppear, isHeadsUpCycling, usingAnimatedBackground());
+    }
+
+    @Override
     protected Interpolator createAppearAnimationInterpolator(boolean isAppearing) {
         mIsAppearing = isAppearing;
         boolean isAnimatedBackgroundAppearing = isAppearing && usingAnimatedBackground();
@@ -5448,8 +5458,12 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
             return false;
         }
         // If it's a HUN unlocked, or lockscreen with face auth bypass, or is dozing, it should be
-        // opaque.
-        if (mustStayOnScreen() && (!isLockscreenBlurForNotificationsEnabled() || !mOnKeyguard
+        // opaque. Delegate exact in-shade translucent policy to AviumShade when present.
+        AviumNotificationPolicy policy = AviumShadeHooks.getNotificationPolicy();
+        boolean forceOpaqueHun = policy != null
+                ? policy.shouldForceOpaqueBackground(isPinned(), mustStayOnScreen(), isDozing())
+                : mustStayOnScreen();
+        if (forceOpaqueHun && (!isLockscreenBlurForNotificationsEnabled() || !mOnKeyguard
                 || mBypassController.isBypassEnabled() || isDozing())) {
             return false;
         }

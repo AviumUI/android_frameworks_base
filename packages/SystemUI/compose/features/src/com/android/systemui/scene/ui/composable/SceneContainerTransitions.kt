@@ -7,7 +7,9 @@ import com.android.compose.animation.scene.TransitionKey
 import com.android.compose.animation.scene.reveal.ContainerRevealHaptics
 import com.android.compose.animation.scene.transitions
 import com.android.internal.jank.Cuj
+import androidx.compose.ui.unit.dp
 import com.android.mechanics.behavior.VerticalExpandContainerSpec
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks
 import com.android.systemui.Flags
 import com.android.systemui.keyguard.shared.model.KeyguardTransitionKeys
 import com.android.systemui.notifications.ui.composable.Notifications
@@ -100,6 +102,19 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
 
             val communalHubEditModeTransitionDuration =
                 resources.getInteger(R.integer.hub_edit_mode_transition_duration_ms)
+
+            val resConfig = resources.configuration
+            val qsShadeExpansionMotion =
+                if (
+                    AviumShadeHooks.provider?.isCompactLandscapeControlCenter(
+                        resConfig.screenWidthDp,
+                        resConfig.screenHeightDp,
+                    ) == true
+                ) {
+                    VerticalExpandContainerSpec(isFloating = false, radius = 0.dp)
+                } else {
+                    shadeExpansionMotion
+                }
 
             // Scene transitions
 
@@ -501,7 +516,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
                 cujTag = TAG_EXPAND,
             ) {
                 dreamToNotificationsShadeTransition(
-                    shadeExpansionMotion = shadeExpansionMotion,
+                    shadeExpansionMotion = qsShadeExpansionMotion,
                     revealHaptics = revealHaptics,
                 )
             }
@@ -512,7 +527,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
                 cujTag = TAG_EXPAND,
             ) {
                 dreamToQuickSettingsShadeTransition(
-                    shadeExpansionMotion = shadeExpansionMotion,
+                    shadeExpansionMotion = qsShadeExpansionMotion,
                     revealHaptics = revealHaptics,
                 )
             }
@@ -524,7 +539,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
             ) {
                 reversed {
                     dreamToNotificationsShadeTransition(
-                        shadeExpansionMotion = shadeExpansionMotion,
+                        shadeExpansionMotion = qsShadeExpansionMotion,
                         revealHaptics = revealHaptics,
                     )
                 }
@@ -537,7 +552,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
             ) {
                 reversed {
                     dreamToQuickSettingsShadeTransition(
-                        shadeExpansionMotion = shadeExpansionMotion,
+                        shadeExpansionMotion = qsShadeExpansionMotion,
                         revealHaptics = revealHaptics,
                     )
                 }
@@ -586,7 +601,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
             ) {
                 toNotificationsShadeTransition(
                     enableSharedElements = true,
-                    shadeExpansionMotion = shadeExpansionMotion,
+                    shadeExpansionMotion = qsShadeExpansionMotion,
                     revealHaptics = revealHaptics,
                 )
             }
@@ -598,7 +613,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
             ) {
                 reversed {
                     toNotificationsShadeTransition(
-                        shadeExpansionMotion = shadeExpansionMotion,
+                        shadeExpansionMotion = qsShadeExpansionMotion,
                         enableSharedElements = false,
                         revealHaptics = revealHaptics,
                     )
@@ -611,7 +626,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
                 cujTag = TAG_EXPAND,
             ) {
                 toNotificationsShadeTransition(
-                    shadeExpansionMotion = shadeExpansionMotion,
+                    shadeExpansionMotion = qsShadeExpansionMotion,
                     enableSharedElements = false,
                     revealHaptics = revealHaptics,
                 )
@@ -623,7 +638,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
                 cujTag = TAG_EXPAND,
             ) {
                 toQuickSettingsShadeTransition(
-                    shadeExpansionMotion = shadeExpansionMotion,
+                    shadeExpansionMotion = qsShadeExpansionMotion,
                     revealHaptics = revealHaptics,
                 )
             }
@@ -635,7 +650,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
             ) {
                 reversed {
                     toQuickSettingsShadeTransition(
-                        shadeExpansionMotion = shadeExpansionMotion,
+                        shadeExpansionMotion = qsShadeExpansionMotion,
                         revealHaptics = revealHaptics,
                     )
                 }
@@ -651,7 +666,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
                 toNotificationsShadeTransition(
                     durationScale = 0.9,
                     enableSharedElements = false,
-                    shadeExpansionMotion = shadeExpansionMotion,
+                    shadeExpansionMotion = qsShadeExpansionMotion,
                     revealHaptics = revealHaptics,
                 )
             }
@@ -664,7 +679,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
             ) {
                 toQuickSettingsShadeTransition(
                     durationScale = 0.9,
-                    shadeExpansionMotion = shadeExpansionMotion,
+                    shadeExpansionMotion = qsShadeExpansionMotion,
                     revealHaptics = revealHaptics,
                 )
             }
@@ -676,7 +691,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
             ) {
                 lockscreenToNotificationsShadeTransition(
                     useSharedElementTransitions = true,
-                    shadeExpansionMotion = shadeExpansionMotion,
+                    shadeExpansionMotion = qsShadeExpansionMotion,
                     revealHaptics = revealHaptics,
                     hideLockscreenContents = isBlurredWallpaperOnShadeSupported,
                 )
@@ -691,7 +706,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
                 lockscreenToNotificationsShadeTransition(
                     durationScale = 0.9,
                     useSharedElementTransitions = true,
-                    shadeExpansionMotion = shadeExpansionMotion,
+                    shadeExpansionMotion = qsShadeExpansionMotion,
                     revealHaptics = revealHaptics,
                     hideLockscreenContents = isBlurredWallpaperOnShadeSupported,
                 )
@@ -703,7 +718,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
                 cujTag = TAG_EXPAND,
             ) {
                 lockscreenToQuickSettingsOverlayTransition(
-                    shadeExpansionMotion = shadeExpansionMotion,
+                    shadeExpansionMotion = qsShadeExpansionMotion,
                     revealHaptics = revealHaptics,
                     hideLockscreenContents = isBlurredWallpaperOnShadeSupported,
                 )
@@ -717,7 +732,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
             ) {
                 lockscreenToQuickSettingsOverlayTransition(
                     durationScale = 0.9,
-                    shadeExpansionMotion = shadeExpansionMotion,
+                    shadeExpansionMotion = qsShadeExpansionMotion,
                     revealHaptics = revealHaptics,
                     hideLockscreenContents = isBlurredWallpaperOnShadeSupported,
                 )
@@ -731,7 +746,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
                 reversed {
                     lockscreenToNotificationsShadeTransition(
                         useSharedElementTransitions = false,
-                        shadeExpansionMotion = shadeExpansionMotion,
+                        shadeExpansionMotion = qsShadeExpansionMotion,
                         revealHaptics = revealHaptics,
                         hideLockscreenContents = isBlurredWallpaperOnShadeSupported,
                     )
@@ -748,7 +763,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
                     lockscreenToNotificationsShadeTransition(
                         durationScale = 0.9,
                         useSharedElementTransitions = false,
-                        shadeExpansionMotion = shadeExpansionMotion,
+                        shadeExpansionMotion = qsShadeExpansionMotion,
                         revealHaptics = revealHaptics,
                         hideLockscreenContents = isBlurredWallpaperOnShadeSupported,
                     )
@@ -762,7 +777,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
             ) {
                 reversed {
                     lockscreenToQuickSettingsOverlayTransition(
-                        shadeExpansionMotion = shadeExpansionMotion,
+                        shadeExpansionMotion = qsShadeExpansionMotion,
                         revealHaptics = revealHaptics,
                         hideLockscreenContents = isBlurredWallpaperOnShadeSupported,
                     )
@@ -778,7 +793,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
                 reversed {
                     lockscreenToQuickSettingsOverlayTransition(
                         durationScale = 0.9,
-                        shadeExpansionMotion = shadeExpansionMotion,
+                        shadeExpansionMotion = qsShadeExpansionMotion,
                         revealHaptics = revealHaptics,
                         hideLockscreenContents = isBlurredWallpaperOnShadeSupported,
                     )

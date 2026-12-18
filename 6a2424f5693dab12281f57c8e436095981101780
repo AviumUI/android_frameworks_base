@@ -1,0 +1,55 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "a9a99deb_2a48428b",
+        "filename": "packages/SystemUI/src/com/android/systemui/navigationbar/gestural/EdgeBackGestureHandler.java",
+        "patchSetId": 1
+      },
+      "lineNbr": 1228,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:28Z",
+      "side": 1,
+      "message": "当 `mPendingMistouchBaseScore` 在 [80, 99] 且用户做快速水平返回（不加 35 分）时，`totalScore \u003c MISTOUCH_BLOCK_THRESHOLD` (100)，由于 `ACTION_DOWN` 已将 `mAllowGesture` 置为 false，此处既未补发返回手势，也未设置 `mSmartBackConfirmUntilMs` 确认窗口，导致正常返回手势被永久静默吞掉。建议在拦截评估未达阈值时补发/放行或统一开启确认窗口。",
+      "revId": "6a2424f5693dab12281f57c8e436095981101780",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "f8038b95_93c8c573",
+        "filename": "packages/SystemUI/src/com/android/systemui/navigationbar/gestural/EdgeBackGestureHandler.java",
+        "patchSetId": 1
+      },
+      "lineNbr": 1346,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:28Z",
+      "side": 1,
+      "message": "`isUnlockedSmartMistouchEnabled()` 在每次边缘 `ACTION_DOWN` 热路径（包括该功能默认关闭时）都同步执行 `Settings.Secure.getIntForUser()` IPC；建议通过 `ContentObserver` 监听并缓存开关值。",
+      "revId": "6a2424f5693dab12281f57c8e436095981101780",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "a31ce958_08842c35",
+        "filename": "services/core/java/com/android/server/wm/DisplayPolicy.java",
+        "patchSetId": 1
+      },
+      "lineNbr": 904,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:28Z",
+      "side": 1,
+      "message": "`shouldGuardFullscreenBarSwipe()` 在持有 `WindowManagerGlobalLock`（`mLock`）期间被 `onSwipeFromTop()`/`onSwipeFromBottom()` 调用，其内部同步调用 `Settings.Secure.getIntForUser()` 及 `PackageManager.getApplicationInfo()` 违反 `system_server` 锁序规范，存在死锁与主路径阻塞风险；应通过 `SettingsObserver` 缓存开关并在锁外或基于 WM 已有 `ActivityRecord` 信息判断游戏属性。",
+      "revId": "6a2424f5693dab12281f57c8e436095981101780",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

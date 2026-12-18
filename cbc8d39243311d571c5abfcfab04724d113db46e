@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "2d906c56_99df6ba6",
+        "filename": "services/core/java/com/android/server/wm/AbsAppSnapshotController.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 167,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "captureSnapshot() 未标注 @Nullable，直接返回 null 可能导致除 recordSnapshotInner() 外的其他调用方解引用 .get() 触发 NPE；建议在 getSnapshotMode() 对 Pop-Up 模式返回 SNAPSHOT_MODE_NONE 或返回空的 new SnapshotSupplier()。",
+      "revId": "cbc8d39243311d571c5abfcfab04724d113db46e",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "970aee7b_7a12a54c",
+        "filename": "services/core/java/com/android/server/wm/BLASTSyncEngine.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 223,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "当屏幕上存在 Mini 小窗时，任何未直接包含 miniWindowTask 的 SyncGroup（如后台应用切换、整屏旋转时 mRootMembers 为 DisplayContent）都会直接 finishNow() 并跳过后续 wc.isSyncFinished(this) 等待检查，导致黑帧或画面撕裂。请移除此处对无关 SyncGroup 的提前 finishNow()，仅针对确需跳过同步的目标容器做精确处理。",
+      "revId": "cbc8d39243311d571c5abfcfab04724d113db46e",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

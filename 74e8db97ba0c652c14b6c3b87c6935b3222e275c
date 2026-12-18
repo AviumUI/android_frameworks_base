@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "484e426b_72f1ffe5",
+        "filename": "packages/SystemUI/src/com/android/systemui/screenshot/TakeScreenshotExecutor.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 102,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:26Z",
+      "side": 1,
+      "message": "无条件执行 clearScreenshotController() + delay(50L) 会为每次截屏增加 50ms 延迟，且 executeScreenshotsAsync 并发启动协程时，50ms 挂起窗口内到达的第二次请求会绕过清理产生竞态。",
+      "revId": "74e8db97ba0c652c14b6c3b87c6935b3222e275c",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "1a094ec9_752f16c0",
+        "filename": "packages/SystemUI/src/com/android/systemui/screenshot/TakeScreenshotExecutor.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 119,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:26Z",
+      "side": 1,
+      "message": "直接调用 screenshotController?.onDestroy() 会丢弃前一次截屏尚未回调的 currentRequestCallbacks（导致 ScreenshotHelper 超时报错）并提前释放 WindowContext。建议仅在窗口活跃时调用 removeWindow() 而非销毁控制器。",
+      "revId": "74e8db97ba0c652c14b6c3b87c6935b3222e275c",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

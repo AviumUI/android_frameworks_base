@@ -1,0 +1,55 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "1b6477c0_6b82b585",
+        "filename": "packages/SystemUI/res/layout/internet_connectivity_dialog.xml",
+        "patchSetId": 2
+      },
+      "lineNbr": 238,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "@+id/fiveg_title 未配置 android:text\u003d\"@string/enable_fiveg\"，而 InternetDialogDelegateLegacy 未在代码中设置其文本，导致旧版 Internet 对话框中 5G 开关标题空白。",
+      "revId": "d5fc6815ccdabca5662bc239e80fd0916b4c2d64",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "dc2bd613_9ec10cf9",
+        "filename": "packages/SystemUI/src/com/android/systemui/qs/tiles/dialog/InternetDialogDelegateLegacy.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 411,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "此处注册的是 setOnClickListener 而非 OnCheckedChangeListener，且下一行重复调用了 mMobileDataToggle.setOnClickListener(null)，应改为 mFivegToggle.setOnClickListener(null)；另 getWifiNetworkContent() 中使用未赋值的 mHasActiveSubIdOnDds 导致 mIsFivegEnabled 恒为 false。",
+      "revId": "d5fc6815ccdabca5662bc239e80fd0916b4c2d64",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "6ecb929d_b36707f2",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/chips/ui/view/ChipTextView.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 49,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "移除 shouldShowText(...) 调用后 widthMeasureSpec 参数完全未使用且 textTruncationHelper.widthMeasureSpec 未初始化，直接访问会在 onMeasure() 触发 UninitializedPropertyAccessException 崩溃，请改用父级传入的 widthMeasureSpec 或先调用 shouldShowText()。",
+      "revId": "d5fc6815ccdabca5662bc239e80fd0916b4c2d64",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastMap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.animation.scene.ContentScope
+import com.android.compose.modifiers.thenIf
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.grid.ui.compose.VerticalSpannedGrid
 import com.android.systemui.haptics.msdl.qs.TileHapticsViewModel
@@ -46,6 +47,10 @@ import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.qs.panels.shared.model.SizedTileImpl
 import com.android.systemui.qs.panels.ui.compose.EditTileListState
 import com.android.systemui.qs.panels.ui.compose.PaginatableGridLayout
+import com.android.systemui.qs.panels.ui.compose.LocalQsPaginationConfig
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks
+import com.android.systemui.qs.panels.ui.compose.LocalQsModularWidgetRenderers
+import com.android.systemui.qs.panels.ui.compose.LocalQsWaterfallProgress
 import com.android.systemui.qs.panels.ui.compose.TileListener
 import com.android.systemui.qs.panels.ui.compose.bounceableInfo
 import com.android.systemui.qs.panels.ui.viewmodel.BounceableTileViewModel
@@ -99,6 +104,45 @@ constructor(
         val columns = viewModel.columnsWithMediaViewModel.columns
         val largeTilesSpan = viewModel.columnsWithMediaViewModel.largeSpan
         val largeTiles by viewModel.iconTilesViewModel.largeTilesState
+        val squishiness by viewModel.squishinessViewModel.squishiness.collectAsStateWithLifecycle()
+        val scope = rememberCoroutineScope()
+        val waterfallProgress = LocalQsWaterfallProgress.current
+        val paginationConfig = LocalQsPaginationConfig.current
+        val modularRenderers = LocalQsModularWidgetRenderers.current
+        val columnSpacing = dimensionResource(R.dimen.qs_tile_margin_horizontal)
+        val rowSpacing = dimensionResource(R.dimen.qs_tile_margin_vertical)
+
+        val shadeProvider = AviumShadeHooks.provider
+        if (
+            shadeModeInteractor.isDualShade &&
+                shadeProvider != null &&
+                modularRenderers != null &&
+                paginationConfig != null
+        ) {
+            with(shadeProvider) {
+                RenderModular2DGrid(
+                    tiles = tiles,
+                    columns = columns,
+                    largeTilesSpan = largeTilesSpan,
+                    largeTiles = largeTiles,
+                    squishiness = { squishiness },
+                    maxRowsPerPage = paginationConfig.maxRowsPerPage,
+                    isQsClosedIdle = paginationConfig.isQsClosedIdle,
+                    waterfallProgress = waterfallProgress,
+                    listening = listening,
+                    enableRevealEffect = enableRevealEffect,
+                    detailsViewModel = detailsViewModel,
+                    iconTilesViewModel = iconTilesViewModel,
+                    tileHapticsViewModelFactory = tileHapticsViewModelFactory,
+                    textFeedbackViewModel = textFeedbackViewModel,
+                    modularRenderers = modularRenderers,
+                    modifier = modifier,
+                )
+            }
+            TileListener(tiles, listening)
+            return
+        }
+
         // Tiles or largeTiles may be updated while this is composed, so listen to any changes
         val sizedTiles =
             remember(tiles, largeTiles, largeTilesSpan) {
@@ -106,16 +150,13 @@ constructor(
                     SizedTileImpl(it, if (largeTiles.contains(it.spec)) largeTilesSpan else 1)
                 }
             }
-        val squishiness by viewModel.squishinessViewModel.squishiness.collectAsStateWithLifecycle()
-        val scope = rememberCoroutineScope()
-
         val bounceables =
             remember(sizedTiles) { List(sizedTiles.size) { BounceableTileViewModel() } }
         val spans by remember(sizedTiles) { derivedStateOf { sizedTiles.fastMap { it.width } } }
         VerticalSpannedGrid(
             columns = columns,
-            columnSpacing = dimensionResource(R.dimen.qs_tile_margin_horizontal),
-            rowSpacing = dimensionResource(R.dimen.qs_tile_margin_vertical),
+            columnSpacing = columnSpacing,
+            rowSpacing = rowSpacing,
             spans = spans,
             keys = { sizedTiles[it].tile.spec },
             modifier = modifier,
@@ -222,9 +263,11 @@ constructor(
             }
         val scrollState = rememberScrollState()
         val coroutineScope = rememberCoroutineScope()
+        val editContext = LocalContext.current
         val dialogDelegate =
             rememberViewModel("InfiniteGridLayout.EditTileGrid") {
                 viewModel.resetDialogDelegateFactory.create {
+                    AviumShadeHooks.provider?.resetModularLayout(editContext)
                     // Clear the stack of snapshots on reset
                     snapshotViewModel.clearStack()
 
@@ -232,14 +275,11 @@ constructor(
                     coroutineScope.launch { scrollState.animateScrollTo(0) }
                 }
             }
-        val showDualShadeSetting =
-            DualShadeFlag.isEnabled &&
-                LocalResources.current.getBoolean(
-                    com.android.settingslib.R.bool.config_useDualShadeSetting
-                )
+        // Notification & Quick Settings layout switch button has been promoted to the
+        // main Control Center / QS toolbar (to the left of Settings) instead of Edit Mode.
         val actions =
-            remember(topBarActionsViewModel, showDualShadeSetting) {
-                topBarActionsViewModel.actions(showDualShadeSetting).toMutableStateList()
+            remember(topBarActionsViewModel) {
+                topBarActionsViewModel.actions(showDualShadeSetting = false).toMutableStateList()
             }
         val columns = columnsViewModel.columns
         val largeTilesSpan = columnsViewModel.largeSpan

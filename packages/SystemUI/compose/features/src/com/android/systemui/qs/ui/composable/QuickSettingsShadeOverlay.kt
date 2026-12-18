@@ -17,7 +17,11 @@
 package com.android.systemui.qs.ui.composable
 
 import android.view.View
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedContent
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks
+import com.android.systemui.qs.panels.ui.compose.LocalQsModularWidgetRenderers
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.rememberTransition
@@ -28,10 +32,16 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -47,6 +57,8 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.derivedStateOf
@@ -66,7 +78,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onLayoutRectChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.booleanResource
@@ -78,6 +92,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.PlatformSliderDefaults
 import com.android.compose.animation.scene.ContentScope
@@ -112,7 +127,13 @@ import com.android.systemui.qs.panels.shared.model.QsShadeComponent
 import com.android.systemui.qs.panels.shared.model.QsShadeComponentOrdering
 import com.android.systemui.qs.panels.ui.compose.EditMode
 import com.android.systemui.qs.panels.ui.compose.TileDetails
+import com.android.systemui.qs.panels.ui.compose.LocalQsOverPullPx
+import com.android.systemui.qs.panels.ui.compose.LocalQsPaginationConfig
+import com.android.systemui.qs.panels.ui.compose.LocalQsTileBaseRowIndex
+import com.android.systemui.qs.panels.ui.compose.LocalQsWaterfallProgress
+import com.android.systemui.qs.panels.ui.compose.QsPaginationConfig
 import com.android.systemui.qs.panels.ui.compose.TileGrid
+import com.android.systemui.qs.panels.ui.compose.qsWaterfallRow
 import com.android.systemui.qs.panels.ui.compose.toolbar.Toolbar
 import com.android.systemui.qs.panels.ui.viewmodel.QsShadeComponentsViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.toolbar.ToolbarViewModel
@@ -129,6 +150,7 @@ import com.android.systemui.scene.ui.composable.ShadeDimens
 import com.android.systemui.shade.shared.flag.DualShadeFlag
 import com.android.systemui.shade.ui.composable.ChipHighlightModel
 import com.android.systemui.shade.ui.composable.OverlayShadeHeader
+import com.android.systemui.shade.ui.composable.QuickSettingsEditorialHeader
 import com.android.systemui.shade.ui.composable.QuickSettingsOverlayHeader
 import com.android.systemui.shade.ui.composable.QuickSettingsOverlayPrivacyChip
 import com.android.systemui.statusbar.notification.stack.shared.model.ShadeScrimBounds
@@ -140,9 +162,7 @@ import com.android.systemui.volume.panel.component.volume.ui.composable.VolumeSl
 import com.android.systemui.volume.panel.component.volume.ui.composable.VolumeSliderDimensions
 import dagger.Lazy
 import javax.inject.Inject
-import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.launch
 
 @SysUISingleton
 class QuickSettingsShadeOverlay
@@ -220,6 +240,23 @@ constructor(
 
         val shadeDimensions =
             if (Flags.unifiedShadeDimensions()) ShadeDimens.QuickSettings else null
+        val overlayConfig = LocalConfiguration.current
+        val isPhoneLandscape =
+            contentViewModel.isDualShade &&
+                AviumShadeHooks.provider?.isCompactLandscapeControlCenter(
+                    overlayConfig.screenWidthDp,
+                    overlayConfig.screenHeightDp,
+                ) == true
+        val isFullBleed = ShadeDimens.IsFullWidth || isPhoneLandscape
+        val chasingScrimAlphaTarget =
+            if (isFullBleed) {
+                AviumShadeHooks.provider?.rememberChasingScrimAlphaTarget(
+                    layoutState = layoutState,
+                    overlayKey = Overlays.QuickSettingsShade,
+                )
+            } else {
+                null
+            }
 
         Box(
             modifier =
@@ -235,19 +272,31 @@ constructor(
                 dimensions = shadeDimensions,
                 enableTransparency = contentViewModel.isTransparencyEnabled,
                 addShadow = contentViewModel.addShadow,
-                onScrimClicked = contentViewModel::onScrimClicked,
+                isFullBleed = isFullBleed,
+                chasingScrimAlphaTarget = chasingScrimAlphaTarget,
+                onScrimClicked = {
+                    if (quickSettingsContainerViewModel.editModeViewModel.isEditing) {
+                        quickSettingsContainerViewModel.editModeViewModel.stopEditing()
+                    } else {
+                        contentViewModel.onScrimClicked()
+                    }
+                },
                 onBackgroundPlaced = { bounds, topRadius, bottomRadius ->
                     contentViewModel.onShadeOverlayBoundsChanged(bounds)
                     contentViewModel.onPanelShapeInWindowChanged(
-                        ShadeScrimShape(
-                            bounds = ShadeScrimBounds(bounds),
-                            topRadius = topRadius.roundToInt(),
-                            bottomRadius = bottomRadius.roundToInt(),
-                        )
+                        if (isFullBleed && AviumShadeHooks.provider != null) {
+                            null
+                        } else {
+                            ShadeScrimShape(
+                                bounds = ShadeScrimBounds(bounds),
+                                topRadius = topRadius.roundToInt(),
+                                bottomRadius = bottomRadius.roundToInt(),
+                            )
+                        }
                     )
                 },
                 header = {
-                    if (contentViewModel.showHeader) {
+                    if (contentViewModel.showHeader && !isFullBleed) {
                         val headerViewModel = quickSettingsContainerViewModel.shadeHeaderViewModel
                         OverlayShadeHeader(
                             viewModel = headerViewModel,
@@ -262,6 +311,7 @@ constructor(
                 QuickSettingsContainer(
                     contentViewModel = contentViewModel,
                     containerViewModel = quickSettingsContainerViewModel,
+                    modifier = if (isFullBleed) Modifier.fillMaxSize() else Modifier,
                 )
             }
             SnoozableHeadsUpPlaceholder(
@@ -377,57 +427,144 @@ private fun ContentScope.QuickSettingsContainer(
         )
     }
 
-    contentTransition.AnimatedContent(
-        modifier =
-            modifier
-                .focusRequester(focusRequester)
-                .focusable()
-                .onLayoutRectChanged { currentHeight = it.height }
-                .semantics { paneTitle = accessibilityTitle }
-                .sysuiResTag("quick_settings_container"),
-        transitionSpec = {
-            fadeIn(tween(fadeInDuration, delayMillis = fadeInDelay)) togetherWith
-                fadeOut(tween(fadeOutDuration))
-        },
-    ) { state ->
-        when (state) {
-            ShadeBodyState.Editing -> {
-                val showScrollbar =
-                    booleanResource(R.bool.config_enableScrollbarInDualShadeQSEditMode)
-                val horizontalPadding = QuickSettingsShade.Dimensions.HorizontalPadding
-                // If the scrollbar is enabled, the horizontal padding will be
-                // set in the scrollable content instead of in the container so
-                // that to position the scrollbar at the edge.
-                EditMode(
-                    viewModel = containerViewModel.editModeViewModel,
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .padding(vertical = QuickSettingsShade.Dimensions.VerticalPadding)
-                            .thenIf(!showScrollbar) {
-                                Modifier.padding(horizontal = horizontalPadding)
-                            },
+    val density = LocalDensity.current
+    val containerConfig = LocalConfiguration.current
+    val isPhoneLandscape =
+        contentViewModel.isDualShade &&
+            AviumShadeHooks.provider?.isCompactLandscapeControlCenter(
+                containerConfig.screenWidthDp,
+                containerConfig.screenHeightDp,
+            ) == true
+
+    LaunchedEffect(isPhoneLandscape, isEditing) {
+        if (isPhoneLandscape && isEditing) {
+            containerViewModel.editModeViewModel.stopEditing()
+        }
+    }
+
+    val statusBarTopDp =
+        maxOf(
+            with(density) { contentViewModel.statusBarHeightPx.toDp() },
+            with(density) { WindowInsets.statusBars.getTop(density).toDp() },
+            with(density) { WindowInsets.displayCutout.getTop(density).toDp() },
+        )
+    val navBarBottomDp =
+        maxOf(
+            with(density) { WindowInsets.navigationBars.getBottom(density).toDp() },
+            if (isPhoneLandscape) 12.dp else 24.dp,
+        )
+    val isQsClosedIdle =
+        remember(layoutState) {
+            {
+                val ts = layoutState.transitionState
+                ts is TransitionState.Idle && Overlays.QuickSettingsShade !in ts.currentOverlays
+            }
+        }
+    val tileHeight = dimensionResource(R.dimen.common_tile_default_tile_height)
+    val tileVerticalMargin = dimensionResource(R.dimen.qs_tile_margin_vertical)
+    val verticalPadding = QuickSettingsShade.Dimensions.VerticalPadding
+    val configScreenHeightDp = containerConfig.screenHeightDp.dp
+
+    BoxWithConstraints(modifier = modifier) {
+        val isFullBleed = ShadeDimens.IsFullWidth || isPhoneLandscape
+        val paginationConfig: QsPaginationConfig? =
+            if (isFullBleed) {
+                val containerHeightDp =
+                    if (maxHeight != Dp.Infinity && maxHeight > 0.dp) maxHeight
+                    else configScreenHeightDp
+                AviumShadeHooks.provider?.rememberQsPaginationConfig(
+                    containerHeightDp = containerHeightDp,
+                    statusBarTopDp = statusBarTopDp,
+                    navBarBottomDp = navBarBottomDp,
+                    verticalPadding = verticalPadding,
+                    tileHeight = tileHeight,
+                    tileVerticalMargin = tileVerticalMargin,
+                    isQsClosedIdle = isQsClosedIdle,
                 )
+            } else {
+                null
             }
 
-            ShadeBodyState.TileDetails -> {
-                TileDetails(
-                    modifier = Modifier,
-                    containerViewModel.detailsViewModel,
-                    initialHeight = { currentHeight },
-                )
-            }
+        CompositionLocalProvider(LocalQsPaginationConfig provides paginationConfig) {
+            contentTransition.AnimatedContent(
+                modifier =
+                    Modifier.thenIf(isFullBleed) { Modifier.fillMaxSize() }
+                        .focusRequester(focusRequester)
+                        .focusable()
+                        .onLayoutRectChanged { currentHeight = it.height }
+                        .semantics { paneTitle = accessibilityTitle }
+                        .sysuiResTag("quick_settings_container"),
+                transitionSpec = {
+                    fadeIn(tween(fadeInDuration, delayMillis = fadeInDelay)) togetherWith
+                        fadeOut(tween(fadeOutDuration))
+                },
+            ) { state ->
+                when (state) {
+                    ShadeBodyState.Editing -> {
+                        val showScrollbar =
+                            booleanResource(R.bool.config_enableScrollbarInDualShadeQSEditMode)
+                        val horizontalPadding = QuickSettingsShade.Dimensions.HorizontalPadding
+                        val editContent: @Composable () -> Unit = {
+                            EditMode(
+                                viewModel = containerViewModel.editModeViewModel,
+                                modifier =
+                                    Modifier.fillMaxWidth()
+                                        .thenIf(isFullBleed) {
+                                            Modifier.padding(top = statusBarTopDp)
+                                        }
+                                        .padding(
+                                            top =
+                                                if (isFullBleed) 0.dp
+                                                else QuickSettingsShade.Dimensions.VerticalPadding,
+                                            bottom = QuickSettingsShade.Dimensions.VerticalPadding,
+                                        )
+                                        .thenIf(!showScrollbar && !isFullBleed) {
+                                            Modifier.padding(horizontal = horizontalPadding)
+                                        },
+                            )
+                        }
+                        val shadeProvider = AviumShadeHooks.provider
+                        if (isFullBleed && shadeProvider != null) {
+                            shadeProvider.RenderEditModeExitWrapper(
+                                layoutState = layoutState,
+                                navBarBottomDp = navBarBottomDp,
+                                onStopEditing = containerViewModel.editModeViewModel::stopEditing,
+                                content = editContent,
+                            )
+                        } else {
+                            editContent()
+                        }
+                    }
 
-            ShadeBodyState.Default -> {
-                QuickSettingsLayout(
-                    qsContainerViewModel = containerViewModel,
-                    contentViewModel = contentViewModel,
-                    toolbarViewModelFactory = contentViewModel.toolbarViewModelFactory,
-                    buildNumberViewModelFactory = contentViewModel.buildNumberViewModelFactory,
-                    isTransparencyEnabled = contentViewModel.isTransparencyEnabled,
-                    volumeSliderViewModel = contentViewModel.volumeSliderViewModel,
-                    audioDetailsViewModelFactory = contentViewModel.audioDetailsViewModelFactory,
-                    modifier = Modifier.sysuiResTag("quick_settings_panel"),
-                )
+                    ShadeBodyState.TileDetails -> {
+                        TileDetails(
+                            modifier =
+                                Modifier.thenIf(isFullBleed) {
+                                    Modifier.padding(top = statusBarTopDp)
+                                },
+                            containerViewModel.detailsViewModel,
+                            initialHeight = { currentHeight },
+                        )
+                    }
+
+                    ShadeBodyState.Default -> {
+                        QuickSettingsLayout(
+                            qsContainerViewModel = containerViewModel,
+                            contentViewModel = contentViewModel,
+                            toolbarViewModelFactory = contentViewModel.toolbarViewModelFactory,
+                            buildNumberViewModelFactory =
+                                contentViewModel.buildNumberViewModelFactory,
+                            isTransparencyEnabled = contentViewModel.isTransparencyEnabled,
+                            volumeSliderViewModel = contentViewModel.volumeSliderViewModel,
+                            audioDetailsViewModelFactory =
+                                contentViewModel.audioDetailsViewModelFactory,
+                            statusBarTopDp = statusBarTopDp,
+                            modifier =
+                                Modifier.sysuiResTag("quick_settings_panel")
+                                    .thenIf(isFullBleed) { Modifier.fillMaxSize() },
+                        )
+                    }
+                }
             }
         }
     }
@@ -443,43 +580,200 @@ private fun ContentScope.QuickSettingsLayout(
     isTransparencyEnabled: Boolean,
     volumeSliderViewModel: AudioStreamSliderViewModel?,
     audioDetailsViewModelFactory: AudioDetailsViewModel.Factory,
+    statusBarTopDp: Dp = 0.dp,
     modifier: Modifier = Modifier,
 ) {
+    val layoutConfig = LocalConfiguration.current
+    val isPhoneLandscape =
+        contentViewModel.isDualShade &&
+            AviumShadeHooks.provider?.isCompactLandscapeControlCenter(
+                layoutConfig.screenWidthDp,
+                layoutConfig.screenHeightDp,
+            ) == true
+    val isFullBleed = ShadeDimens.IsFullWidth || isPhoneLandscape
+    val fullBleedScrollState = rememberScrollState()
+    val overPullPxProvider = LocalQsOverPullPx.current
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val swipeDistancePx = with(density) { 300.dp.toPx() }
+    val baseHorizontalPadding = QuickSettingsShade.Dimensions.HorizontalPadding
+    val startHorizontalPadding =
+        if (isPhoneLandscape) {
+            val cutoutStart =
+                with(density) {
+                    if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) {
+                        WindowInsets.displayCutout.getRight(density, layoutDirection).toDp()
+                    } else {
+                        WindowInsets.displayCutout.getLeft(density, layoutDirection).toDp()
+                    }
+                }
+            val navStart =
+                with(density) {
+                    if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) {
+                        WindowInsets.navigationBars.getRight(density, layoutDirection).toDp()
+                    } else {
+                        WindowInsets.navigationBars.getLeft(density, layoutDirection).toDp()
+                    }
+                }
+            maxOf(
+                if (cutoutStart > 0.dp) cutoutStart + 6.dp else 0.dp,
+                if (navStart > 0.dp) navStart + 4.dp else 0.dp,
+                baseHorizontalPadding,
+            )
+        } else {
+            baseHorizontalPadding
+        }
+    val endHorizontalPadding =
+        if (isPhoneLandscape) {
+            val cutoutEnd =
+                with(density) {
+                    if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) {
+                        WindowInsets.displayCutout.getLeft(density, layoutDirection).toDp()
+                    } else {
+                        WindowInsets.displayCutout.getRight(density, layoutDirection).toDp()
+                    }
+                }
+            val navEnd =
+                with(density) {
+                    if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) {
+                        WindowInsets.navigationBars.getLeft(density, layoutDirection).toDp()
+                    } else {
+                        WindowInsets.navigationBars.getRight(density, layoutDirection).toDp()
+                    }
+                }
+            maxOf(
+                if (cutoutEnd > 0.dp) cutoutEnd + 6.dp else 0.dp,
+                if (navEnd > 0.dp) navEnd + 4.dp else 0.dp,
+                baseHorizontalPadding,
+            )
+        } else {
+            baseHorizontalPadding
+        }
+    val isQsClosedIdle by
+        remember(layoutState) {
+            derivedStateOf {
+                val ts = layoutState.transitionState
+                ts is TransitionState.Idle && Overlays.QuickSettingsShade !in ts.currentOverlays
+            }
+        }
+    if (isFullBleed) {
+        LaunchedEffect(isQsClosedIdle) {
+            if (isQsClosedIdle) {
+                fullBleedScrollState.scrollTo(0)
+            }
+        }
+    }
+
+    val waterfallProgress: (() -> Float)? =
+        if (isFullBleed) {
+            AviumShadeHooks.provider?.rememberWaterfallProgress(
+                layoutState = layoutState,
+                overPullPxProvider = overPullPxProvider,
+                swipeDistancePx = swipeDistancePx,
+            )
+        } else {
+            null
+        }
+
+    CompositionLocalProvider(LocalQsWaterfallProgress provides waterfallProgress) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier.padding(horizontal = QuickSettingsShade.Dimensions.HorizontalPadding),
+        modifier =
+            modifier
+                .thenIf(isFullBleed) {
+                    Modifier.fillMaxSize()
+                        .verticalScroll(fullBleedScrollState, overscrollEffect = null)
+                        .padding(top = statusBarTopDp)
+                }
+                .padding(start = startHorizontalPadding, end = endHorizontalPadding),
     ) {
-        if (ShadeDimens.IsFullWidth) {
-            QuickSettingsOverlayPrivacyChip(qsContainerViewModel.shadeHeaderViewModel)
-            VerticalSeparator(QuickSettingsShade.Dimensions.ShortPadding)
-            QuickSettingsOverlayHeader(
-                viewModel = qsContainerViewModel.shadeHeaderViewModel,
-                modifier = Modifier.element(QuickSettingsShade.Elements.Header),
-            )
+        val toolbarViewModel =
+            rememberViewModel("QuickSettingsLayout") { toolbarViewModelFactory.create() }
 
-            VerticalSeparator(QuickSettingsShade.Dimensions.ShortPadding)
+        if (isFullBleed) {
+            QuickSettingsOverlayPrivacyChip(
+                qsContainerViewModel.shadeHeaderViewModel,
+                modifier =
+                    Modifier.zIndex(1f)
+                        .qsWaterfallRow(rowIndex = 0, progressProvider = waterfallProgress, minScale = 0.96f),
+            )
+            QuickSettingsEditorialHeader(
+                viewModel = qsContainerViewModel.shadeHeaderViewModel,
+                headerElement = QuickSettingsShade.Elements.Header,
+                statusBarElement = QuickSettingsShade.Elements.StatusBar,
+                actions = {
+                    Toolbar(
+                        modifier =
+                            Modifier.sysuiResTag("quick_settings_toolbar")
+                                .element(QuickSettingsShade.Elements.Toolbar),
+                        viewModel = toolbarViewModel,
+                        isFullyVisible = { layoutState.isIdle(contentKey) },
+                        compactHeaderStyle = true,
+                    )
+                },
+                modifier = Modifier.zIndex(1f).qsWaterfallRow(rowIndex = 0, progressProvider = waterfallProgress, minScale = 0.96f),
+            )
+            VerticalSeparator(
+                if (isPhoneLandscape) 8.dp else QuickSettingsShade.Dimensions.VerticalPadding
+            )
         } else {
             VerticalSeparator(QuickSettingsShade.Dimensions.VerticalPadding)
             QuickSettingsOverlayPrivacyChip(
                 qsContainerViewModel.shadeHeaderViewModel,
                 modifier = Modifier.padding(bottom = QuickSettingsShade.Dimensions.ShortPadding),
             )
+            Toolbar(
+                modifier =
+                    Modifier.sysuiResTag("quick_settings_toolbar")
+                        .element(QuickSettingsShade.Elements.Toolbar)
+                        .fillMaxWidth()
+                        .requiredHeight(QuickSettingsShade.Dimensions.ToolbarHeight),
+                viewModel = toolbarViewModel,
+                isFullyVisible = { layoutState.isIdle(contentKey) },
+            )
+            VerticalSeparator(QuickSettingsShade.Dimensions.ToolbarBottomPadding)
         }
 
-        val toolbarViewModel =
-            rememberViewModel("QuickSettingsLayout") { toolbarViewModelFactory.create() }
+        val shadeProvider = AviumShadeHooks.provider
+        if (isFullBleed && contentViewModel.isDualShade && shadeProvider != null) {
+            val modularRenderers =
+                with(shadeProvider) {
+                    rememberModularWidgetRenderers(
+                        mediaViewModelFactory = qsContainerViewModel.mediaViewModelFactory,
+                        brightnessSliderViewModel = qsContainerViewModel.brightnessSliderViewModel,
+                        volumeSliderViewModel = volumeSliderViewModel,
+                        mediaElementKey = QuickSettingsShade.Elements.Media,
+                        onMediaDismissed = qsContainerViewModel::onMediaSwipeToDismiss,
+                        onOpenVolumeDetails = {
+                            qsContainerViewModel.detailsViewModel.onVolumeSettingsButtonClicked(
+                                audioDetailsViewModelFactory.create()
+                            )
+                        },
+                        onCollapseQuickSettings = {
+                            contentViewModel.shadeInteractor.collapseQuickSettingsShade(
+                                loggingReason = "avium media idle tile clicked"
+                            )
+                        },
+                    )
+                }
 
-        Toolbar(
-            modifier =
-                Modifier.sysuiResTag("quick_settings_toolbar")
-                    .element(QuickSettingsShade.Elements.Toolbar)
-                    .fillMaxWidth()
-                    .requiredHeight(QuickSettingsShade.Dimensions.ToolbarHeight),
-            viewModel = toolbarViewModel,
-            isFullyVisible = { layoutState.isIdle(contentKey) },
-        )
-
-        VerticalSeparator(QuickSettingsShade.Dimensions.ToolbarBottomPadding)
+            CompositionLocalProvider(
+                LocalQsTileBaseRowIndex provides 1,
+                LocalQsModularWidgetRenderers provides modularRenderers,
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().element(QuickSettingsShade.Elements.Tiles)
+                ) {
+                    GridAnchor()
+                    TileGrid(
+                        viewModel = qsContainerViewModel.tileGridViewModel,
+                        modifier = Modifier.fillMaxWidth(),
+                        enableRevealEffect = false,
+                    )
+                }
+            }
+            return@Column
+        }
 
         // Create the QsShadeComponentsViewModel only if layout mode is enabled
         val shadeComponentsViewModel =
@@ -617,6 +911,7 @@ private fun ContentScope.QuickSettingsLayout(
             },
         )
     }
+    }
 }
 
 @Composable
@@ -668,20 +963,22 @@ private fun ContentScope.QuickSettingsLayoutWithAdaptiveScrolling(
 ) {
     val elements = ordering.elements
 
-    // We limit the tiles grid height if it's not the last element to avoid pushing the following
-    // components out of view.
-    val limitTilesGridHeight = elements.last() != QsShadeComponent.TILES_GRID
+    // Parent QuickSettingsLayout already wraps the column in verticalScroll when full-width.
+    // Never nest a second verticalScroll inside an infinite-height parent scroll container.
+    val parentHandlesScroll = ShadeDimens.IsFullWidth
+    val limitTilesGridHeight =
+        !parentHandlesScroll && elements.last() != QsShadeComponent.TILES_GRID
 
     val scrollState = rememberScrollState()
 
     LaunchedEffectWithLifecycle(Unit) { scrollState.scrollTo(0) }
 
-    // Make the column scrollable if the tiles grid's height is unlimited.
+    // Make the column scrollable if the tiles grid's height is unlimited and parent doesn't scroll.
     val scrollModifier =
-        if (limitTilesGridHeight) {
+        if (limitTilesGridHeight || parentHandlesScroll) {
             modifier
         } else {
-            modifier.verticalScroll(scrollState)
+            modifier.verticalScroll(scrollState, overscrollEffect = null)
         }
 
     val footerBarContent: @Composable ColumnScope.() -> Unit = {
@@ -706,14 +1003,24 @@ private fun ContentScope.QuickSettingsLayoutWithAdaptiveScrolling(
                 // Important: Only one vertical scroll should be applied at once.
                 // We apply it to the grid when its height is limited, otherwise we
                 // apply it to the quick settings container.
-                Column(Modifier.weight(1f, fill = false).verticalScroll(scrollState)) { tiles() }
+                Column(
+                    Modifier.weight(1f, fill = false)
+                        .verticalScroll(scrollState, overscrollEffect = null)
+                ) {
+                    tiles()
+                }
 
                 FadingHorizontalDivider(visible = scrollState.canScrollForward)
             } else {
                 tiles()
             }
         },
-        footerBar = if (buildNumberViewModel.buildNumber != null) footerBarContent else null,
+        footerBar =
+            if (!ShadeDimens.IsFullWidth && buildNumberViewModel.buildNumber != null) {
+                footerBarContent
+            } else {
+                null
+            },
         bottomContentPadding = QuickSettingsShade.Dimensions.VerticalPadding,
         modifier = scrollModifier,
     )
@@ -732,7 +1039,14 @@ private fun ContentScope.LegacyQuickSettingsLayoutContent(
 
     LaunchedEffectWithLifecycle(Unit) { scrollState.scrollTo(0) }
 
-    Column(modifier = modifier.fillMaxWidth().verticalScroll(scrollState)) {
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .thenIf(!ShadeDimens.IsFullWidth) {
+                    Modifier.verticalScroll(scrollState, overscrollEffect = null)
+                }
+    ) {
         if (showMedia) {
             media()
             VerticalSeparator(QuickSettingsShade.Dimensions.VerticalPadding)
@@ -744,7 +1058,7 @@ private fun ContentScope.LegacyQuickSettingsLayoutContent(
 
         tiles()
 
-        if (buildNumberViewModel.buildNumber != null) {
+        if (!ShadeDimens.IsFullWidth && buildNumberViewModel.buildNumber != null) {
             VerticalSeparator(QuickSettingsShade.Dimensions.ShortPadding)
             BuildNumber(
                 viewModel = buildNumberViewModel,
@@ -816,6 +1130,9 @@ object QuickSettingsShade {
         val Panel = ElementKey("QuickSettingsShadeOverlayPanel")
         val Header = ElementKey("QuickSettingsShadeOverlayHeader")
         val Toolbar = ElementKey("QuickSettingsShadeOverlayToolbar")
+        val Sliders = ElementKey("QuickSettingsShadeOverlaySliders")
+        val Tiles = ElementKey("QuickSettingsShadeOverlayTiles")
+        val Media = ElementKey("QuickSettingsShadeOverlayMedia")
     }
 
     object Dimensions {
@@ -1048,3 +1365,4 @@ private class TransitionJankMonitor : RememberObserver {
         }
     }
 }
+

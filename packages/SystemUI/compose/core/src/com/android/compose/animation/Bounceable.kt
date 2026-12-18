@@ -57,6 +57,8 @@ interface Bounceable {
     suspend fun animateExpansion() {}
 
     suspend fun animateToRest() {}
+
+    suspend fun resetToRest() {}
 }
 
 /**
@@ -81,6 +83,12 @@ class BounceableImpl(
     override suspend fun animateToRest() {
         waitUntil { bounceAnimatable.value > bounceSize * MINIMUM_BOUNCE_RATIO }
         bounceAnimatable.animateTo(0.dp, animationSpec)
+    }
+
+    override suspend fun resetToRest() {
+        if (bounceAnimatable.value != 0.dp) {
+            bounceAnimatable.animateTo(0.dp, animationSpec)
+        }
     }
 
     private suspend fun waitUntil(condition: () -> Boolean) {

@@ -20,7 +20,9 @@ import android.content.Context
 import android.util.Log
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
+import kotlin.math.abs
 import android.view.WindowInsets
 import android.widget.FrameLayout
 import androidx.compose.foundation.LocalIndication
@@ -43,6 +45,7 @@ import com.android.compose.snapshot.ObserveReadsRoot
 import com.android.compose.theme.PlatformTheme
 import com.android.internal.annotations.VisibleForTesting
 import com.android.systemui.Flags
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks
 import com.android.systemui.bouncer.ui.composable.BouncerSceneContainer
 import com.android.systemui.common.ui.compose.windowinsets.LocalDisplayCutout
 import com.android.systemui.common.ui.compose.windowinsets.LocalScreenCornerRadius
@@ -150,7 +153,7 @@ object SceneWindowRootViewBinder {
                         BouncerSceneTransitionCoordinator(viewModel)
                     }
 
-                    view.addView(
+                    val sceneContainerRootView =
                         createSceneContainerView(
                                 context = view.context,
                                 viewModel = viewModel,
@@ -176,7 +179,7 @@ object SceneWindowRootViewBinder {
                                 tunableRegistry = tunableRegistry,
                             )
                             .also { it.id = R.id.scene_container_root_composable }
-                    )
+                    view.addView(sceneContainerRootView)
 
                     val legacyView = view.requireViewById<View>(R.id.legacy_window_root)
                     legacyView.isVisible = false
@@ -198,6 +201,19 @@ object SceneWindowRootViewBinder {
                         topMargin = 0
                         rightMargin = 0
                         bottomMargin = 0
+                    }
+
+                    AviumShadeHooks.provider?.let { shadeProvider ->
+                        view.addView(
+                            createAviumNotificationForegroundView(
+                                context = view.context,
+                                sceneContainerRootView = sceneContainerRootView,
+                                shadeProvider = shadeProvider,
+                                windowInsets = windowInsets,
+                                tintedIconManagerFactory = tintedIconManagerFactory,
+                                tunableRegistry = tunableRegistry,
+                            )
+                        )
                     }
 
                     if (enableDualShadeEducationalTooltips(view.context)) {
@@ -317,6 +333,116 @@ object SceneWindowRootViewBinder {
     private fun enableDualShadeEducationalTooltips(context: Context): Boolean {
         return DualShadeFlag.isEnabled &&
             !context.resources.getBoolean(R.bool.config_disableDualShadeEducationalTooltips)
+    }
+
+    private fun createAviumNotificationForegroundView(
+        context: Context,
+        sceneContainerRootView: View,
+        shadeProvider: com.android.systemui.qs.panels.ui.compose.AviumShadeProvider,
+        windowInsets: State<WindowInsets?>,
+        tintedIconManagerFactory: TintedIconManager.Factory,
+        tunableRegistry: TunableRegistry,
+    ): View {
+        val composeView =
+            ComposeView(context).apply {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                setContent {
+                    SceneContainerContainer(
+                        windowInsets = windowInsets,
+                        tintedIconManagerFactory = tintedIconManagerFactory,
+                        tunableRegistry = tunableRegistry,
+                    ) { modifier ->
+                        shadeProvider.RenderNotificationForegroundChrome(
+                            onHasContentChanged = { hasContent ->
+                                importantForAccessibility =
+                                    if (hasContent) {
+                                        View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                                    } else {
+                                        View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                                    }
+                            },
+                            modifier = modifier,
+                        )
+                    }
+                }
+            }
+        return object : FrameLayout(context) {
+            private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+            private var downX = 0f
+            private var downY = 0f
+            private var downTimeMs = 0L
+            private var downHandledByChrome = false
+            private var handedOffToScene = false
+
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = ev.x
+                        downY = ev.y
+                        downTimeMs = ev.downTime
+                        handedOffToScene = false
+                        val handled = super.dispatchTouchEvent(ev)
+                        downHandledByChrome = handled
+                        return handled
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (handedOffToScene) {
+                            return sceneContainerRootView.dispatchTouchEvent(ev)
+                        }
+                        if (downHandledByChrome && ev.pointerCount == 1) {
+                            val dx = abs(ev.x - downX)
+                            val dy = abs(ev.y - downY)
+                            if (dy > touchSlop && dy >= dx) {
+                                handedOffToScene = true
+                                val cancelEv = MotionEvent.obtain(ev)
+                                cancelEv.action = MotionEvent.ACTION_CANCEL
+                                super.dispatchTouchEvent(cancelEv)
+                                cancelEv.recycle()
+
+                                val synthDown =
+                                    MotionEvent.obtain(
+                                        downTimeMs,
+                                        downTimeMs,
+                                        MotionEvent.ACTION_DOWN,
+                                        downX,
+                                        downY,
+                                        0,
+                                    )
+                                sceneContainerRootView.dispatchTouchEvent(synthDown)
+                                synthDown.recycle()
+                                return sceneContainerRootView.dispatchTouchEvent(ev)
+                            }
+                        }
+                        return super.dispatchTouchEvent(ev)
+                    }
+                    MotionEvent.ACTION_UP,
+                    MotionEvent.ACTION_CANCEL -> {
+                        val wasHandedOff = handedOffToScene
+                        handedOffToScene = false
+                        downHandledByChrome = false
+                        return if (wasHandedOff) {
+                            sceneContainerRootView.dispatchTouchEvent(ev)
+                        } else {
+                            super.dispatchTouchEvent(ev)
+                        }
+                    }
+                    else -> {
+                        return if (handedOffToScene) {
+                            sceneContainerRootView.dispatchTouchEvent(ev)
+                        } else {
+                            super.dispatchTouchEvent(ev)
+                        }
+                    }
+                }
+            }
+        }.apply {
+            layoutParams =
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                )
+            addView(composeView)
+        }
     }
 
     private fun createDualShadeEducationalTooltipsView(

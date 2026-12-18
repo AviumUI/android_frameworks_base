@@ -37,6 +37,7 @@ import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.shade.domain.interactor.ShadeDisplaysInteractor
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
 import com.android.systemui.shade.shared.flag.DualShadeFlag
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks
 import com.android.systemui.statusbar.pipeline.shared.StatusBarShowIconsInSecureCamera
 import com.android.systemui.utils.coroutines.flow.flatMapLatestConflated
 import javax.inject.Inject
@@ -115,7 +116,12 @@ constructor(
 
     private val isShadeVisibleOnAnyDisplay: StateFlow<Boolean> =
         if (DualShadeFlag.isEnabled) {
-            shadeInteractor.isAnyExpanded
+            AviumShadeHooks.provider
+                ?.homeStatusBarShadeAlpha
+                ?.map { it <= 0.005f }
+                ?.distinctUntilChanged()
+                ?.stateIn(bgDisplayScope, SharingStarted.WhileSubscribed(), initialValue = false)
+                ?: shadeInteractor.isAnyExpanded
         } else {
             isShadeExpandedEnough
         }

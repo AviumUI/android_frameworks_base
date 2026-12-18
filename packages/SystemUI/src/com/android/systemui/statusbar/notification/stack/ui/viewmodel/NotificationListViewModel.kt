@@ -29,6 +29,7 @@ import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
 import com.android.systemui.shade.domain.interactor.ShadeModeInteractor
 import com.android.systemui.shade.domain.interactor.ShadeStatusBarComponentsInteractor
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks
 import com.android.systemui.shade.shared.model.ShadeMode
 import com.android.systemui.statusbar.domain.interactor.RemoteInputInteractor
 import com.android.systemui.statusbar.notification.domain.interactor.ActiveNotificationsInteractor
@@ -263,7 +264,11 @@ constructor(
             flowOf(AnimatedValue.NotAnimating(false))
         } else {
             combine(
-                    shadeModeInteractor.shadeModeFlow,
+                    combine(
+                        shadeModeInteractor.shadeModeFlow,
+                        shadeModeInteractor.isFullWidthShadeFlow,
+                        ::Pair,
+                    ),
                     activeNotificationsInteractor.areAnyNotificationsPresent,
                     userSetupInteractor.isUserSetUp,
                     notificationStackInteractor.isShowingOnLockscreen,
@@ -271,7 +276,7 @@ constructor(
                     remoteInputInteractor.isRemoteInputActive,
                     selectedUserInteractor.isCurrentUserHeadlessSystemUser,
                 ) {
-                    shadeMode,
+                    (shadeMode, isFullWidthShade),
                     hasNotifications,
                     isUserSetUp,
                     isShowingOnLockscreen,
@@ -281,6 +286,10 @@ constructor(
                     val dualShade = shadeMode is ShadeMode.Dual
                     val singleShade = shadeMode is ShadeMode.Single
                     when {
+                        // AviumShade provides top-bar history/settings + bottom M3 clear-all button
+                        // in full-width portrait Dual Shade, so hide the legacy text footer there.
+                        dualShade && isFullWidthShade && AviumShadeHooks.provider != null ->
+                            VisibilityChange.DISAPPEAR_WITHOUT_ANIMATION
                         // Hide the footer when hsuDisableNotifications is enabled and it is
                         // currently the HSU.
                         hsuDisableNotifications() && isCurrentUserHeadlessSystemUser ->

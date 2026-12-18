@@ -92,6 +92,7 @@ class HomeStatusBarViewBinderImpl @Inject constructor() : HomeStatusBarViewBinde
         legacyNotificationIcons?.hideInitially()
 
         val batteryView = view.findViewById<View>(R.id.battery_composable_view)
+        val statusBarContents: View? = view.findViewById(R.id.status_bar_contents)
 
         view.repeatWhenAttached {
             repeatOnLifecycle(Lifecycle.State.CREATED) {
@@ -126,6 +127,13 @@ class HomeStatusBarViewBinderImpl @Inject constructor() : HomeStatusBarViewBinde
                             awaitCancellation()
                         } finally {
                             resolver.unregisterContentObserver(observer)
+                        }
+                    }
+                }
+                if (statusBarContents != null) {
+                    launch {
+                        viewModel.shadeFadeAlpha.collect { fadeAlpha ->
+                            statusBarContents.alpha = fadeAlpha
                         }
                     }
                 }

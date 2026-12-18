@@ -50,6 +50,10 @@ import kotlin.math.absoluteValue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.launch
 
 internal fun createSwipeAnimation(
@@ -242,6 +246,7 @@ internal class SwipeAnimation<T : ContentKey>(
     private val velocityThresholdPx = with(density) { velocityThreshold.toPx() }
 
     private var isReversed: Boolean = false
+    private var hideThresholdCrossedNanos: Long = 0L
 
     private val gestureTransformation: MotionValue?
 
@@ -316,7 +321,21 @@ internal class SwipeAnimation<T : ContentKey>(
                     else -> effectiveDragOffset
                 }
 
-            return computeProgress(offset)
+            val p = computeProgress(offset)
+            val currentTransition = contentTransition
+            val isHideOverlay =
+                currentTransition is TransitionState.Transition.ShowOrHideOverlay &&
+                    currentTransition.fromContent == currentTransition.overlay
+            if (animatable == null && !isInPreviewStage && isHideOverlay) {
+                if (p >= 0.24f) {
+                    if (hideThresholdCrossedNanos == 0L) {
+                        hideThresholdCrossedNanos = System.nanoTime()
+                    }
+                } else if (hideThresholdCrossedNanos != 0L) {
+                    hideThresholdCrossedNanos = 0L
+                }
+            }
+            return p
         }
 
     private fun computeProgress(offset: Float): Float {
@@ -469,8 +488,25 @@ internal class SwipeAnimation<T : ContentKey>(
 
         check(isAnimatingOffset())
 
+        val transition = contentTransition
+        val minCloseMs =
+            if (
+                transition is TransitionState.Transition.ShowOrHideOverlay &&
+                    targetContent != transition.overlay
+            ) {
+                transition.transformationSpec.minHideDurationMillis
+            } else {
+                0L
+            }
         val velocityConsumed = CompletableDeferred<Float>()
         offsetAnimationRunnable.complete {
+            val animStartNanos =
+                if (minCloseMs > 0L) {
+                    val triggered = hideThresholdCrossedNanos
+                    if (triggered > 0L) triggered else System.nanoTime()
+                } else {
+                    0L
+                }
             val animationResult =
                 if (DynamicFlingSpringFlag.isEnabled) {
                     if (spec != null) {
@@ -504,6 +540,16 @@ internal class SwipeAnimation<T : ContentKey>(
             // only after the overscroll is done, to avoid dropping frame right when the user lifts
             // their finger and overscroll is animated to 0.
             awaitFling?.invoke()
+
+            if (minCloseMs > 0L) {
+                val elapsedMs = (System.nanoTime() - animStartNanos) / 1_000_000L
+                val remainingMs = minCloseMs - elapsedMs
+                if (remainingMs > 0L && layoutState.currentTransition === transition) {
+                    withTimeoutOrNull(remainingMs) {
+                        snapshotFlow { layoutState.currentTransition !== transition }.first { it }
+                    }
+                }
+            }
         }
 
         return velocityConsumed.await()

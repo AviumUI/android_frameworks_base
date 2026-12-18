@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import com.android.compose.animation.scene.SceneTransitionLayoutState
 import com.android.compose.snapshot.ObserveReads
 import com.android.systemui.Flags.lockscreenBlurThrottling
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks
 import com.android.systemui.scene.ui.viewmodel.SceneTransitionBlurViewModel
 import com.android.systemui.shared.system.BlurUtils.isLockscreenBlurEnabled
 import com.android.systemui.shared.system.BlurUtils.isLockscreenBlurForNotificationsEnabled
@@ -43,6 +44,16 @@ fun WindowBackgroundBlur(
             animationSpec =
                 spring(stiffness = Spring.StiffnessLow, dampingRatio = Spring.DampingRatioNoBouncy),
         )
+
+    val shadeProvider = AviumShadeHooks.provider
+    if (shadeProvider != null) {
+        shadeProvider.RenderDualShadeWindowBlur(
+            viewModel = viewModel,
+            layoutState = layoutState,
+            brightnessMirrorBlurProgress = brightnessMirrorBlurProgress,
+        )
+        return
+    }
 
     ObserveReads {
         val transitionState = layoutState.transitionState

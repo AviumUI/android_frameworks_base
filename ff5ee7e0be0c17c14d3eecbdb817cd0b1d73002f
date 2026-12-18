@@ -1,0 +1,140 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "101546a5_2e024cf1",
+        "filename": "packages/SystemUI/src/com/android/systemui/biometrics/data/repository/PromptRepository.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 214,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "移除了对 _promptInfo.isConfirmationRequested 的合并逻辑，导致应用通过 BiometricPrompt.Builder.setConfirmationRequired(true) 显式要求确认时被绕过，应保留 `combine` 逻辑。",
+      "revId": "ff5ee7e0be0c17c14d3eecbdb817cd0b1d73002f",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "5fe954c3_01c3081a",
+        "filename": "packages/SystemUI/src/com/android/systemui/deviceentry/data/repository/DeviceEntryFaceAuthRepository.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 281,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "setLockedOut() 忽略入参并硬编码为 false（第 574 行 onAuthenticationError 锁定错误分支同样误写为 false），会破坏所有设备的人脸锁定状态追踪与门控，应恢复为 `_isLockedOut.value \u003d isLockedOut` 及 `true`。",
+      "revId": "ff5ee7e0be0c17c14d3eecbdb817cd0b1d73002f",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "0de32766_0173fd9e",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 1172,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "此处使用 \u003d\u003d 而非 TextUtils.equals() 比较字符串，且在调用 hideBiometricMessage() 前先将 mBiometricMessage 置空（导致 mBiometricMessageFollowUp 为空时 hideBiometricMessage 直接跳过刷新）；另第 1696 行 onBiometricRunningStateChanged() 误删了 showTrustAgentErrorMessage()。",
+      "revId": "ff5ee7e0be0c17c14d3eecbdb817cd0b1d73002f",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "8cac5d62_7a0e8fd7",
+        "filename": "services/core/java/com/android/server/biometrics/sensors/face/sense/FaceAuthenticationClient.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 174,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "构造时已向父类传入 shouldVibrate\u003dtrue，此处在 super.onAuthenticated() 后又无条件调用 vibrateSuccess()，会导致认证失败误震动、成功重复震动，应移除该调用。",
+      "revId": "ff5ee7e0be0c17c14d3eecbdb817cd0b1d73002f",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "d03637d6_9ff91ab8",
+        "filename": "services/core/java/com/android/server/biometrics/sensors/face/sense/SenseProvider.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 588,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "FaceEnrollClient 构造函数末位参数为 enrollReason，此处误传入 R.integer.config_faceMaxTemplatesPerUser，应改为传递 `options.getEnrollReason()`。",
+      "revId": "ff5ee7e0be0c17c14d3eecbdb817cd0b1d73002f",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "43f3a1a7_903a7e9d",
+        "filename": "services/core/java/com/android/server/biometrics/sensors/face/sense/SenseProvider.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 741,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "getDaemon() \u003d\u003d null 分支仅调用 bindService() 但漏掉 return，在已录入人脸时会继续调度 FaceUpdateActiveUserClient 与 FaceResetLockoutClient 并直接解引用空 daemon 引发 system_server NPE，应补充 return。",
+      "revId": "ff5ee7e0be0c17c14d3eecbdb817cd0b1d73002f",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "363da759_35ffd453",
+        "filename": "services/core/java/com/android/server/biometrics/sensors/face/sense/SenseProvider.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 853,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "两个 scheduleInternalCleanup 重载均丢弃了调用方传入的 callback 而传 mBiometricStateCallback，导致调用方收不到回调且 mBiometricStateCallback 被重复包裹触发两次，应透传 callback。",
+      "revId": "ff5ee7e0be0c17c14d3eecbdb817cd0b1d73002f",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "ac59196d_480e3b16",
+        "filename": "services/core/java/com/android/server/biometrics/sensors/face/sense/SenseProvider.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 1024,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "mServices 在 onServiceConnected 中加 synchronized(mServices) 写入，但 onServiceDisconnected 移除与 getService 读取均未加锁，且 getService(int userId) 忽略入参始终读取 mCurrentUserId，存在并发与跨用户竞态。",
+      "revId": "ff5ee7e0be0c17c14d3eecbdb817cd0b1d73002f",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

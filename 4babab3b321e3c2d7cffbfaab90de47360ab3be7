@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "1e2964a0_3f2f0d24",
+        "filename": "services/core/java/org/avium/server/clipboard/ClipboardAccessController.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 1211,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "Manifest.permission.QUERY_ALL_PACKAGES 为 normal 级权限，任意三方应用声明即可自动获得，将其作为查询门禁会导致任意三方应用可读取全设备剪贴板访问日志（getAccessLogsJson）与规则（getAllRulesJson）。应移除该条件，仅允许 SYSTEM_UID、WRITE_SECURE_SETTINGS 或专用 signature|privileged 权限。",
+      "revId": "4babab3b321e3c2d7cffbfaab90de47360ab3be7",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "b264d5e2_c35c4644",
+        "filename": "services/core/java/org/avium/server/clipboard/ClipboardAccessController.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 1310,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "硬编码传入 uid \u003d -1（setSystemAppManaged L1505 与 isCoreExemptPackage L1563 同），跳过 isCoreExemptInternal() 中 AppId \u003c FIRST_APPLICATION_UID 的豁免检查，导致核心系统 UID 包在管理接口中允许配置策略，但在 checkClipboardAccessInternal() 运行时按真实 UID 被静默放行。应通过 PackageManagerInternal.getPackageUid() 解析真实 UID 后再判断。",
+      "revId": "4babab3b321e3c2d7cffbfaab90de47360ab3be7",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

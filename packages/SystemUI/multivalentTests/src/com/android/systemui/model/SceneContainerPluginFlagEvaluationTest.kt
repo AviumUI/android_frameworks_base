@@ -186,6 +186,7 @@ class SceneContainerPluginFlagEvaluationTest(private val params: Params) : Sysui
                     expectedFlags =
                         setOf(
                             SYSUI_STATE_NOTIFICATION_PANEL_VISIBLE,
+                            SYSUI_STATE_QUICK_SETTINGS_EXPANDED,
                         ),
                 ),
                 Params(

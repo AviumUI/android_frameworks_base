@@ -1264,7 +1264,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
 
         getDisplayContent().reapplyMagnificationSpec();
 
-        PopUpWindowController.getInstance().onWindowAdd(newParent, this);
+        PopUpViewManagerInternal.get().onWindowAdd(newParent, this);
     }
 
     /** Returns the uid of the app that owns this window. */
@@ -2317,7 +2317,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
 
         final DisplayContent dc = getDisplayContent();
 
-        PopUpWindowController.getInstance().onWindowRemove(this);
+        PopUpViewManagerInternal.get().onWindowRemove(this);
 
         if (isImeLayeringTarget()) {
             // Remove the attached IME screenshot.

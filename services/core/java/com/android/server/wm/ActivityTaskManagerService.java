@@ -138,8 +138,6 @@ import static com.android.server.wm.Task.REPARENT_KEEP_ROOT_TASK_AT_FRONT;
 import static com.android.server.wm.WindowManagerService.MY_PID;
 import static com.android.server.wm.WindowManagerService.UPDATE_FOCUS_NORMAL;
 
-import static org.rising.DebugConstants.DEBUG_POP_UP;
-
 import android.Manifest;
 import android.annotation.EnforcePermission;
 import android.annotation.IntDef;
@@ -2790,7 +2788,7 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
             return;
         }
 
-        PopUpWindowController.getInstance().startLockTaskMode(task);
+        PopUpViewManagerInternal.get().startLockTaskMode(task);
 
         final Task rootTask = mRootWindowContainer.getTopDisplayFocusedRootTask();
         if (rootTask == null || task != rootTask.getTopMostTask()) {
@@ -4218,9 +4216,6 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
         }
 
         if (r.isPopUpView()) {
-            if (DEBUG_POP_UP) {
-                Slog.d(TAG, "task is during moving to back, skip enterPictureInPictureMode.");
-            }
             return false;
         }
 
@@ -7347,7 +7342,9 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
         public boolean onForceStopPackage(String packageName, boolean doit, boolean evenPersistent,
                 int userId) {
             synchronized (mGlobalLock) {
-                TopActivityRecorder.getInstance().onForceStopPackage(packageName);
+                if (packageName != null) {
+                    PopUpViewManagerInternal.get().onForceStopPackage(packageName);
+                }
                 // In case if setWindowManager hasn't been called yet when booting.
                 if (mRootWindowContainer == null) return false;
                 return mRootWindowContainer.finishDisabledPackageActivities(packageName,

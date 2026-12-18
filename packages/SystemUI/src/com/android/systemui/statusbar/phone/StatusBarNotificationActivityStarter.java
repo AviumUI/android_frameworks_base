@@ -97,8 +97,6 @@ import java.util.concurrent.Executor;
 
 import javax.inject.Inject;
 
-import com.android.systemui.statusbar.phone.PopUpViewController;
-
 /**
  * Status bar implementation of {@link NotificationActivityStarter}.
  */
@@ -130,7 +128,13 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
 
     private final NotificationVisibilityProvider mVisibilityProvider;
     private final HeadsUpManager mHeadsUpManager;
-    private final PopUpViewController mPopUpViewController;
+    private final org.avium.systemui.popupview.PopUpViewController mPopUpViewController;
+    private final UserTracker.Callback mPopUpUserChangedCallback = new UserTracker.Callback() {
+        @Override
+        public void onUserChanged(int newUser, @NonNull Context userContext) {
+            mPopUpViewController.onUserChanged(newUser);
+        }
+    };
     private final ActivityStarter mActivityStarter;
     private final CommandQueue mCommandQueue;
     private final NotificationClickNotifier mClickNotifier;
@@ -171,7 +175,6 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
             @Application CoroutineScope applicationScope,
             NotificationVisibilityProvider visibilityProvider,
             HeadsUpManager headsUpManager,
-            PopUpViewController popUpViewController,
             ActivityStarter activityStarter,
             CommandQueue commandQueue,
             NotificationClickNotifier clickNotifier,
@@ -206,7 +209,9 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
         mApplicationScope = applicationScope;
         mVisibilityProvider = visibilityProvider;
         mHeadsUpManager = headsUpManager;
-        mPopUpViewController = popUpViewController;
+        mPopUpViewController = new org.avium.systemui.popupview.PopUpViewController(
+                context, mainThreadHandler, userTracker.getUserId());
+        userTracker.addCallback(mPopUpUserChangedCallback, mainThreadHandler::post);
         mActivityStarter = activityStarter;
         mCommandQueue = commandQueue;
         mClickNotifier = clickNotifier;
@@ -506,6 +511,7 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
             boolean animate,
             boolean isActivityIntent) {
         mLogger.logStartNotificationIntent(entry);
+        mPopUpViewController.onConfigChanged(mContext.getResources().getConfiguration());
         final boolean usePopup = isActivityIntent && !mKeyguardStateController.isShowing()
                 && mPopUpViewController.shouldJumpNotificationWithPopUp(entry.getSbn().getPackageName());
         // TaskView cannot forward a remote-input draft; retain the normal send path for it.
@@ -549,7 +555,11 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
                                     eventTime)
                                     : createActivityOptions(displayId, transition, cookie);
                             if (usePopup) {
-                                ActivityOptions popupOptions = ActivityOptions.fromBundle(options);
+                                ActivityOptions popupOptions = options != null
+                                        ? ActivityOptions.fromBundle(options)
+                                        : ActivityOptions.makeBasic();
+                                popupOptions.setRemoteTransition(null);
+                                popupOptions.setRemoteAnimationAdapter(null);
                                 popupOptions.setLaunchWindowingMode(WINDOWING_MODE_MINI_WINDOW_EXT);
                                 options = popupOptions.toBundle();
                             }
@@ -574,7 +584,11 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
                                     : getActivityOptions(displayId, adapter);
                             boolean useMiniWindow = usePopup;
                             if (useMiniWindow) {
-                                ActivityOptions newOptions = ActivityOptions.fromBundle(options);
+                                ActivityOptions newOptions = options != null
+                                        ? ActivityOptions.fromBundle(options)
+                                        : ActivityOptions.makeBasic();
+                                newOptions.setRemoteTransition(null);
+                                newOptions.setRemoteAnimationAdapter(null);
                                 newOptions.setLaunchWindowingMode(WINDOWING_MODE_MINI_WINDOW_EXT);
                                 options = newOptions.toBundle();
                             }

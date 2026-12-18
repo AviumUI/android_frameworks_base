@@ -363,7 +363,7 @@ class WindowToken extends WindowContainer<WindowState> {
 
     @Override
     void assignLayer(SurfaceControl.Transaction t, int layer) {
-        if (PopUpWindowController.getInstance().onWindowTokenAssignLayer(this, t, layer)) {
+        if (PopUpViewManagerInternal.get().onWindowTokenAssignLayer(this, t, layer)) {
             return;
         }
         if (mRoundedCornerOverlay) {

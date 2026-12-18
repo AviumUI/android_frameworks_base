@@ -838,7 +838,7 @@ final class TaskDisplayArea extends DisplayArea<WindowContainer> {
             // Update windowing mode if necessary, e.g. launch into a different windowing mode.
             if (windowingMode != WINDOWING_MODE_UNDEFINED
                     && candidateTask.getWindowingMode() != windowingMode
-                    && !PopUpWindowController.getInstance().getOrCreateRootTask(
+                    && !PopUpViewManagerInternal.get().getOrCreateRootTask(
                             candidateTask, mDisplayContent, windowingMode)) {
                 candidateTask.mTransitionController.collect(candidateTask);
                 // We only explicitly change the windowing mode if it's a root task.
@@ -862,7 +862,7 @@ final class TaskDisplayArea extends DisplayArea<WindowContainer> {
                 .setActivityOptions(options)
                 .setLaunchFlags(launchFlags)
                 .build();
-        PopUpWindowController.getInstance().setUpRootTask(
+        PopUpViewManagerInternal.get().setUpRootTask(
                 origTask, mDisplayContent, windowingMode);
         return origTask;
     }

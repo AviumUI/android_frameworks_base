@@ -1142,9 +1142,9 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                     return;
                 }
                 if (taskInfo != null
-                        && (change.hasFlags(FLAG_LAUNCH_POP_UP_VIEW_FROM_RECENTS)
+                        && (change.hasPopUpViewFlags(FLAG_LAUNCH_POP_UP_VIEW_FROM_RECENTS)
                                 || taskInfo.configuration.windowConfiguration.isAlwaysOnTop())) {
-                    if (change.hasFlags(FLAG_LAUNCH_POP_UP_VIEW_FROM_RECENTS)) {
+                    if (change.hasPopUpViewFlags(FLAG_LAUNCH_POP_UP_VIEW_FROM_RECENTS)) {
                         mLaunchingPopUpTaskId = taskInfo.taskId;
                         mLaunchingPopUpChange = change;
                     }
@@ -1211,7 +1211,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                         closingTasks.add(change);
                     }
                 } else if (change.getMode() == TRANSIT_CHANGE) {
-                    if (change.hasFlags(FLAG_EXIT_POP_UP_VIEW_DISPLAY_ROTATION)) {
+                    if (change.hasPopUpViewFlags(FLAG_EXIT_POP_UP_VIEW_DISPLAY_ROTATION)) {
                         mHasExitPopUpViewDisplayRotate = true;
                     }
                     // Finish recents animation if the display is changed, so the default
@@ -1884,7 +1884,8 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
             }
             if (task.mTaskInfo != null && task.mTaskInfo.taskId == mLaunchingPopUpTaskId
                     && mLaunchingPopUpChange != null
-                    && mLaunchingPopUpChange.mPopUpView != null) {
+                    && mLaunchingPopUpChange.mPopUpView != null
+                    && mLaunchingPopUpChange.mPopUpView.mEndScale > 0f) {
                 // Keep the task surface visible at the exact popup transition start geometry so
                 // reparenting out of the recents leash never blinks or flashes fullscreen.
                 final TransitionInfo.Change.PopUpView popUp = mLaunchingPopUpChange.mPopUpView;

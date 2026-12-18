@@ -18,6 +18,13 @@ class MotionEventExt {
     float mDisplayScaleX = 1.0f;
     float mDisplayScaleY = 1.0f;
 
+    void reset() {
+        mDisplayOffsetX = 0.0f;
+        mDisplayOffsetY = 0.0f;
+        mDisplayScaleX = 1.0f;
+        mDisplayScaleY = 1.0f;
+    }
+
     void obtain(MotionEvent other) {
         mDisplayOffsetX = other.mEventExt.mDisplayOffsetX;
         mDisplayOffsetY = other.mEventExt.mDisplayOffsetY;

@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "ddd5ea6f_13039782",
+        "filename": "services/core/jni/com_android_server_input_InputManagerService.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 2072,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "在调用 checkAndClearExceptionFromCallback(env, \"interceptMotionBeforeQueueing\") 之前就调用了 android_view_MotionEvent_recycle()；若 Java 回调抛出异常，带着 pending exception 发起 JNI 调用会触发 ART CheckJNI abort 崩溃 system_server。应先 checkAndClearExceptionFromCallback 再 recycle。",
+      "revId": "78e608efee8481505396caaf3dd70119dfc5cc5e",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

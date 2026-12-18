@@ -22,6 +22,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -43,6 +44,7 @@ import com.android.compose.animation.scene.ContentScope
 import com.android.compose.animation.scene.ElementKey
 import com.android.compose.animation.scene.UserAction
 import com.android.compose.animation.scene.UserActionResult
+import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.compose.lifecycle.DisposableEffectWithLifecycle
 import com.android.compose.lifecycle.LaunchedEffectWithLifecycle
 import com.android.compose.modifiers.animateContentSizeNoClip
@@ -164,6 +166,83 @@ constructor(
                 }
             }
         val shadeContainerState = remember { ContainerState() }
+        val isFullBleed = isFullWidth
+        val scrimMidHideCaught = remember { booleanArrayOf(false) }
+        val lastScrimTransitionRef = remember { arrayOfNulls<TransitionState.Transition>(1) }
+        val chasingScrimAlphaTarget: (() -> Float)? =
+            if (isFullBleed) {
+                remember(layoutState) {
+                    {
+                        when (val ts = layoutState.transitionState) {
+                            is TransitionState.Idle -> {
+                                lastScrimTransitionRef[0] = null
+                                scrimMidHideCaught[0] = false
+                                if (Overlays.NotificationsShade in ts.currentOverlays) 1f else 0f
+                            }
+                            is TransitionState.Transition ->
+                                when {
+                                    ts.fromContent == Overlays.QuickSettingsShade &&
+                                        ts.toContent == Overlays.NotificationsShade -> {
+                                        lastScrimTransitionRef[0] = ts
+                                        scrimMidHideCaught[0] = false
+                                        1f
+                                    }
+                                    ts.fromContent == Overlays.NotificationsShade &&
+                                        ts.toContent == Overlays.QuickSettingsShade -> {
+                                        lastScrimTransitionRef[0] = ts
+                                        scrimMidHideCaught[0] = false
+                                        1f
+                                    }
+                                    ts.toContent == Overlays.NotificationsShade -> {
+                                        if (lastScrimTransitionRef[0] !== ts) {
+                                            val prev = lastScrimTransitionRef[0]
+                                            scrimMidHideCaught[0] =
+                                                prev != null &&
+                                                    (prev.fromContent == Overlays.NotificationsShade ||
+                                                        prev.toContent == Overlays.NotificationsShade)
+                                            lastScrimTransitionRef[0] = ts
+                                        }
+                                        val committedToOpen =
+                                            (ts as? TransitionState.Transition.ShowOrHideOverlay)
+                                                ?.isEffectivelyShown ?: true
+                                        if (!ts.isUserInputOngoing) {
+                                            if (committedToOpen) 1f else 0f
+                                        } else if (scrimMidHideCaught[0]) {
+                                            1f
+                                        } else {
+                                            (ts.progress / 0.55f).coerceIn(0f, 1f)
+                                        }
+                                    }
+                                    ts.fromContent == Overlays.NotificationsShade -> {
+                                        lastScrimTransitionRef[0] = ts
+                                        scrimMidHideCaught[0] = false
+                                        val stillShown =
+                                            (ts as? TransitionState.Transition.ShowOrHideOverlay)
+                                                ?.isEffectivelyShown ?: false
+                                        if (!ts.isUserInputOngoing) {
+                                            if (stillShown) 1f else 0f
+                                        } else if (ts.progress <= 0.02f) {
+                                            1f
+                                        } else {
+                                            (1f - ts.progress / 0.65f).coerceIn(0f, 1f)
+                                        }
+                                    }
+                                    Overlays.NotificationsShade in ts.currentOverlays -> {
+                                        lastScrimTransitionRef[0] = ts
+                                        1f
+                                    }
+                                    else -> {
+                                        lastScrimTransitionRef[0] = ts
+                                        scrimMidHideCaught[0] = false
+                                        0f
+                                    }
+                                }
+                        }
+                    }
+                }
+            } else {
+                null
+            }
 
         OverlayPanel(
             panelElement = NotificationsShade.Elements.Panel,
@@ -171,7 +250,9 @@ constructor(
             statusBarHeightPx = viewModel.statusBarHeightPx,
             dimensions = shadeDimensions,
             enableTransparency = viewModel.isTransparencyEnabled,
-            addShadow = viewModel.addShadow,
+            addShadow = viewModel.addShadow && !isFullBleed,
+            isFullBleed = isFullBleed,
+            chasingScrimAlphaTarget = chasingScrimAlphaTarget,
             modifier =
                 modifier
                     .blur("shade-Overlay") { animatedBlurRadiusPx }
@@ -207,7 +288,8 @@ constructor(
 
             Column(
                 modifier =
-                    Modifier.focusRequester(focusRequester)
+                    Modifier.thenIf(isFullBleed) { Modifier.fillMaxSize() }
+                        .focusRequester(focusRequester)
                         .focusable()
                         .semantics { paneTitle = accessibilityTitle }
                         .sysuiResTag("notifications_container")

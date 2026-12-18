@@ -16,8 +16,16 @@
 
 package com.android.systemui.qs.ui.composable
 
+import android.content.Intent
 import android.view.View
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.platform.LocalContext
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks
+import com.android.systemui.qs.panels.ui.compose.LocalQsModularWidgetRenderers
+import com.android.systemui.qs.panels.ui.compose.QsModularWidgetRenderers
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.rememberTransition
@@ -27,11 +35,19 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -47,6 +63,8 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.derivedStateOf
@@ -65,7 +83,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onLayoutRectChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
@@ -78,6 +99,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.PlatformSliderDefaults
 import com.android.compose.animation.scene.ContentScope
@@ -112,7 +134,13 @@ import com.android.systemui.qs.panels.shared.model.QsShadeComponent
 import com.android.systemui.qs.panels.shared.model.QsShadeComponentOrdering
 import com.android.systemui.qs.panels.ui.compose.EditMode
 import com.android.systemui.qs.panels.ui.compose.TileDetails
+import com.android.systemui.qs.panels.ui.compose.LocalQsOverPullPx
+import com.android.systemui.qs.panels.ui.compose.LocalQsPaginationConfig
+import com.android.systemui.qs.panels.ui.compose.LocalQsTileBaseRowIndex
+import com.android.systemui.qs.panels.ui.compose.LocalQsWaterfallProgress
+import com.android.systemui.qs.panels.ui.compose.QsPaginationConfig
 import com.android.systemui.qs.panels.ui.compose.TileGrid
+import com.android.systemui.qs.panels.ui.compose.qsWaterfallRow
 import com.android.systemui.qs.panels.ui.compose.toolbar.Toolbar
 import com.android.systemui.qs.panels.ui.viewmodel.QsShadeComponentsViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.toolbar.ToolbarViewModel
@@ -129,6 +157,7 @@ import com.android.systemui.scene.ui.composable.ShadeDimens
 import com.android.systemui.shade.shared.flag.DualShadeFlag
 import com.android.systemui.shade.ui.composable.ChipHighlightModel
 import com.android.systemui.shade.ui.composable.OverlayShadeHeader
+import com.android.systemui.shade.ui.composable.QuickSettingsEditorialHeader
 import com.android.systemui.shade.ui.composable.QuickSettingsOverlayHeader
 import com.android.systemui.shade.ui.composable.QuickSettingsOverlayPrivacyChip
 import com.android.systemui.statusbar.notification.stack.shared.model.ShadeScrimBounds
@@ -140,9 +169,7 @@ import com.android.systemui.volume.panel.component.volume.ui.composable.VolumeSl
 import com.android.systemui.volume.panel.component.volume.ui.composable.VolumeSliderDimensions
 import dagger.Lazy
 import javax.inject.Inject
-import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.launch
 
 @SysUISingleton
 class QuickSettingsShadeOverlay
@@ -220,6 +247,84 @@ constructor(
 
         val shadeDimensions =
             if (Flags.unifiedShadeDimensions()) ShadeDimens.QuickSettings else null
+        val isFullBleed = ShadeDimens.IsFullWidth
+        val scrimMidHideCaught = remember { booleanArrayOf(false) }
+        val lastScrimTransitionRef = remember { arrayOfNulls<TransitionState.Transition>(1) }
+        val chasingScrimAlphaTarget: (() -> Float)? =
+            if (isFullBleed) {
+                remember(layoutState) {
+                    {
+                        when (val ts = layoutState.transitionState) {
+                            is TransitionState.Idle -> {
+                                lastScrimTransitionRef[0] = null
+                                scrimMidHideCaught[0] = false
+                                if (Overlays.QuickSettingsShade in ts.currentOverlays) 1f else 0f
+                            }
+                            is TransitionState.Transition ->
+                                when {
+                                    (ts.fromContent == Overlays.NotificationsShade &&
+                                        ts.toContent == Overlays.QuickSettingsShade) ||
+                                        (ts.fromContent == Overlays.QuickSettingsShade &&
+                                            ts.toContent == Overlays.NotificationsShade) -> {
+                                        lastScrimTransitionRef[0] = ts
+                                        scrimMidHideCaught[0] = false
+                                        1f
+                                    }
+                                    ts.toContent == Overlays.QuickSettingsShade -> {
+                                        if (lastScrimTransitionRef[0] !== ts) {
+                                            val prev = lastScrimTransitionRef[0]
+                                            scrimMidHideCaught[0] =
+                                                prev != null &&
+                                                    (prev.fromContent == Overlays.QuickSettingsShade ||
+                                                        prev.toContent == Overlays.QuickSettingsShade)
+                                            lastScrimTransitionRef[0] = ts
+                                        }
+                                        val committedToOpen =
+                                            (ts as? TransitionState.Transition.ShowOrHideOverlay)
+                                                ?.isEffectivelyShown ?: true
+                                        if (!ts.isUserInputOngoing) {
+                                            if (committedToOpen) 1f else 0f
+                                        } else if (scrimMidHideCaught[0]) {
+                                            // Mid-hide catch: immediately reverse scrim smoothly
+                                            // back toward full opacity alongside the caught tiles.
+                                            1f
+                                        } else {
+                                            // Completely independent of button show/hide threshold:
+                                            // smooth continuous ramp driven by slower chase spring.
+                                            (ts.progress / 0.55f).coerceIn(0f, 1f)
+                                        }
+                                    }
+                                    ts.fromContent == Overlays.QuickSettingsShade -> {
+                                        lastScrimTransitionRef[0] = ts
+                                        scrimMidHideCaught[0] = false
+                                        val stillShown =
+                                            (ts as? TransitionState.Transition.ShowOrHideOverlay)
+                                                ?.isEffectivelyShown ?: false
+                                        if (!ts.isUserInputOngoing) {
+                                            if (stillShown) 1f else 0f
+                                        } else if (ts.progress <= 0.02f) {
+                                            1f
+                                        } else {
+                                            // Clears smoothly & more slowly after buttons vanish at 72dp.
+                                            (1f - ts.progress / 0.65f).coerceIn(0f, 1f)
+                                        }
+                                    }
+                                    Overlays.QuickSettingsShade in ts.currentOverlays -> {
+                                        lastScrimTransitionRef[0] = ts
+                                        1f
+                                    }
+                                    else -> {
+                                        lastScrimTransitionRef[0] = ts
+                                        scrimMidHideCaught[0] = false
+                                        0f
+                                    }
+                                }
+                        }
+                    }
+                }
+            } else {
+                null
+            }
 
         Box(
             modifier =
@@ -235,7 +340,15 @@ constructor(
                 dimensions = shadeDimensions,
                 enableTransparency = contentViewModel.isTransparencyEnabled,
                 addShadow = contentViewModel.addShadow,
-                onScrimClicked = contentViewModel::onScrimClicked,
+                isFullBleed = isFullBleed,
+                chasingScrimAlphaTarget = chasingScrimAlphaTarget,
+                onScrimClicked = {
+                    if (quickSettingsContainerViewModel.editModeViewModel.isEditing) {
+                        quickSettingsContainerViewModel.editModeViewModel.stopEditing()
+                    } else {
+                        contentViewModel.onScrimClicked()
+                    }
+                },
                 onBackgroundPlaced = { bounds, topRadius, bottomRadius ->
                     contentViewModel.onShadeOverlayBoundsChanged(bounds)
                     contentViewModel.onPanelShapeInWindowChanged(
@@ -247,7 +360,7 @@ constructor(
                     )
                 },
                 header = {
-                    if (contentViewModel.showHeader) {
+                    if (contentViewModel.showHeader && !isFullBleed) {
                         val headerViewModel = quickSettingsContainerViewModel.shadeHeaderViewModel
                         OverlayShadeHeader(
                             viewModel = headerViewModel,
@@ -262,6 +375,7 @@ constructor(
                 QuickSettingsContainer(
                     contentViewModel = contentViewModel,
                     containerViewModel = quickSettingsContainerViewModel,
+                    modifier = if (isFullBleed) Modifier.fillMaxSize() else Modifier,
                 )
             }
             SnoozableHeadsUpPlaceholder(
@@ -377,57 +491,212 @@ private fun ContentScope.QuickSettingsContainer(
         )
     }
 
-    contentTransition.AnimatedContent(
-        modifier =
-            modifier
-                .focusRequester(focusRequester)
-                .focusable()
-                .onLayoutRectChanged { currentHeight = it.height }
-                .semantics { paneTitle = accessibilityTitle }
-                .sysuiResTag("quick_settings_container"),
-        transitionSpec = {
-            fadeIn(tween(fadeInDuration, delayMillis = fadeInDelay)) togetherWith
-                fadeOut(tween(fadeOutDuration))
-        },
-    ) { state ->
-        when (state) {
-            ShadeBodyState.Editing -> {
-                val showScrollbar =
-                    booleanResource(R.bool.config_enableScrollbarInDualShadeQSEditMode)
-                val horizontalPadding = QuickSettingsShade.Dimensions.HorizontalPadding
-                // If the scrollbar is enabled, the horizontal padding will be
-                // set in the scrollable content instead of in the container so
-                // that to position the scrollbar at the edge.
-                EditMode(
-                    viewModel = containerViewModel.editModeViewModel,
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .padding(vertical = QuickSettingsShade.Dimensions.VerticalPadding)
-                            .thenIf(!showScrollbar) {
-                                Modifier.padding(horizontal = horizontalPadding)
-                            },
-                )
+    val density = LocalDensity.current
+    val statusBarTopDp =
+        maxOf(
+            with(density) { contentViewModel.statusBarHeightPx.toDp() },
+            with(density) { WindowInsets.statusBars.getTop(density).toDp() },
+            with(density) { WindowInsets.displayCutout.getTop(density).toDp() },
+        )
+    val navBarBottomDp =
+        maxOf(
+            with(density) { WindowInsets.navigationBars.getBottom(density).toDp() },
+            24.dp,
+        )
+    val isQsClosedIdle =
+        remember(layoutState) {
+            {
+                val ts = layoutState.transitionState
+                ts is TransitionState.Idle && Overlays.QuickSettingsShade !in ts.currentOverlays
+            }
+        }
+    val tileHeight = dimensionResource(R.dimen.common_tile_default_tile_height)
+    val tileVerticalMargin = dimensionResource(R.dimen.qs_tile_margin_vertical)
+    val verticalPadding = QuickSettingsShade.Dimensions.VerticalPadding
+    val brightnessTrackHeight = QuickSettingsShade.Dimensions.brightnessSliderDimensions.trackHeight
+    val volumeTrackHeight = QuickSettingsShade.Dimensions.VolumeSliderDimensions.trackHeight
+    val volumeExtraPadding = QuickSettingsShade.Dimensions.VolumeSliderExtraPadding
+    val configScreenHeightDp = LocalConfiguration.current.screenHeightDp.dp
+
+    BoxWithConstraints(modifier = modifier) {
+        val isFullBleed = ShadeDimens.IsFullWidth
+        val paginationConfig: QsPaginationConfig? =
+            if (isFullBleed) {
+                val containerHeightDp =
+                    if (maxHeight != Dp.Infinity && maxHeight > 0.dp) {
+                        maxHeight
+                    } else {
+                        configScreenHeightDp
+                    }
+                // Editorial header + separator. Media, Brightness, and Volume are now first-class
+                // 2D modular tiles inside the grid, so the grid receives the full vertical span.
+                val editorialHeaderReserve = 84.dp + verticalPadding
+                // Reserve comfortable bottom margin for PagerDots + nav bar + thumb close zone.
+                val pagerAndBottomReserve = 64.dp + navBarBottomDp + verticalPadding
+                val rowPitch = tileHeight + tileVerticalMargin
+                val availableGridHeightDp =
+                    (containerHeightDp -
+                            statusBarTopDp -
+                            editorialHeaderReserve -
+                            pagerAndBottomReserve)
+                        .coerceAtLeast(tileHeight * 2 + tileVerticalMargin)
+                val deviceMaxRows =
+                    ((availableGridHeightDp + tileVerticalMargin) / rowPitch)
+                        .toInt()
+                        .coerceIn(3, 7)
+                val liveMaxRows = deviceMaxRows
+                remember(liveMaxRows, deviceMaxRows, isQsClosedIdle) {
+                    QsPaginationConfig(
+                        maxRowsPerPage = liveMaxRows,
+                        editMaxRowsPerPage = deviceMaxRows,
+                        isQsClosedIdle = isQsClosedIdle,
+                    )
+                }
+            } else {
+                null
             }
 
-            ShadeBodyState.TileDetails -> {
-                TileDetails(
-                    modifier = Modifier,
-                    containerViewModel.detailsViewModel,
-                    initialHeight = { currentHeight },
-                )
-            }
+        CompositionLocalProvider(LocalQsPaginationConfig provides paginationConfig) {
+            contentTransition.AnimatedContent(
+                modifier =
+                    Modifier.thenIf(isFullBleed) { Modifier.fillMaxSize() }
+                        .focusRequester(focusRequester)
+                        .focusable()
+                        .onLayoutRectChanged { currentHeight = it.height }
+                        .semantics { paneTitle = accessibilityTitle }
+                        .sysuiResTag("quick_settings_container"),
+                transitionSpec = {
+                    fadeIn(tween(fadeInDuration, delayMillis = fadeInDelay)) togetherWith
+                        fadeOut(tween(fadeOutDuration))
+                },
+            ) { state ->
+                when (state) {
+                    ShadeBodyState.Editing -> {
+                        val showScrollbar =
+                            booleanResource(R.bool.config_enableScrollbarInDualShadeQSEditMode)
+                        val horizontalPadding = QuickSettingsShade.Dimensions.HorizontalPadding
+                        val editExitSwipeThresholdPx = with(density) { 36.dp.toPx() }
+                        val editExitSlidePx = with(density) { 40.dp.toPx() }
+                        val editExitAlpha =
+                            remember(layoutState) {
+                                {
+                                    when (val ts = layoutState.transitionState) {
+                                        is TransitionState.Transition ->
+                                            if (ts.fromContent == Overlays.QuickSettingsShade) {
+                                                (1f - ts.progress * 1.45f).coerceIn(0f, 1f)
+                                            } else {
+                                                1f
+                                            }
+                                        is TransitionState.Idle ->
+                                            if (Overlays.QuickSettingsShade in ts.currentOverlays) 1f
+                                            else 0f
+                                    }
+                                }
+                            }
 
-            ShadeBodyState.Default -> {
-                QuickSettingsLayout(
-                    qsContainerViewModel = containerViewModel,
-                    contentViewModel = contentViewModel,
-                    toolbarViewModelFactory = contentViewModel.toolbarViewModelFactory,
-                    buildNumberViewModelFactory = contentViewModel.buildNumberViewModelFactory,
-                    isTransparencyEnabled = contentViewModel.isTransparencyEnabled,
-                    volumeSliderViewModel = contentViewModel.volumeSliderViewModel,
-                    audioDetailsViewModelFactory = contentViewModel.audioDetailsViewModelFactory,
-                    modifier = Modifier.sysuiResTag("quick_settings_panel"),
-                )
+                        Box(
+                            modifier =
+                                Modifier.fillMaxSize().graphicsLayer {
+                                    val a = editExitAlpha()
+                                    alpha = a
+                                    val s = 0.94f + 0.06f * a
+                                    scaleX = s
+                                    scaleY = s
+                                    translationY = -editExitSlidePx * (1f - a)
+                                }
+                        ) {
+                            // If the scrollbar is enabled, the horizontal padding will be
+                            // set in the scrollable content instead of in the container so
+                            // that to position the scrollbar at the edge.
+                            EditMode(
+                                viewModel = containerViewModel.editModeViewModel,
+                                modifier =
+                                    Modifier.fillMaxWidth()
+                                        .thenIf(isFullBleed) {
+                                            Modifier.padding(top = statusBarTopDp)
+                                        }
+                                        .padding(
+                                            top =
+                                                if (isFullBleed) 0.dp
+                                                else QuickSettingsShade.Dimensions.VerticalPadding,
+                                            bottom = QuickSettingsShade.Dimensions.VerticalPadding,
+                                        )
+                                        .thenIf(!showScrollbar && !isFullBleed) {
+                                            Modifier.padding(horizontal = horizontalPadding)
+                                        },
+                            )
+
+                            // Bottom-edge swipe-up intercepts the gesture pill and exits back to
+                            // Control Center first rather than abruptly tearing down the overlay.
+                            Box(
+                                modifier =
+                                    Modifier.align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .height(navBarBottomDp + 24.dp)
+                                        .pointerInput(containerViewModel.editModeViewModel) {
+                                            awaitEachGesture {
+                                                val down =
+                                                    awaitFirstDown(requireUnconsumed = false)
+                                                var totalDx = 0f
+                                                var totalDy = 0f
+                                                var triggered = false
+                                                while (true) {
+                                                    val event = awaitPointerEvent()
+                                                    val change =
+                                                        event.changes.firstOrNull {
+                                                            it.id == down.id
+                                                        } ?: event.changes.firstOrNull() ?: break
+                                                    if (!change.pressed) break
+                                                    val delta = change.positionChange()
+                                                    totalDx += delta.x
+                                                    totalDy += delta.y
+                                                    if (
+                                                        !triggered &&
+                                                            totalDy <= -editExitSwipeThresholdPx &&
+                                                            abs(totalDy) > abs(totalDx) * 1.15f
+                                                    ) {
+                                                        triggered = true
+                                                        change.consume()
+                                                        containerViewModel.editModeViewModel
+                                                            .stopEditing()
+                                                        break
+                                                    }
+                                                }
+                                            }
+                                        }
+                            )
+                        }
+                    }
+
+                    ShadeBodyState.TileDetails -> {
+                        TileDetails(
+                            modifier =
+                                Modifier.thenIf(isFullBleed) {
+                                    Modifier.padding(top = statusBarTopDp)
+                                },
+                            containerViewModel.detailsViewModel,
+                            initialHeight = { currentHeight },
+                        )
+                    }
+
+                    ShadeBodyState.Default -> {
+                        QuickSettingsLayout(
+                            qsContainerViewModel = containerViewModel,
+                            contentViewModel = contentViewModel,
+                            toolbarViewModelFactory = contentViewModel.toolbarViewModelFactory,
+                            buildNumberViewModelFactory =
+                                contentViewModel.buildNumberViewModelFactory,
+                            isTransparencyEnabled = contentViewModel.isTransparencyEnabled,
+                            volumeSliderViewModel = contentViewModel.volumeSliderViewModel,
+                            audioDetailsViewModelFactory =
+                                contentViewModel.audioDetailsViewModelFactory,
+                            statusBarTopDp = statusBarTopDp,
+                            modifier =
+                                Modifier.sysuiResTag("quick_settings_panel")
+                                    .thenIf(isFullBleed) { Modifier.fillMaxSize() },
+                        )
+                    }
+                }
             }
         }
     }
@@ -443,43 +712,298 @@ private fun ContentScope.QuickSettingsLayout(
     isTransparencyEnabled: Boolean,
     volumeSliderViewModel: AudioStreamSliderViewModel?,
     audioDetailsViewModelFactory: AudioDetailsViewModel.Factory,
+    statusBarTopDp: Dp = 0.dp,
     modifier: Modifier = Modifier,
 ) {
+    val isFullBleed = ShadeDimens.IsFullWidth
+    val fullBleedScrollState = rememberScrollState()
+    val overPullPxProvider = LocalQsOverPullPx.current
+    val swipeDistancePx = with(LocalDensity.current) { 300.dp.toPx() }
+    val isQsClosedIdle by
+        remember(layoutState) {
+            derivedStateOf {
+                val ts = layoutState.transitionState
+                ts is TransitionState.Idle && Overlays.QuickSettingsShade !in ts.currentOverlays
+            }
+        }
+    if (isFullBleed) {
+        LaunchedEffect(isQsClosedIdle) {
+            if (isQsClosedIdle) {
+                fullBleedScrollState.scrollTo(0)
+            }
+        }
+    }
+
+    val revealLatched = remember { booleanArrayOf(false) }
+    val midHideCaught = remember { booleanArrayOf(false) }
+    val lastTransitionRef = remember { arrayOfNulls<TransitionState.Transition>(1) }
+    val waterfallProgress: (() -> Float)? =
+        if (isFullBleed) {
+            remember(layoutState, overPullPxProvider, swipeDistancePx) {
+                {
+                    val overPullPx = overPullPxProvider?.invoke()?.coerceAtLeast(0f) ?: 0f
+                    val overP = if (swipeDistancePx > 0f) overPullPx / swipeDistancePx else 0f
+                    when (val ts = layoutState.transitionState) {
+                        is TransitionState.Idle -> {
+                            lastTransitionRef[0] = null
+                            midHideCaught[0] = false
+                            val isOpen = Overlays.QuickSettingsShade in ts.currentOverlays
+                            revealLatched[0] = isOpen
+                            // Return -1f sentinel when fully closed & idle so every row's spring
+                            // immediately resets to exact pos=0f, vel=0f before the next swipe!
+                            if (isOpen) 1f + overP * 0.85f else -1f
+                        }
+                        is TransitionState.Transition -> {
+                            when {
+                                ts.toContent == Overlays.QuickSettingsShade -> {
+                                    val p = ts.progress
+                                    if (lastTransitionRef[0] !== ts) {
+                                        val prev = lastTransitionRef[0]
+                                        val wasMidHide =
+                                            prev != null &&
+                                                (prev.fromContent == Overlays.QuickSettingsShade ||
+                                                    (prev.toContent == Overlays.QuickSettingsShade &&
+                                                        revealLatched[0]))
+                                        lastTransitionRef[0] = ts
+                                        midHideCaught[0] = wasMidHide
+                                        // Track whether this pull-down crossed 72dp or caught mid-hide!
+                                        revealLatched[0] = wasMidHide || p >= 0.24f
+                                    }
+                                    if (!ts.isUserInputOngoing) {
+                                        val committedToOpen =
+                                            (ts as? TransitionState.Transition.ShowOrHideOverlay)
+                                                ?.isEffectivelyShown ?: true
+                                        if (!committedToOpen) {
+                                            // Cancelled before commit: complete full exit animation if
+                                            // cards had appeared, else stay hard-locked hidden (-1f).
+                                            val wasShown = revealLatched[0]
+                                            if (wasShown) 0f else -1f
+                                        } else {
+                                            // Committed to open: settle cleanly to rest (1f) and
+                                            // immediately accept follow-up downward over-pull!
+                                            revealLatched[0] = true
+                                            1f + overP * 0.85f
+                                        }
+                                    } else if (midHideCaught[0]) {
+                                        // Mid-hide interruption: skip 72dp dead-zone and -1f snap
+                                        // so receding tiles smoothly reverse back open on pixel 1!
+                                        revealLatched[0] = true
+                                        1f + ((p + overP).coerceAtLeast(0f) * 0.55f)
+                                    } else {
+                                        // Measured OPPO ColorOS 17 symmetric 72dp threshold (72/300 = 0.24f):
+                                        // Pulling down past 72dp reveals buttons; dragging back up above
+                                        // 72dp smoothly hides them; before crossing 72dp on a fresh swipe,
+                                        // return -1f to hard-lock hidden synchronously on frame 1!
+                                        if (p >= 0.24f) {
+                                            revealLatched[0] = true
+                                            val continuousStretch =
+                                                ((p + overP) - 0.24f).coerceAtLeast(0f) * 0.65f
+                                            1f + continuousStretch
+                                        } else if (revealLatched[0]) {
+                                            // Dragged back up above 72dp after revealing: smooth exit!
+                                            0f
+                                        } else {
+                                            // Fresh pull-down below 72dp: synchronous hard-lock at initial pos!
+                                            -1f
+                                        }
+                                    }
+                                }
+                                ts.fromContent == Overlays.QuickSettingsShade -> {
+                                    lastTransitionRef[0] = ts
+                                    midHideCaught[0] = false
+                                    val p = ts.progress
+                                    if (ts.isUserInputOngoing && overP > 0.001f && p <= 0.02f) {
+                                        // Dragging DOWN on an already-open QuickSettingsShade:
+                                        // deliver the exact same progressive rubber-band over-pull
+                                        // & widening inter-row gaps as the initial pull-down!
+                                        revealLatched[0] = true
+                                        1f + overP * 0.85f
+                                    } else if (!ts.isUserInputOngoing) {
+                                        val stillShown =
+                                            (ts as? TransitionState.Transition.ShowOrHideOverlay)
+                                                ?.isEffectivelyShown ?: false
+                                        revealLatched[0] = stillShown
+                                        // On release: immediately target 0f (dismiss) or 1f (cancel)
+                                        // so every row finishes its full exit animation before STL
+                                        // unmounts the overlay!
+                                        if (stillShown) 1f + overP * 0.85f else 0f
+                                    } else {
+                                        // Symmetric 72dp upward hide threshold (0.24f of 300dp):
+                                        // Below 72dp: subtle upward thumb compression, buttons stay visible.
+                                        // Crossing 72dp: trigger full hide animation to 0f immediately!
+                                        if (p >= 0.24f) {
+                                            revealLatched[0] = false
+                                            0f
+                                        } else {
+                                            revealLatched[0] = true
+                                            1f - (p / 0.24f) * 0.12f
+                                        }
+                                    }
+                                }
+                                Overlays.QuickSettingsShade in ts.currentOverlays -> {
+                                    lastTransitionRef[0] = ts
+                                    1f + overP * 0.85f
+                                }
+                                else -> {
+                                    lastTransitionRef[0] = ts
+                                    revealLatched[0] = false
+                                    0f
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            null
+        }
+
+    CompositionLocalProvider(LocalQsWaterfallProgress provides waterfallProgress) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier.padding(horizontal = QuickSettingsShade.Dimensions.HorizontalPadding),
+        modifier =
+            modifier
+                .thenIf(isFullBleed) {
+                    Modifier.fillMaxSize()
+                        .verticalScroll(fullBleedScrollState, overscrollEffect = null)
+                        .padding(top = statusBarTopDp)
+                }
+                .padding(horizontal = QuickSettingsShade.Dimensions.HorizontalPadding),
     ) {
-        if (ShadeDimens.IsFullWidth) {
-            QuickSettingsOverlayPrivacyChip(qsContainerViewModel.shadeHeaderViewModel)
-            VerticalSeparator(QuickSettingsShade.Dimensions.ShortPadding)
-            QuickSettingsOverlayHeader(
-                viewModel = qsContainerViewModel.shadeHeaderViewModel,
-                modifier = Modifier.element(QuickSettingsShade.Elements.Header),
-            )
+        val toolbarViewModel =
+            rememberViewModel("QuickSettingsLayout") { toolbarViewModelFactory.create() }
 
-            VerticalSeparator(QuickSettingsShade.Dimensions.ShortPadding)
+        if (isFullBleed) {
+            QuickSettingsOverlayPrivacyChip(
+                qsContainerViewModel.shadeHeaderViewModel,
+                modifier =
+                    Modifier.zIndex(1f)
+                        .qsWaterfallRow(rowIndex = 0, progressProvider = waterfallProgress, minScale = 0.96f),
+            )
+            QuickSettingsEditorialHeader(
+                viewModel = qsContainerViewModel.shadeHeaderViewModel,
+                headerElement = QuickSettingsShade.Elements.Header,
+                statusBarElement = QuickSettingsShade.Elements.StatusBar,
+                actions = {
+                    Toolbar(
+                        modifier =
+                            Modifier.sysuiResTag("quick_settings_toolbar")
+                                .element(QuickSettingsShade.Elements.Toolbar),
+                        viewModel = toolbarViewModel,
+                        isFullyVisible = { layoutState.isIdle(contentKey) },
+                        compactHeaderStyle = true,
+                    )
+                },
+                modifier = Modifier.zIndex(1f).qsWaterfallRow(rowIndex = 0, progressProvider = waterfallProgress, minScale = 0.96f),
+            )
+            VerticalSeparator(QuickSettingsShade.Dimensions.VerticalPadding)
         } else {
             VerticalSeparator(QuickSettingsShade.Dimensions.VerticalPadding)
             QuickSettingsOverlayPrivacyChip(
                 qsContainerViewModel.shadeHeaderViewModel,
                 modifier = Modifier.padding(bottom = QuickSettingsShade.Dimensions.ShortPadding),
             )
+            Toolbar(
+                modifier =
+                    Modifier.sysuiResTag("quick_settings_toolbar")
+                        .element(QuickSettingsShade.Elements.Toolbar)
+                        .fillMaxWidth()
+                        .requiredHeight(QuickSettingsShade.Dimensions.ToolbarHeight),
+                viewModel = toolbarViewModel,
+                isFullyVisible = { layoutState.isIdle(contentKey) },
+            )
+            VerticalSeparator(QuickSettingsShade.Dimensions.ToolbarBottomPadding)
         }
 
-        val toolbarViewModel =
-            rememberViewModel("QuickSettingsLayout") { toolbarViewModelFactory.create() }
+        val shadeProvider = AviumShadeHooks.provider
+        if (isFullBleed && shadeProvider != null) {
+            val context = LocalContext.current
+            val modularRenderers =
+                remember(
+                    shadeProvider,
+                    qsContainerViewModel,
+                    contentViewModel,
+                    volumeSliderViewModel,
+                    audioDetailsViewModelFactory,
+                ) {
+                    QsModularWidgetRenderers { widgetId, colSpan, rowSpan, slotModifier ->
+                        with(shadeProvider) {
+                            when (widgetId) {
+                                "media" ->
+                                    RenderModularMediaTile(
+                                        colSpan = colSpan,
+                                        rowSpan = rowSpan,
+                                        mediaViewModelFactory =
+                                            qsContainerViewModel.mediaViewModelFactory,
+                                        onDismissed = qsContainerViewModel::onMediaSwipeToDismiss,
+                                        onOpenMusicApp = {
+                                            try {
+                                                val musicIntent =
+                                                    Intent.makeMainSelectorActivity(
+                                                            Intent.ACTION_MAIN,
+                                                            Intent.CATEGORY_APP_MUSIC,
+                                                        )
+                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                context.startActivity(musicIntent)
+                                                contentViewModel.shadeInteractor
+                                                    .collapseQuickSettingsShade(
+                                                        loggingReason = "avium media idle tile clicked"
+                                                    )
+                                            } catch (_: Throwable) {
+                                                // No default music app installed.
+                                            }
+                                        },
+                                        modifier =
+                                            slotModifier.element(QuickSettingsShade.Elements.Media),
+                                    )
+                                "brightness" ->
+                                    RenderModularBrightnessTile(
+                                        colSpan = colSpan,
+                                        rowSpan = rowSpan,
+                                        viewModel = qsContainerViewModel.brightnessSliderViewModel,
+                                        isIdle = {
+                                            layoutState.transitionState is TransitionState.Idle
+                                        },
+                                        modifier = slotModifier,
+                                    )
+                                "volume" ->
+                                    RenderModularVolumeTile(
+                                        colSpan = colSpan,
+                                        rowSpan = rowSpan,
+                                        viewModel = volumeSliderViewModel,
+                                        isIdle = {
+                                            layoutState.transitionState is TransitionState.Idle
+                                        },
+                                        onOpenDetails = {
+                                            qsContainerViewModel.detailsViewModel
+                                                .onVolumeSettingsButtonClicked(
+                                                    audioDetailsViewModelFactory.create()
+                                                )
+                                        },
+                                        modifier = slotModifier,
+                                    )
+                            }
+                        }
+                    }
+                }
 
-        Toolbar(
-            modifier =
-                Modifier.sysuiResTag("quick_settings_toolbar")
-                    .element(QuickSettingsShade.Elements.Toolbar)
-                    .fillMaxWidth()
-                    .requiredHeight(QuickSettingsShade.Dimensions.ToolbarHeight),
-            viewModel = toolbarViewModel,
-            isFullyVisible = { layoutState.isIdle(contentKey) },
-        )
-
-        VerticalSeparator(QuickSettingsShade.Dimensions.ToolbarBottomPadding)
+            CompositionLocalProvider(
+                LocalQsTileBaseRowIndex provides 1,
+                LocalQsModularWidgetRenderers provides modularRenderers,
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().element(QuickSettingsShade.Elements.Tiles)
+                ) {
+                    GridAnchor()
+                    TileGrid(
+                        viewModel = qsContainerViewModel.tileGridViewModel,
+                        modifier = Modifier.fillMaxWidth(),
+                        enableRevealEffect = false,
+                    )
+                }
+            }
+            return@Column
+        }
 
         // Create the QsShadeComponentsViewModel only if layout mode is enabled
         val shadeComponentsViewModel =
@@ -491,21 +1015,75 @@ private fun ContentScope.QuickSettingsLayout(
                 null
             }
 
+        val orderedComponents =
+            shadeComponentsViewModel?.qsShadeComponents?.elements
+                ?: listOf(
+                    QsShadeComponent.MEDIA,
+                    QsShadeComponent.BRIGHTNESS,
+                    QsShadeComponent.TILES_GRID,
+                )
+        val tileRowsReserve = (LocalQsPaginationConfig.current?.maxRowsPerPage ?: 4) + 1
+        var nextWaterfallRow = 1
+        var mediaRowIndex = 1
+        var slidersRowIndex = 1
+        var tileBaseRowIndex = 2
+        for (component in orderedComponents) {
+            when (component) {
+                QsShadeComponent.MEDIA ->
+                    if (qsContainerViewModel.showMedia) {
+                        mediaRowIndex = nextWaterfallRow
+                        nextWaterfallRow += 1
+                    }
+                QsShadeComponent.BRIGHTNESS -> {
+                    slidersRowIndex = nextWaterfallRow
+                    nextWaterfallRow += 1
+                }
+                QsShadeComponent.TILES_GRID -> {
+                    tileBaseRowIndex = nextWaterfallRow
+                    nextWaterfallRow += tileRowsReserve
+                }
+            }
+        }
+
+        CompositionLocalProvider(LocalQsTileBaseRowIndex provides tileBaseRowIndex) {
         QuickSettingsLayoutContent(
             buildNumberViewModelFactory = buildNumberViewModelFactory,
             showMedia = qsContainerViewModel.showMedia,
             shadeComponentsViewModel = shadeComponentsViewModel,
             media = {
-                Media(
-                    viewModelFactory = qsContainerViewModel.mediaViewModelFactory,
-                    presentationStyle = MediaPresentationStyle.Compact,
-                    behavior = QuickSettingsContainerViewModel.mediaUiBehavior,
-                    onDismissed = qsContainerViewModel::onMediaSwipeToDismiss,
-                    modifier = Modifier,
-                    location = Media.Location.QS,
-                )
+                Box(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .zIndex(1f)
+                            .qsWaterfallRow(
+                                rowIndex = mediaRowIndex,
+                                progressProvider = waterfallProgress,
+                                minScale = 0.94f,
+                            )
+                            .element(QuickSettingsShade.Elements.Media)
+                ) {
+                    Media(
+                        viewModelFactory = qsContainerViewModel.mediaViewModelFactory,
+                        presentationStyle = MediaPresentationStyle.Compact,
+                        behavior = QuickSettingsContainerViewModel.mediaUiBehavior,
+                        onDismissed = qsContainerViewModel::onMediaSwipeToDismiss,
+                        modifier = Modifier,
+                        location = Media.Location.QS,
+                    )
+                }
             },
             sliders = {
+                Column(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .zIndex(1f)
+                            .qsWaterfallRow(
+                                rowIndex = slidersRowIndex,
+                                progressProvider = waterfallProgress,
+                                minScale = 0.94f,
+                            )
+                            .element(QuickSettingsShade.Elements.Sliders)
+                ) {
                 if (qsContainerViewModel.isBrightnessSliderVisible) {
                     Box(
                         Modifier.systemGestureExclusionInShade(
@@ -606,16 +1184,24 @@ private fun ContentScope.QuickSettingsLayout(
                         }
                     }
                 }
+                }
             },
             tiles = {
-                GridAnchor()
-                TileGrid(
-                    viewModel = qsContainerViewModel.tileGridViewModel,
-                    modifier = Modifier.fillMaxWidth(),
-                    enableRevealEffect = TileRevealFlag.isEnabledInDualShade,
-                )
+                Column(
+                    modifier = Modifier.fillMaxWidth().element(QuickSettingsShade.Elements.Tiles)
+                ) {
+                    GridAnchor()
+                    TileGrid(
+                        viewModel = qsContainerViewModel.tileGridViewModel,
+                        modifier = Modifier.fillMaxWidth(),
+                        enableRevealEffect =
+                            if (ShadeDimens.IsFullWidth) false else TileRevealFlag.isEnabledInDualShade,
+                    )
+                }
             },
         )
+        }
+    }
     }
 }
 
@@ -678,10 +1264,10 @@ private fun ContentScope.QuickSettingsLayoutWithAdaptiveScrolling(
 
     // Make the column scrollable if the tiles grid's height is unlimited.
     val scrollModifier =
-        if (limitTilesGridHeight) {
+        if (limitTilesGridHeight || ShadeDimens.IsFullWidth) {
             modifier
         } else {
-            modifier.verticalScroll(scrollState)
+            modifier.verticalScroll(scrollState, overscrollEffect = null)
         }
 
     val footerBarContent: @Composable ColumnScope.() -> Unit = {
@@ -706,14 +1292,24 @@ private fun ContentScope.QuickSettingsLayoutWithAdaptiveScrolling(
                 // Important: Only one vertical scroll should be applied at once.
                 // We apply it to the grid when its height is limited, otherwise we
                 // apply it to the quick settings container.
-                Column(Modifier.weight(1f, fill = false).verticalScroll(scrollState)) { tiles() }
+                Column(
+                    Modifier.weight(1f, fill = false)
+                        .verticalScroll(scrollState, overscrollEffect = null)
+                ) {
+                    tiles()
+                }
 
                 FadingHorizontalDivider(visible = scrollState.canScrollForward)
             } else {
                 tiles()
             }
         },
-        footerBar = if (buildNumberViewModel.buildNumber != null) footerBarContent else null,
+        footerBar =
+            if (!ShadeDimens.IsFullWidth && buildNumberViewModel.buildNumber != null) {
+                footerBarContent
+            } else {
+                null
+            },
         bottomContentPadding = QuickSettingsShade.Dimensions.VerticalPadding,
         modifier = scrollModifier,
     )
@@ -732,7 +1328,14 @@ private fun ContentScope.LegacyQuickSettingsLayoutContent(
 
     LaunchedEffectWithLifecycle(Unit) { scrollState.scrollTo(0) }
 
-    Column(modifier = modifier.fillMaxWidth().verticalScroll(scrollState)) {
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .thenIf(!ShadeDimens.IsFullWidth) {
+                    Modifier.verticalScroll(scrollState, overscrollEffect = null)
+                }
+    ) {
         if (showMedia) {
             media()
             VerticalSeparator(QuickSettingsShade.Dimensions.VerticalPadding)
@@ -744,7 +1347,7 @@ private fun ContentScope.LegacyQuickSettingsLayoutContent(
 
         tiles()
 
-        if (buildNumberViewModel.buildNumber != null) {
+        if (!ShadeDimens.IsFullWidth && buildNumberViewModel.buildNumber != null) {
             VerticalSeparator(QuickSettingsShade.Dimensions.ShortPadding)
             BuildNumber(
                 viewModel = buildNumberViewModel,
@@ -816,6 +1419,9 @@ object QuickSettingsShade {
         val Panel = ElementKey("QuickSettingsShadeOverlayPanel")
         val Header = ElementKey("QuickSettingsShadeOverlayHeader")
         val Toolbar = ElementKey("QuickSettingsShadeOverlayToolbar")
+        val Sliders = ElementKey("QuickSettingsShadeOverlaySliders")
+        val Tiles = ElementKey("QuickSettingsShadeOverlayTiles")
+        val Media = ElementKey("QuickSettingsShadeOverlayMedia")
     }
 
     object Dimensions {
@@ -1048,3 +1654,4 @@ private class TransitionJankMonitor : RememberObserver {
         }
     }
 }
+

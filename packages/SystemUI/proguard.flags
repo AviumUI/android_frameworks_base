@@ -5,3 +5,6 @@
 }
 
 -keep,allowoptimization,allowaccessmodification class com.android.systemui.dagger.DaggerReferenceGlobalRootComponent** { !synthetic *; }
+
+# Keep AviumShade SPI provider loaded via reflection from AviumShadeHooks
+-keep class org.avium.systemui.shade.AviumShadeProviderImpl { public <init>(); }

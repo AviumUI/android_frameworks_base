@@ -806,6 +806,7 @@ android_library {
     static_libs: [
         "SystemUI-core",
         "AviumIsland",
+        "AviumShade",
         "SystemUISharedLib",
         "com.android.systemui.bundle.aosp_dagger",
         "com.android.systemui.bundle.core_dagger",

@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "5efacc0e_8caa88fe",
+        "filename": "services/core/java/com/android/server/clipboard/ClipboardService.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 710,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:26Z",
+      "side": 1,
+      "message": "在持有 synchronized (mLock) 期间同步调用 sendClipboardUpdateBroadcast() -\u003e sendBroadcastAsUser() 会持锁进入 ActivityManagerService，存在 system_server 锁序反转死锁与锁争用风险；该方法不依赖 mLock 状态，请移至 synchronized (mLock) 块外或通过 mWorkerHandler 异步发送。",
+      "revId": "9cd6ec503bc6c6c0862a598ead14bebbf6216745",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

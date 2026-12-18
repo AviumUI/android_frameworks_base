@@ -29,7 +29,9 @@ import android.view.DisplayCutout;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.os.SystemClock;
 import android.view.ViewRootImpl;
+import android.view.ViewTreeObserver;
 import android.view.WindowInsets;
 import android.view.accessibility.AccessibilityEvent;
 import android.widget.FrameLayout;
@@ -50,6 +52,7 @@ import com.android.systemui.user.ui.viewmodel.StatusBarUserChipViewModel;
 import com.android.systemui.util.leak.RotationUtils;
 
 import java.util.Objects;
+import org.avium.systemui.island.ui.window.AviumIslandStatusBarClearance;
 import java.util.function.BooleanSupplier;
 
 public class PhoneStatusBarView extends FrameLayout {
@@ -58,6 +61,17 @@ public class PhoneStatusBarView extends FrameLayout {
     private int mRotationOrientation = -1;
     @Nullable
     private View mCutoutSpace;
+    private boolean mHasOccludedLegacyViews = false;
+    private final AviumIslandStatusBarClearance.Listener mIslandClearanceListener =
+            (leftPx, rightPx) -> post(() -> applyLegacyIconClearanceFade(leftPx, rightPx));
+    private final ViewTreeObserver.OnPreDrawListener mIslandPreDrawListener = () -> {
+        final int rLeft = AviumIslandStatusBarClearance.getReservedLeftPx();
+        final int rRight = AviumIslandStatusBarClearance.getReservedRightPx();
+        if (rRight > rLeft || mHasOccludedLegacyViews) {
+            applyLegacyIconClearanceFade(rLeft, rRight);
+        }
+        return true;
+    };
     @Nullable
     private DisplayCutout mDisplayCutout;
     @Nullable
@@ -133,6 +147,8 @@ public class PhoneStatusBarView extends FrameLayout {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        AviumIslandStatusBarClearance.addListener(mIslandClearanceListener);
+        getViewTreeObserver().addOnPreDrawListener(mIslandPreDrawListener);
         if (updateDisplayParameters()) {
             updateLayoutForCutout();
         }
@@ -145,6 +161,8 @@ public class PhoneStatusBarView extends FrameLayout {
 
     @Override
     protected void onDetachedFromWindow() {
+        getViewTreeObserver().removeOnPreDrawListener(mIslandPreDrawListener);
+        AviumIslandStatusBarClearance.removeListener(mIslandClearanceListener);
         super.onDetachedFromWindow();
         mDisplayCutout = null;
         ViewRootImpl viewRootImpl = getViewRootImpl();
@@ -384,6 +402,82 @@ public class PhoneStatusBarView extends FrameLayout {
         bounds.right = bounds.right - mCutoutSideNudge;
         lp.width = bounds.width();
         lp.height = bounds.height();
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        super.onLayout(changed, left, top, right, bottom);
+        View legacyClock = findViewById(R.id.clock);
+        if (legacyClock != null && legacyClock.getVisibility() == View.VISIBLE
+                && legacyClock.getWidth() > 0) {
+            int[] loc = new int[2];
+            legacyClock.getLocationOnScreen(loc);
+            AviumIslandStatusBarClearance.updateClockRightPx(loc[0] + legacyClock.getWidth());
+        }
+        applyLegacyIconClearanceFade(
+                AviumIslandStatusBarClearance.getReservedLeftPx(),
+                AviumIslandStatusBarClearance.getReservedRightPx());
+    }
+
+    private void applyLegacyIconClearanceFade(int reservedLeftPx, int reservedRightPx) {
+        boolean anyOccluded = false;
+        anyOccluded |= fadeSingleViewForClearance(findViewById(R.id.clock), reservedLeftPx, reservedRightPx);
+        anyOccluded |= fadeCollidingChildrenInGroup(findViewById(R.id.statusIcons), reservedLeftPx, reservedRightPx);
+        View notifArea = findViewById(R.id.notification_icon_area);
+        if (notifArea instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) notifArea;
+            if (vg.getChildCount() > 0 && vg.getChildAt(0) instanceof ViewGroup) {
+                anyOccluded |= fadeCollidingChildrenInGroup((ViewGroup) vg.getChildAt(0), reservedLeftPx, reservedRightPx);
+            } else {
+                anyOccluded |= fadeCollidingChildrenInGroup(vg, reservedLeftPx, reservedRightPx);
+            }
+        }
+        mHasOccludedLegacyViews = anyOccluded;
+    }
+
+    private boolean fadeCollidingChildrenInGroup(@Nullable ViewGroup group, int rLeft, int rRight) {
+        if (group == null || group.getWidth() <= 0) return false;
+        boolean anyOccluded = false;
+        for (int i = 0, n = group.getChildCount(); i < n; i++) {
+            anyOccluded |= fadeSingleViewForClearance(group.getChildAt(i), rLeft, rRight);
+        }
+        return anyOccluded;
+    }
+
+    private boolean fadeSingleViewForClearance(@Nullable View child, int rLeft, int rRight) {
+        if (child == null || child.getVisibility() != View.VISIBLE || child.getWidth() <= 0) {
+            return false;
+        }
+        boolean hasSpan = rRight > rLeft;
+        int[] loc = new int[2];
+        child.getLocationOnScreen(loc);
+        int cLeft = loc[0];
+        int cRight = cLeft + child.getWidth();
+        boolean occluded = hasSpan && cRight > rLeft && cLeft < rRight;
+        float target = occluded ? 0f : 1f;
+        long now = SystemClock.uptimeMillis();
+        Object tag = child.getTag(R.id.cutout_space_view);
+        if (tag instanceof Float && Math.abs(((Float) tag) - target) < 0.01f) {
+            if (occluded) {
+                Object startTag = child.getTag(R.id.status_bar_contents);
+                long animStartMs = (startTag instanceof Long) ? (Long) startTag : 0L;
+                // If NotificationIconContainer's IconState overwrote alpha back to 1f on
+                // reorder/update after our fade finished, enforce alpha=0f cleanly!
+                if (child.getAlpha() > 0.05f && (now - animStartMs) > 220L) {
+                    child.setAlpha(0f);
+                }
+            }
+            return occluded;
+        }
+        child.setTag(R.id.cutout_space_view, target);
+        child.setTag(R.id.status_bar_contents, now);
+        child.animate().cancel();
+        child.animate()
+                .alpha(target)
+                .setStartDelay(occluded ? 0L : 45L)
+                .setDuration(occluded ? 170L : 250L)
+                .start();
+        return occluded;
     }
 
     private void updateSafeInsets() {

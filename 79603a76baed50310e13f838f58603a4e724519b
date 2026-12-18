@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "0189fbed_0514ea12",
+        "filename": "packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt",
+        "patchSetId": 1
+      },
+      "lineNbr": 181,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:28Z",
+      "side": 1,
+      "message": "DisposableEffect 放在 key(customLockscreenVersion) 内部会导致 version 变化时新分支 AndroidView.factory 先调用 reload()，随后旧分支 onDispose 调用单例的 onDestroy()，同帧破坏刚重建的时钟实例。请将 DisposableEffect(Unit) 移到 key(customLockscreenVersion) 之外（仍在 if (customLockscreenEnabled) 内）。",
+      "revId": "79603a76baed50310e13f838f58603a4e724519b",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "320aceaf_60a6760f",
+        "filename": "packages/SystemUI/src/com/android/systemui/brightness/ui/viewmodel/BrightnessSliderViewModel.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 128,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:23Z",
+      "side": 1,
+      "message": "本提交所在基线中尚无 autoMode 属性与 toggleBrightnessMode() 方法（且无 UI 调用 onIconClick()），导致独立编译失败；且在 HEAD 中后续提交又删除了此处的 msdlPlayer.playToken(token)，使触觉反馈未生效并残留无用依赖。",
+      "revId": "ea00084833c2adde100a89024b5fbff91bab30c3",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

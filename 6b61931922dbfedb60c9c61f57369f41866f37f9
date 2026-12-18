@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "51f59209_8a4ea700",
+        "filename": "core/java/com/android/internal/app/ResolverActivity.java",
+        "patchSetId": 4
+      },
+      "lineNbr": 585,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T07:42:23Z",
+      "side": 1,
+      "message": "当 ResolverActivity 由工作资料（managed profile）启动时，此处仍会无条件加入 Private 和 Clone 标签页，破坏工作资料与私人/分身空间的隔离；建议在工作资料启动场景下跳过添加 Private/Clone 标签页。",
+      "revId": "6b61931922dbfedb60c9c61f57369f41866f37f9",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "fa1ca178_a02fbddc",
+        "filename": "core/java/com/android/internal/app/ResolverActivity.java",
+        "patchSetId": 4
+      },
+      "lineNbr": 818,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T07:42:23Z",
+      "side": 1,
+      "message": "`getSelectedProfileExtra()` 放行 `PROFILE_PRIVATE(2)`/`PROFILE_CLONE(3)`（同下 `getCurrentProfile()` 亦返回 2/3），但 `ChooserActivity`/`ChooserMultiProfilePagerAdapter` 仅有 2 页；当存在工作资料且传入 `EXTRA_SELECTED_PROFILE\u003d2/3` 时会导致 `ChooserMultiProfilePagerAdapter` 访问 `mItems[pageIndex]` 抛出 `ArrayIndexOutOfBoundsException`。建议对 `!mIsIntentPicker` 仅允许 `PROFILE_PERSONAL`/`PROFILE_WORK`（并对 2 页路径做好映射/收敛）。",
+      "revId": "6b61931922dbfedb60c9c61f57369f41866f37f9",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

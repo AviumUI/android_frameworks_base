@@ -84,6 +84,7 @@ class WindowToken extends WindowContainer<WindowState> {
 
     /** {@code true} if this holds the rounded corner overlay */
     final boolean mRoundedCornerOverlay;
+    final boolean mCaptureInDisplayOverlay;
 
     /**
      * Set if this token was explicitly added by a client, so should persist (not be removed)
@@ -183,6 +184,15 @@ class WindowToken extends WindowContainer<WindowState> {
     protected WindowToken(WindowManagerService service, IBinder _token, int type,
             boolean persistOnEmpty, boolean ownerCanManageAppTokens,
             boolean roundedCornerOverlay, boolean fromClientToken, @Nullable Bundle options) {
+        this(service, _token, type, persistOnEmpty, ownerCanManageAppTokens,
+                roundedCornerOverlay, fromClientToken, options,
+                false /* captureInDisplayOverlay */);
+    }
+
+    protected WindowToken(WindowManagerService service, IBinder _token, int type,
+            boolean persistOnEmpty, boolean ownerCanManageAppTokens,
+            boolean roundedCornerOverlay, boolean fromClientToken, @Nullable Bundle options,
+            boolean captureInDisplayOverlay) {
         super(service);
         token = _token;
         windowType = type;
@@ -190,6 +200,7 @@ class WindowToken extends WindowContainer<WindowState> {
         mPersistOnEmpty = persistOnEmpty;
         mOwnerCanManageAppTokens = ownerCanManageAppTokens;
         mRoundedCornerOverlay = roundedCornerOverlay;
+        mCaptureInDisplayOverlay = captureInDisplayOverlay;
         mFromClientToken = fromClientToken;
     }
 
@@ -369,6 +380,32 @@ class WindowToken extends WindowContainer<WindowState> {
         // to another display before the window behind
         // it is ready.
         super.onDisplayChanged(dc);
+        if (mCaptureInDisplayOverlay && mSurfaceControl != null && dc.getOverlayLayer() != null) {
+            reparentSurfaceControl(getSyncTransaction(), dc.getOverlayLayer());
+        }
+    }
+
+    @Override
+    public SurfaceControl getParentSurfaceControl() {
+        if (mCaptureInDisplayOverlay) {
+            final DisplayContent dc = getDisplayContent();
+            if (dc != null && dc.getOverlayLayer() != null) {
+                return dc.getOverlayLayer();
+            }
+        }
+        return super.getParentSurfaceControl();
+    }
+
+    @Override
+    protected void reparentSurfaceControl(SurfaceControl.Transaction t, SurfaceControl newParent) {
+        if (mCaptureInDisplayOverlay) {
+            final DisplayContent dc = getDisplayContent();
+            if (dc != null && dc.getOverlayLayer() != null) {
+                super.reparentSurfaceControl(t, dc.getOverlayLayer());
+                return;
+            }
+        }
+        super.reparentSurfaceControl(t, newParent);
     }
 
     @Override
@@ -386,6 +423,13 @@ class WindowToken extends WindowContainer<WindowState> {
     @Override
     SurfaceControl.Builder makeSurface() {
         final SurfaceControl.Builder builder = super.makeSurface();
+        if (mCaptureInDisplayOverlay) {
+            final DisplayContent dc = getDisplayContent();
+            if (dc != null && dc.getOverlayLayer() != null) {
+                builder.setParent(dc.getOverlayLayer());
+                return builder;
+            }
+        }
         if (mRoundedCornerOverlay) {
             builder.setParent(null);
         }
@@ -849,6 +893,7 @@ class WindowToken extends WindowContainer<WindowState> {
         private boolean mPersistOnEmpty;
         private boolean mOwnerCanManageAppTokens;
         private boolean mRoundedCornerOverlay;
+        private boolean mCaptureInDisplayOverlay;
         private boolean mFromClientToken;
         @Nullable
         private Bundle mOptions;
@@ -877,6 +922,11 @@ class WindowToken extends WindowContainer<WindowState> {
             return this;
         }
 
+        Builder setCaptureInDisplayOverlay(boolean captureInDisplayOverlay) {
+            mCaptureInDisplayOverlay = captureInDisplayOverlay;
+            return this;
+        }
+
         /** @see WindowToken#mFromClientToken */
         Builder setFromClientToken(boolean fromClientToken) {
             mFromClientToken = fromClientToken;
@@ -892,7 +942,8 @@ class WindowToken extends WindowContainer<WindowState> {
         @NonNull
         WindowToken build() {
             return new WindowToken(mService, mToken, mType, mPersistOnEmpty,
-                    mOwnerCanManageAppTokens, mRoundedCornerOverlay, mFromClientToken, mOptions);
+                    mOwnerCanManageAppTokens, mRoundedCornerOverlay, mFromClientToken, mOptions,
+                    mCaptureInDisplayOverlay);
         }
     }
 }

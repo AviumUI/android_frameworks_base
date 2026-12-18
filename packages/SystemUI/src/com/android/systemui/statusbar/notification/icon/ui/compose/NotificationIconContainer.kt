@@ -42,6 +42,7 @@ import com.android.systemui.common.ui.compose.FillDirection
 import com.android.systemui.common.ui.compose.NotificationIconsEllipsizingRow
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.res.R
+import org.avium.systemui.island.ui.window.aviumIslandClearanceFade
 import com.android.systemui.statusbar.notification.icon.ui.viewmodel.NotificationIconContainerStatusBarViewModel
 import com.android.systemui.statusbar.notification.icon.ui.viewmodel.NotificationIconInfo
 import com.android.systemui.statusbar.notification.icon.ui.viewmodel.NotificationIconsViewData
@@ -113,7 +114,7 @@ fun NotificationIconContainer(
                         item(key = iconInfo.notifKey) {
                             NotificationIcon(
                                 iconInfo = iconInfo,
-                                modifier = Modifier.sysuiResTag(iconInfo.notifKey),
+                                modifier = Modifier.sysuiResTag(iconInfo.notifKey).aviumIslandClearanceFade(),
                             )
                         }
                     }

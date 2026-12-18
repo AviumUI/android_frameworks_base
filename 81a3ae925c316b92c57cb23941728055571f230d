@@ -1,0 +1,55 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "12f43528_b9cae2b4",
+        "filename": "packages/SystemUI/src/org/avium/systemui/aod/AviumAodController.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 217,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "硬编码 UserHandle.USER_SYSTEM（readSettings() 同），且未注册 UserTracker 切换回调，多用户及 HSUM 环境下用户设置无法生效。建议改为监听 USER_ALL 并在读取时使用 userTracker.userId。",
+      "revId": "81a3ae925c316b92c57cb23941728055571f230d",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "acad8ffc_e113460e",
+        "filename": "packages/SystemUI/src/org/avium/systemui/aod/AviumAodDozePart.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 48,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "dozeMachine.isExecutingTransition() 为 true 时直接 return 会永久丢失本次 AOD 策略变更；建议记录待处理标记在状态切换完成后重检，并在 DozeParameters 订阅 AviumAodController.Callback 刷新 AOD 可用态。",
+      "revId": "81a3ae925c316b92c57cb23941728055571f230d",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "6b86a45c_8682eb79",
+        "filename": "packages/SystemUI/src/org/avium/systemui/aod/AviumAodShakeSensorController.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 88,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "Doze 期间在主线程以 SENSOR_DELAY_GAME（50Hz）持续监听非唤醒加速度计，既显著增加待机功耗，在 AP 深度休眠时也无法触发唤醒。建议使用低采样率/唤醒传感器（如显著运动或硬件触发器）并放到后台线程处理。",
+      "revId": "81a3ae925c316b92c57cb23941728055571f230d",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

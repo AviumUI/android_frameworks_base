@@ -1,0 +1,55 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "e72a1742_cba689e1",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/phone/CentralSurfacesImpl.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 2251,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "此处仅传入了 NavigationBarView，但全代码未调用 mBurnInProtectionController.setPhoneStatusBarView(...)，导致 phoneStatusBarView 恒为 null、状态栏防烧屏未生效，请一并接入。",
+      "revId": "a7a59e88fddf03233936cc51d0df0911ff9e9bac",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "42741228_6b3818e9",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/policy/BurnInProtectionController.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 162,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "shiftCounter / period 为浮点除法，(shiftCounter / period) % 2 \u003d\u003d 0f 仅在 zigzag 为 0 的整周期点成立，导致所有非零偏移恒为负值；此外缺少 maxOffset \u003c\u003d 0 保护（手势导航 maxNavBarOffsetX 为 0），建议先判断 if (maxOffset \u003c\u003d 0) return 0，并用 ((shiftCounter / (maxOffset * 2)) % 2 \u003d\u003d 0) 计算符号。",
+      "revId": "a7a59e88fddf03233936cc51d0df0911ff9e9bac",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "87cddf8c_b3e68417",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/policy/BurnInProtectionController.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 188,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "stopShiftTimer() 在 Dispatchers.Main 上通过 launch 异步执行 shiftJob?.cancelAndJoin()，息屏后迅速亮屏时 startShiftTimer() 会看到旧 shiftJob 仍为 isActive 而直接返回，随后异步协程将其取消导致防烧屏停摆。建议直接同步 cancel 并置空 shiftJob 后再重置偏移。",
+      "revId": "a7a59e88fddf03233936cc51d0df0911ff9e9bac",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "39304989_cb915a48",
+        "filename": "services/core/java/com/android/server/wm/ActivityStartInterceptor.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 688,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "interceptAppLaunchApproval() 运行在 mService.mGlobalLock 持锁路径中，却同步执行 Settings.Secure IPC、JSON 解析、多 profile queryIntentActivitiesAsUser、每候选 4 次 getPackageInfoAsUser(GET_SIGNING_CERTIFICATES)+SHA-256 及 loadLabel(pm) APK I/O；RemoteCallback 也在 synchronized (mService.mGlobalLock) 中循环校验签名，严重阻塞 WM/ATM 全局锁，存在掉帧与 Watchdog 风险。建议缓存/预取规则与签名或在锁外完成耗时操作。",
+      "revId": "ee10626009c4a45ecaf0b46deb661d92710469aa",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "c0843a38_f533bbba",
+        "filename": "services/tests/wmtests/src/com/android/server/wm/ActivityStartInterceptorTest.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 331,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "循环数组中包含 \"com.android.packageinstaller\"，此处断言 platformSigned\u003dfalse 时返回 false，与 ActivityStartInterceptor.isSystemLaunchFlow()（L599）直接放行及本方法 L358 的 assertTrue 矛盾，单元测试必然失败。应将该包名从需 platformSigned 校验的循环数组中移除。",
+      "revId": "ee10626009c4a45ecaf0b46deb661d92710469aa",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

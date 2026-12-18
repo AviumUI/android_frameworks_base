@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "64deaaa6_1d1b4490",
+        "filename": "core/java/android/hardware/camera2/CameraManager.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 2684,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:23Z",
+      "side": 1,
+      "message": "`mDeviceStatus` 是以 `DeviceCameraInfo` 为键的 ArrayMap（按 hashCode 排序，且混含不同 deviceId 及 NOT_PRESENT/ENUMERATING 条目），按原始下标 `i \u003d\u003d 2` 提前 break 可能导致有效主摄/前摄被错误隐藏，应基于过滤后的有效列表或安全解析后的 cameraId 判断。",
+      "revId": "3a9349e870347ce850a5559b137e82fc6c0d27f3",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "1a043164_7984dc25",
+        "filename": "core/java/android/hardware/camera2/CameraManager.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 3295,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:23Z",
+      "side": 1,
+      "message": "直接调用 `Integer.parseInt(info.mCameraId)` 未捕获 NumberFormatException，外接 USB 或虚拟相机的非纯数字 cameraId 会直接导致崩溃（参照 sortCameraIds 的 try/catch 处理）；此外第 3296 行日志应打印 `info.mCameraId` 而非 `info.mDeviceId`。",
+      "revId": "3a9349e870347ce850a5559b137e82fc6c0d27f3",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

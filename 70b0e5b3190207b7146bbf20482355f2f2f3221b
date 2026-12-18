@@ -1,0 +1,140 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "4d0ad729_2dfda53b",
+        "filename": "packages/SystemUI/multivalentTests/src/com/android/systemui/keyguard/ui/view/layout/blueprints/DefaultKeyguardBlueprintTest.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 120,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "与生产实现矛盾必败：DefaultKeyguardBlueprint 在启用自定义锁屏时显式过滤了 AodNotificationIconsSection，但此处仍断言包含该 section（且 L145 断言 never().removeViews）；此外构造参数顺序与 HEAD 中 DefaultKeyguardBlueprint 已不匹配。",
+      "revId": "70b0e5b3190207b7146bbf20482355f2f2f3221b",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "47e0afc8_06a077cf",
+        "filename": "packages/SystemUI/src/org/avium/systemui/aod/AviumAodStyleController.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 40,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "ACTION_STYLE_CHANGED 以 Context.RECEIVER_EXPORTED 注册且未声明 protected-broadcast 或发送权限，任意三方应用均可伪造广播在 AOD 期间反复重启样式。",
+      "revId": "70b0e5b3190207b7146bbf20482355f2f2f3221b",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "c7458f1a_9fdcfe6e",
+        "filename": "packages/SystemUI/src/org/avium/systemui/depthwallpaper/OccludingMaskLayout.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 229,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "dispatchDraw() 每次绘制均在 UI 线程同步调用 reloadImagesIfNeeded() 做文件检查/解码，并在 L233/L247 无条件 scheduleInvalidate() 形成 10Hz 持续硬件层重绘循环，显著消耗锁屏电量；且 bgBitmap 解码后从未绘制。应异步加载位图并仅在监听回调时按需 invalidate。",
+      "revId": "70b0e5b3190207b7146bbf20482355f2f2f3221b",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "e27d0d46_726a84ed",
+        "filename": "packages/SystemUI/src/org/avium/systemui/lockscreen/type/mediablur/MediaBlurClockController.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 124,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "BlurUtils.getLockscreenWallpaper() 回退分支直接返回 WallpaperManager 内部缓存的 Bitmap，此处无条件调用 originalWallpaper.recycle() 会破坏系统壁纸缓存导致后续绘制崩溃；同时 cleanup() 调用 mExecutor.shutdown() 后立即置空 mContext 与后台任务存在 NPE 竞态。",
+      "revId": "70b0e5b3190207b7146bbf20482355f2f2f3221b",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "543b0aab_d8f06770",
+        "filename": "packages/SystemUI/src/org/avium/systemui/lockscreen/type/webview/ThemeManagerHelper.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 121,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "存在 Zip Slip 漏洞：未校验 outFile.getCanonicalPath() 是否位于 tempThemeDir 内，恶意主题 zip 可借 SystemUI 权限写任意路径；同时 themeName 未校验路径穿越，且文件流/ZipFile 未使用 try-with-resources。",
+      "revId": "70b0e5b3190207b7146bbf20482355f2f2f3221b",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "e9078798_88b040ec",
+        "filename": "packages/SystemUI/src/org/avium/systemui/lockscreen/type/webview/ThemeManagerHelper.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 152,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "currentLink 为符号链接：deleteDirectory() 会跟随链接误删旧主题内容；重装同名主题时前文已删除 themeDir 导致 currentLink 悬空，exists() 返回 false 跳过删除，随后 createSymbolicLink() 必抛 FileAlreadyExistsException。应使用 Files.deleteIfExists(currentLink.toPath())。",
+      "revId": "70b0e5b3190207b7146bbf20482355f2f2f3221b",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "56fcd0ba_944e90ef",
+        "filename": "packages/SystemUI/src/org/avium/systemui/lockscreen/type/webview/WebViewLockscreenController.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 272,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "loadErrorPage() 未对 mWebView 判空，且 onDestroy() 置空 mWebView/mMainHandler 前未 removeCallbacksAndMessages(null)，后台线程回调时易引发 SystemUI NPE；同时 reloadTheme()/loadCurrentTheme() 对非线程安全 HashMap mResourceCache 的清空与写入和 WebView IO 线程存在并发竞态。",
+      "revId": "70b0e5b3190207b7146bbf20482355f2f2f3221b",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "13b248df_0d66ac8a",
+        "filename": "packages/SystemUI/tests/src/com/android/systemui/shade/NotificationShadeWindowViewControllerTest.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 476,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "生产代码 NotificationShadeWindowViewController 调用的是 mStackScrollLayout.isTouchInsideLockscreenDrawer(rawX, rawY)，而测试仅 mock 了 isLockscreenDrawerShowing，在 Mockito mock 上前者恒返回 false，导致断言失败。",
+      "revId": "70b0e5b3190207b7146bbf20482355f2f2f3221b",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

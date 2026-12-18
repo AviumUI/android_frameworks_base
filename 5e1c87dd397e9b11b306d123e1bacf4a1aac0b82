@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "91e595d4_f14a3959",
+        "filename": "packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/SceneContainer.kt",
+        "patchSetId": 3
+      },
+      "lineNbr": 646,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:29Z",
+      "side": 1,
+      "message": "每次创建 QsOverPullEffect 都追加到长生命周期的 holder.effects，但从未在节点 detach 时移除，overlay 反复重建时会持续累积泄漏，建议在 QsOverPullEffect.node 的 onAttach/onDetach 中维护注册与注销。",
+      "revId": "5e1c87dd397e9b11b306d123e1bacf4a1aac0b82",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "59c16c6a_c97c0a45",
+        "filename": "packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/SceneContainer.kt",
+        "patchSetId": 3
+      },
+      "lineNbr": 707,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:29Z",
+      "side": 1,
+      "message": "当 !qsInvolved \u0026\u0026 rPos \u003c\u003d 0.5f 且其他界面（如 NotificationsShade/Bouncer/Lockscreen）存在非零模糊（targetBlur.radius \u003e 0.5f）时，此处与下方 if (qsInvolved || rPos \u003e 0.5f) 均为 false 且无 else 分支，导致 while(true) 在主线程无挂起点死循环冻结 SystemUI；同时 settle 分支在 !qsInvolved \u0026\u0026 rPos \u003e 0.5f 时也不会复位 isQsBlurChasing。请参照同补丁 WindowBackgroundBlur.kt 的完备 if/else 分支修复。",
+      "revId": "5e1c87dd397e9b11b306d123e1bacf4a1aac0b82",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

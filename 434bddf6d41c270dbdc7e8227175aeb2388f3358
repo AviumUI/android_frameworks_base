@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "3db90d09_28cefd24",
+        "filename": "services/core/java/com/android/server/policy/PhoneWindowManager.java",
+        "patchSetId": 1
+      },
+      "lineNbr": 6079,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:28Z",
+      "side": 1,
+      "message": "ACTION_DOWN 且 isKeyguardLocked() 提前返回前应重置 mIsTrackingSideGesture/mGestureTriggered，并建议在入口过滤 InputDevice.SOURCE_TOUCHSCREEN 与 Display.DEFAULT_DISPLAY。",
+      "revId": "434bddf6d41c270dbdc7e8227175aeb2388f3358",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "3f559b93_0c986211",
+        "filename": "services/core/java/com/android/server/policy/PhoneWindowManager.java",
+        "patchSetId": 1
+      },
+      "lineNbr": 6124,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:28Z",
+      "side": 1,
+      "message": "此处未检查 event.getEventTime() - event.getDownTime() 是否超过 InputDispatcher 的 300ms 解冻超时：超时后 InputDispatcher 已将 DOWN/MOVE 分发给前台应用，但 mIsTrackingSideGesture 仍为 true，若继续触发手势并在抬手返回 SYSTEM_GESTURE_RESET 会丢弃 ACTION_UP，导致前台应用触摸卡死。",
+      "revId": "434bddf6d41c270dbdc7e8227175aeb2388f3358",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

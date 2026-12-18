@@ -1,0 +1,55 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "e0fa1546_12f61a14",
+        "filename": "packages/SystemUI/pods/brightness/src/main/data/repository/ScreenBrightnessDisplayManagerRepository.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 249,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "toggleBrightnessMode() 经 Compose rememberCoroutineScope() 直接在主线程执行 Settings.System.getIntForUser/putIntForUser 同步 Binder IPC（isAutoBrightnessEnabledFlow 的 stateIn 初始值也在构造线程同步读库），建议改为 suspend 并切至 backgroundContext 执行。",
+      "revId": "4c4b2e60b10a28899617c79c1244d33b9839fe0f",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "7aa6f02b_9a2d4da0",
+        "filename": "packages/SystemUI/src/com/android/systemui/brightness/ui/compose/BrightnessSlider.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 276,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "DrawAutoBrightnessButton 未传入 enabled / isRestricted / onRestrictedClick，在 DISALLOW_CONFIG_BRIGHTNESS 策略生效或滑块禁用时仍可点击切换自动亮度，绕过策略限制，请同步透传启用态与受限点击处理。",
+      "revId": "4c4b2e60b10a28899617c79c1244d33b9839fe0f",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "e03f9dbb_d53ce70b",
+        "filename": "packages/SystemUI/src/com/android/systemui/qs/tiles/DataSwitchTile.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 105,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "无参 PhoneStateListener() 依赖当前线程 Looper.myLooper()，若在非 Looper 线程实例化 Tile 会抛 IllegalArgumentException(\"Looper must not be null\")，建议传入手头已有的 backgroundLooper 或迁移至 TelephonyCallback。",
+      "revId": "4c4b2e60b10a28899617c79c1244d33b9839fe0f",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

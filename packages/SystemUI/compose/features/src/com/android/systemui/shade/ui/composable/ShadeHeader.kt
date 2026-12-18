@@ -82,6 +82,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.DeviceFontFamilyName
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -681,6 +682,68 @@ fun QuickSettingsOverlayHeader(viewModel: ShadeHeaderViewModel, modifier: Modifi
     }
 }
 
+/**
+ * Clean 2-row full-bleed header for the Quick Settings shade overlay (no date/clock):
+ * Row 1: Left = Edit button, Right = Settings + Power buttons (unified neutral style)
+ * Row 2: Left = Carrier name(s) ("SIM1 | SIM2" for dual SIM), Right = StatusIcons + Battery.
+ */
+@Composable
+fun ContentScope.QuickSettingsEditorialHeader(
+    viewModel: ShadeHeaderViewModel,
+    headerElement: ElementKey,
+    statusBarElement: ElementKey,
+    actions: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val onSurface = MaterialTheme.colorScheme.onSurface
+
+    Column(
+        modifier = modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // Top row: Edit (left) and Settings + Power (right)
+        actions()
+
+        // Bottom row: Carrier(s) on left, Status icons + Battery on right
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier =
+                    Modifier.weight(1f, fill = false).padding(end = 12.dp).element(headerElement)
+            ) {
+                ShadeCarrierGroup(viewModel = viewModel, compact = true)
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.element(statusBarElement),
+            ) {
+                val paddingEnd = with(LocalDensity.current) { 3.sp.toDp() }
+                StatusIcons(
+                    viewModel = viewModel,
+                    systemStatusIconBlocklistInteractor =
+                        viewModel.emptySystemStatusIconBlocklistInteractor,
+                    useExpandedFormat = false,
+                    modifier = Modifier.padding(end = paddingEnd),
+                    foregroundColor = onSurface.toArgb(),
+                    backgroundColor = Color.Transparent.toArgb(),
+                )
+                BatteryInfo(
+                    viewModel = viewModel,
+                    showIcon = true,
+                    useExpandedFormat = false,
+                    textColor = onSurface,
+                    chipHighlightModel = null,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun ContentScope.QuickSettingsOverlayPrivacyChip(
     viewModel: ShadeHeaderViewModel,
@@ -934,6 +997,7 @@ private fun CarrierTextWithSubscriptionId(
     textColor: Color,
     inverseTextColor: Color,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val config = LocalConfiguration.current
     val density = LocalDensity.current
@@ -955,7 +1019,14 @@ private fun CarrierTextWithSubscriptionId(
                     }
                 }
         },
-        modifier = modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+        modifier =
+            modifier.then(
+                if (compact) {
+                    Modifier.defaultMinSize(minWidth = 24.dp, minHeight = 20.dp)
+                } else {
+                    Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                }
+            ),
         update = { view ->
             val newConfig = config
             val newDensity = density
@@ -989,9 +1060,13 @@ private fun CarrierTextNoSubscriptionId(
 }
 
 @Composable
-private fun ShadeCarrierGroup(viewModel: ShadeHeaderViewModel, modifier: Modifier = Modifier) {
+private fun ShadeCarrierGroup(
+    viewModel: ShadeHeaderViewModel,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+) {
     if (StatusBarMobileIconKairos.isEnabled) {
-        ShadeCarrierGroupKairos(viewModel, modifier)
+        ShadeCarrierGroupKairos(viewModel, modifier, compact = compact)
         return
     }
 
@@ -999,11 +1074,23 @@ private fun ShadeCarrierGroup(viewModel: ShadeHeaderViewModel, modifier: Modifie
     val inverseTextColor = ShadeHeader.Colors.inverseTextColor
     val mobileSubIds = viewModel.mobileSubIds
 
-    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         if (mobileSubIds.isEmpty() || viewModel.isInSatelliteMode) {
             CarrierTextNoSubscriptionId(viewModel)
         } else {
-            for (subId in mobileSubIds) {
+            mobileSubIds.forEachIndexed { index, subId ->
+                if (compact && index > 0) {
+                    Text(
+                        text = "|",
+                        color = textColor.copy(alpha = 0.55f),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                    )
+                }
                 key(subId) {
                     CarrierTextWithSubscriptionId(
                         viewModel,
@@ -1011,6 +1098,7 @@ private fun ShadeCarrierGroup(viewModel: ShadeHeaderViewModel, modifier: Modifie
                         textColor,
                         inverseTextColor,
                         modifier = Modifier.weight(1f, fill = false),
+                        compact = compact,
                     )
                 }
             }
@@ -1022,10 +1110,15 @@ private fun ShadeCarrierGroup(viewModel: ShadeHeaderViewModel, modifier: Modifie
 private fun ShadeCarrierGroupKairos(
     viewModel: ShadeHeaderViewModel,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val textColor = ShadeHeader.Colors.textColor
     val inverseTextColor = ShadeHeader.Colors.inverseTextColor
-    Row(modifier = modifier) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 0.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         ActivatedKairosSpec(
             buildSpec = viewModel.mobileIconsViewModelKairos.get().composeWrapper(),
             kairosNetwork = viewModel.kairosNetwork,
@@ -1034,7 +1127,15 @@ private fun ShadeCarrierGroupKairos(
             if (iconsViewModel.icons.isEmpty() || viewModel.isInSatelliteMode) {
                 CarrierTextNoSubscriptionId(viewModel)
             } else {
-                for ((subId, icon) in iconsViewModel.icons) {
+                iconsViewModel.icons.entries.forEachIndexed { index, (subId, icon) ->
+                    if (compact && index > 0) {
+                        Text(
+                            text = "|",
+                            color = textColor.copy(alpha = 0.55f),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                        )
+                    }
                     key(subId) {
                         CarrierTextWithSubscriptionIdKairos(
                             viewModel,

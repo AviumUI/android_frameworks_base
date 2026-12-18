@@ -217,6 +217,7 @@ import kotlinx.coroutines.launch
 
 private val LocalCardRippleEffect = staticCompositionLocalOf<(Offset) -> Unit> { {} }
 private val LocalCardCoordinates = staticCompositionLocalOf<() -> LayoutCoordinates?> { { null } }
+val LocalMediaHideSeekBar = staticCompositionLocalOf { false }
 
 private val DISABLED_ALPHA = 0.38f
 
@@ -1068,13 +1069,33 @@ private fun ContentScope.CardForegroundContent(
                 ) {
                     val areActionsVisible =
                         viewModel.actionButtonLayout == MediaCardActionButtonLayout.WithPlayPause
-                    Navigation(
-                        viewModel = viewModel.navigation,
-                        isSeekBarVisible = true,
-                        isLeftActionVisible = areActionsVisible,
-                        isRightActionVisible = areActionsVisible,
-                        modifier = Modifier.weight(1f),
-                    )
+                    if (LocalMediaHideSeekBar.current) {
+                        val nav = viewModel.navigation
+                        if (nav is MediaNavigationViewModel.Showing && areActionsVisible) {
+                            if (nav.left !is MediaSecondaryActionViewModel.None) {
+                                SecondaryAction(
+                                    viewModel = nav.left,
+                                    modifier = Modifier.sysuiResTag(MediaRes.PREV_BTN),
+                                    element = Media.Elements.PrevButton,
+                                )
+                            }
+                            if (nav.right !is MediaSecondaryActionViewModel.None) {
+                                SecondaryAction(
+                                    viewModel = nav.right,
+                                    modifier = Modifier.sysuiResTag(MediaRes.NEXT_BTN),
+                                    element = Media.Elements.NextButton,
+                                )
+                            }
+                        }
+                    } else {
+                        Navigation(
+                            viewModel = viewModel.navigation,
+                            isSeekBarVisible = true,
+                            isLeftActionVisible = areActionsVisible,
+                            isRightActionVisible = areActionsVisible,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
 
                     viewModel.additionalActions.fastForEachIndexed { index, action ->
                         SecondaryAction(

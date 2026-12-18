@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "6f4c374e_ff334986",
+        "filename": "libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubbleTransitions.java",
+        "patchSetId": 1
+      },
+      "lineNbr": 637,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T07:42:24Z",
+      "side": 1,
+      "message": "请恢复先调用 `mBubbleData.setSelectedBubbleAndExpandStack(...)` 再调用 `mBubble.setPreparingTransition(this)`。在 `start()` 阶段 `mWaitingForSurface` 为 `false` 且 `mFinishCb` 为 `null`，提前设置 `preparingTransition` 不会触发 `surfaceCreated()` 逻辑，反而会让 BubbleBar 场景的 `showExpandedViewForBubbleBar()` 跳过挂载展开视图，触发 3 秒超时死锁。",
+      "revId": "13fdcdaeb484d63ef1cb27aaaeaad1ca6ebd186a",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "38420428_8f38ec18",
+        "filename": "libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubbleTransitions.java",
+        "patchSetId": 1
+      },
+      "lineNbr": 1836,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T07:42:24Z",
+      "side": 1,
+      "message": "当过渡被合并到其他过渡（`aborted \u003d\u003d false`）时 `startAnimation()` 不会被调用；此处 `if (!aborted) return;` 会跳过 `notifyFinished()`、`setPreparingTransition(null)` 和 `onExternalDone(transition)`，导致 `BubbleController.mConvertingTaskIds`/`mConvertingAppKeys` 永久泄漏。建议在 `mTransition \u003d\u003d transition` 时无论 `aborted` 真假均执行清理并调用 `notifyFinished()`。",
+      "revId": "13fdcdaeb484d63ef1cb27aaaeaad1ca6ebd186a",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

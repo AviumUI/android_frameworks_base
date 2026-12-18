@@ -1,0 +1,55 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "c94f1d2b_c9329d82",
+        "filename": "packages/PackageInstaller/src/com/android/packageinstaller/InstallStart.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 82,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "导出入口 InstallStart 在转发到 PIA v2（InstallLaunch）前未剥离外部 Intent 传入的 EXTRA_ORIGINAL_PACKAGE_URI / EXTRA_DELETE_SOURCE_PACKAGE（传统路径在 intent.getData()\u003d\u003dnull 时同样未清除），配合 PackageInstaller 新授予的 MANAGE_EXTERNAL_STORAGE 可被恶意应用利用触发任意外部存储文件删除。应在入口处强制 removeExtra 并仅由校验后的源 URI 写入。",
+      "revId": "93603bbbc2bf7626f66dbd8edbac7998c8fca1e2",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "6b7b5b0b_4cfe01a5",
+        "filename": "packages/PackageInstaller/src/com/android/packageinstaller/InstallSuccess.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 164,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "在主线程 onCreate() 中同步调用 deleteSourcePackageIfRequested()（InstallRepository.onResult() 亦然），File.delete() / DocumentsContract.deleteDocument() / ContentResolver.delete() 涉及跨进程 Provider 与磁盘 I/O，可能阻塞 UI 线程导致卡顿或 ANR，应切换到后台线程执行。",
+      "revId": "93603bbbc2bf7626f66dbd8edbac7998c8fca1e2",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "a5bfe49b_ec35b65a",
+        "filename": "packages/PackageInstaller/src/org/avium/packageinstaller/InstallSourceFileUtil.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 99,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "getSourcePackageUri() 优先读取 Intent 中的 EXTRA_ORIGINAL_PACKAGE_URI 并在 deleteSourcePackageIfRequested() 中直接执行 new File(path).delete()，若入口未剥离外部伪造的 Extra 会导致越权删除任意文件。建议仅信任内部受控来源并在删除前校验其与实际安装源一致。",
+      "revId": "93603bbbc2bf7626f66dbd8edbac7998c8fca1e2",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

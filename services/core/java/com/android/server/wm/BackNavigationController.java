@@ -210,16 +210,12 @@ class BackNavigationController {
 
             if (window != null && window.getTask() != null
                     && window.getTask().getWindowConfiguration().isMiniExtWindowMode()) {
-                final boolean miniHasInputFocus = PopUpWindowController.getInstance()
-                            .shouldMiniWindowHandleInput();
-                Slog.d(TAG, "startBackNavigation: Mini window detected, hasInputFocus=" + miniHasInputFocus);
-
+                final boolean miniHasInputFocus =
+                        PopUpViewManagerInternal.get().shouldMiniWindowHandleInput();
                 if (!miniHasInputFocus) {
-                    // Mini window doesn't have focus, skip to background task
-                    Slog.d(TAG, "startBackNavigation: Skipping mini window, getting background task");
-
-                    final Task backgroundTask = PopUpWindowController.getInstance()
-                            .getTopFullscreenTaskBelowMini();
+                    final Object bgObj =
+                            PopUpViewManagerInternal.get().getTopFullscreenTaskBelowMini();
+                    final Task backgroundTask = bgObj instanceof Task ? (Task) bgObj : null;
 
                     if (backgroundTask != null) {
                         final ActivityRecord backgroundActivity = backgroundTask.getTopVisibleActivity();
@@ -481,7 +477,7 @@ class BackNavigationController {
                                     || backType == BackNavigationInfo.TYPE_CROSS_TASK
                                     || backType == BackNavigationInfo.TYPE_CROSS_ACTIVITY
                                     || backType == BackNavigationInfo.TYPE_DIALOG_CLOSE)
-                            && !currentTask.getWindowConfiguration().isMiniExtWindowMode()
+                            && (currentTask == null || !currentTask.getWindowConfiguration().isMiniExtWindowMode())
                             && (adapter != null && adapter.isAnimatable(backType));
 
             if (prepareAnimation) {

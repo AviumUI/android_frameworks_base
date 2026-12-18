@@ -52,6 +52,7 @@ import static android.view.Display.DEFAULT_DISPLAY;
 import static android.view.Display.INVALID_DISPLAY;
 import static android.view.WindowManager.TRANSIT_START_LOCK_TASK_MODE;
 import static android.view.WindowManager.TRANSIT_TO_BACK;
+import static android.view.WindowManager.TRANSIT_CHANGE;
 import static android.view.WindowManager.TRANSIT_TO_FRONT;
 
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_STATES;
@@ -1672,8 +1673,11 @@ public class ActivityTaskSupervisor implements RecentTasks.Callbacks {
             mService.deferWindowLayout();
             boolean newTransition = false;
             if (!chain.isCollecting() && task.mTransitionController.isShellTransitionsEnabled()) {
+                final int transitType = (options != null
+                        && WindowConfiguration.isPopUpWindowMode(options.getLaunchWindowingMode()))
+                        ? TRANSIT_CHANGE : TRANSIT_TO_FRONT;
                 chain.attachTransition(
-                        task.mTransitionController.createTransition(TRANSIT_TO_FRONT));
+                        task.mTransitionController.createTransition(transitType));
                 newTransition = true;
             }
             chain.collect(task);
@@ -1875,7 +1879,7 @@ public class ActivityTaskSupervisor implements RecentTasks.Callbacks {
         final ActionChain chain = mService.mChainTracker.startTransit("removeTask");
         final boolean wasCollecting = chain.isCollecting();
         if (!wasCollecting) {
-            chain.attachTransition(task.mTransitionController.requestCloseTransitionIfNeeded(task, true));
+            chain.attachTransition(task.mTransitionController.requestCloseTransitionIfNeeded(task));
         }
         chain.collectClose(task);
         final Transition transition = chain.getTransition();
@@ -2983,10 +2987,8 @@ public class ActivityTaskSupervisor implements RecentTasks.Callbacks {
                                 callingPid, callingUid) == PERMISSION_GRANTED)) {
                     mRecentTasks.setFreezeTaskListReordering();
                 }
-                if (activityOptions.getLaunchRootTask() != null ||
-                        WindowConfiguration.isPopUpWindowMode(activityOptions.getLaunchWindowingMode())) {
-                    // Don't move home activity forward if there is a launch root set
-                    // or we are launching into Pop-Up View.
+                if (activityOptions.getLaunchRootTask() != null) {
+                    // Don't move home activity forward if there is a launch root set.
                     moveHomeTaskForward = false;
                 }
             }
@@ -3012,8 +3014,23 @@ public class ActivityTaskSupervisor implements RecentTasks.Callbacks {
                     // Don't move home forward if task is in multi window mode
                     moveHomeTaskForward = false;
                 }
+                if (activityOptions != null
+                        && WindowConfiguration.isPopUpWindowMode(
+                                activityOptions.getLaunchWindowingMode())) {
+                    final DisplayContent dc = task.getDisplayContent();
+                    final boolean isRecentsGestureToHome = isCallerRecents
+                            && (task.mTransitionController.isTransientHide(task)
+                                    || (dc != null
+                                            && task.mTransitionController.hasTransientLaunch(dc)));
+                    if (!isRecentsGestureToHome) {
+                        // Don't move home forward when launching pop-up over another foreground
+                        // app (e.g. sidebar), but keep home moving forward during a Recents
+                        // swipe-up gesture so the previous app behind this task never flashes.
+                        moveHomeTaskForward = false;
+                    }
+                }
 
-                if (PopUpWindowController.getInstance().startActivityFromRecents(task, activityOptions)) {
+                if (PopUpViewManagerInternal.get().startActivityFromRecents(task, activityOptions)) {
                     return ActivityManager.START_TASK_TO_FRONT;
                 }
 

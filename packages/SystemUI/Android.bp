@@ -424,6 +424,7 @@ android_library {
         "SystemUICustomizationLib",
         "SettingsLib",
         "WindowManager-Shell",
+        "avium-popupview-shell",
         "androidx.leanback_leanback",
         "androidx.slice_slice-core",
         "androidx.slice_slice-view",

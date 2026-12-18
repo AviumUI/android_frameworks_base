@@ -6823,7 +6823,7 @@ public final class ViewRootImpl implements ViewParent,
 
         mForceNextConfigUpdate = false;
 
-        mImplExt.performConfigurationChange(overrideConfig);
+        mImplExt.performConfigurationChange(mergedConfiguration.getMergedConfiguration());
     }
 
     /**
@@ -10838,10 +10838,10 @@ public final class ViewRootImpl implements ViewParent,
 
         @Override
         public void onInputEvent(InputEvent event) {
-            processRawInputEvent(event);
             if (event instanceof MotionEvent) {
                 mImplExt.onMotionEvent((MotionEvent) event);
             }
+            processRawInputEvent(event);
         }
 
         @Override

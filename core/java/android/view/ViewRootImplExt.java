@@ -1,28 +1,28 @@
 /*
  * Copyright (C) 2024 The Nameless-AOSP Project
+ * Copyright (C) 2026 The AviumUI Project
  * SPDX-License-Identifier: Apache-2.0
  */
 
 package android.view;
 
 import static android.app.WindowConfiguration.WINDOWING_MODE_UNDEFINED;
-import static android.view.WindowManager.LayoutParams.TYPE_CHANGED;
-
-import static org.rising.DebugConstants.DEBUG_POP_UP;
 
 import android.app.WindowConfiguration;
 import android.content.res.Configuration;
+import android.os.SystemProperties;
 import android.util.Slog;
 
 /** @hide */
 class ViewRootImplExt {
 
     private static final String TAG = "ViewRootImplExt";
-    private static final String PKG_GMS = "com.google.android.gms";
+    private static final boolean DEBUG_POP_UP =
+            SystemProperties.getBoolean("persist.sys.avium.popup.debug", false);
 
     private final ViewRootImpl mImpl;
     private int mLastWindowingMode = WINDOWING_MODE_UNDEFINED;
-    private float[] mPopUpViewOffsets = new float[4];
+    private final float[] mPopUpViewOffsets = new float[] { 0.0f, 0.0f, 1.0f, 1.0f };
 
     ViewRootImplExt(ViewRootImpl impl) {
         mImpl = impl;
@@ -33,7 +33,6 @@ class ViewRootImplExt {
     }
 
     void performConfigurationChange(Configuration overrideConfig) {
-        final int windowingMode = overrideConfig.windowConfiguration.getWindowingMode();
         mLastWindowingMode = overrideConfig.windowConfiguration.getWindowingMode();
         if (WindowConfiguration.isMiniExtWindowMode(mLastWindowingMode)) {
             try {

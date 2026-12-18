@@ -115,8 +115,6 @@ import static com.android.server.wm.WindowManagerDebugConfig.TAG_WM;
 
 import static java.lang.Integer.MAX_VALUE;
 
-import static org.rising.DebugConstants.DEBUG_POP_UP;
-
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -725,7 +723,7 @@ class Task extends TaskFragment {
         mIsTrimmableFromRecents = true;
         EventLogTags.writeWmTaskCreated(mTaskId);
 
-        mWindowContainerExt.initTask(this);
+        PopUpViewManagerInternal.get().onTaskCreated(this);
     }
 
     static Task fromWindowContainerToken(WindowContainerToken token) {
@@ -1665,7 +1663,7 @@ class Task extends TaskFragment {
                         !REMOVE_FROM_RECENTS, reason);
             }
         } else if (!mReuseTask && shouldRemoveSelfOnLastChildRemoval()) {
-            PopUpWindowController.getInstance().removeChild(this);
+            PopUpViewManagerInternal.get().onTaskRemoveChild(this);
             reason += ", last child = " + r + " in " + this;
             removeIfPossible(reason);
         }
@@ -2154,11 +2152,11 @@ class Task extends TaskFragment {
             mTaskSupervisor.scheduleUpdateMultiWindowMode(this);
         }
 
-	mWindowContainerExt.transitionFreeze(this);
-	if (shouldStartChangeTransition(prevWinMode, mTmpPrevBounds)) {
-	    mTransitionController.collectVisibleChange(this);
-	    PopUpWindowController.getInstance().shouldInitializeChangeTransition(this, prevWinMode);
-	}
+        PopUpViewManagerInternal.get().onTaskTransitionFreeze(this);
+        if (shouldStartChangeTransition(prevWinMode, mTmpPrevBounds)) {
+            mTransitionController.collectVisibleChange(this);
+            PopUpViewManagerInternal.get().shouldInitializeChangeTransition(this, prevWinMode);
+        }
 
         // If the configuration supports persistent bounds (eg. Freeform), keep track of the
         // current (non-fullscreen) bounds for persistence.
@@ -2235,7 +2233,7 @@ class Task extends TaskFragment {
 
         if (prevWindowingMode != getWindowingMode()) {
             taskDisplayArea.onRootTaskWindowingModeChanged(this);
-            mWindowContainerExt.onWindowingModeChanged(prevWindowingMode);
+            PopUpViewManagerInternal.get().onTaskWindowingModeChanged(this, prevWindowingMode);
         }
 
         if (!isOrganized() && !getRequestedOverrideBounds().isEmpty() && mDisplayContent != null) {
@@ -2257,7 +2255,7 @@ class Task extends TaskFragment {
         }
 
         if (prevRotation != getWindowConfiguration().getRotation()) {
-            PopUpWindowController.getInstance().onRotationChanged(this);
+            PopUpViewManagerInternal.get().onTaskRotationChanged(this);
         }
     }
 
@@ -2424,13 +2422,13 @@ class Task extends TaskFragment {
             return false;
         }
         final int newWinMode = getWindowingMode();
+        if (PopUpViewManagerInternal.get().shouldStartChangeTransition(prevWinMode, newWinMode)) {
+            return true;
+        }
         if (mTransitionController.inTransition(this)) {
             final Rect newBounds = getConfiguration().windowConfiguration.getBounds();
             return prevWinMode != newWinMode || prevBounds.width() != newBounds.width()
                     || prevBounds.height() != newBounds.height();
-        }
-        if (PopUpWindowController.getInstance().shouldStartChangeTransition(prevWinMode, newWinMode)) {
-            return true;
         }
         // Only do an animation into and out-of freeform mode for now. Other mode
         // transition animations are currently handled by system-ui.
@@ -3409,8 +3407,7 @@ class Task extends TaskFragment {
             mTaskInputSink.applyChangesToSurfaceIfChanged(getPendingTransaction());
         }
         super.prepareSurfaces();
-        final SurfaceControl.Transaction t = getSyncTransaction();
-        PopUpWindowController.getInstance().onPrepareSurfaces(this, t);
+        PopUpViewManagerInternal.get().onTaskPrepareSurfaces(this, getSyncTransaction());
     }
 
     @Override
@@ -4954,7 +4951,7 @@ class Task extends TaskFragment {
                 super.setWindowingMode(windowingMode);
             }
 
-            PopUpWindowController.getInstance().resetBounds(this, currentMode, preferredWindowingMode);
+            PopUpViewManagerInternal.get().onTaskResetBounds(this, currentMode, preferredWindowingMode);
 
             if (creating) {
                 // Nothing else to do if we don't have a window container yet. E.g. call from ctor.
@@ -7238,8 +7235,8 @@ class Task extends TaskFragment {
     @Override
     void resetSurfacePositionForAnimationLeash(SurfaceControl.Transaction t) {
         super.resetSurfacePositionForAnimationLeash(t);
-        if (getWindowConfiguration().isPopUpWindowMode() ||
-                PopUpWindowController.getInstance().isTryExitWindowingMode()) {
+        if (getWindowConfiguration().isPopUpWindowMode()
+                || PopUpViewManagerInternal.get().isTryExitWindowingMode()) {
             t.setScale(mSurfaceControl, 1.0f, 1.0f);
         }
     }

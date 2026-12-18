@@ -343,7 +343,7 @@ class InsetsPolicy {
         state = adjustVisibilityForIme(target, state, state == originalState);
         state = mPolicy.replaceInsetsSourcesIfNeeded(state, state == originalState);
         state = adjustInsetsForRoundedCorners(target.mToken, state, state == originalState);
-        state = PopUpWindowController.getInstance().adjustInsetsForWindow(target, state);
+        state = PopUpViewManagerInternal.get().adjustInsetsForWindow(target, state);
         return state;
     }
 
@@ -777,6 +777,12 @@ class InsetsPolicy {
 
     boolean areTypesForciblyHidden(@InsetsType int types) {
         return (mForciblyHidingTypes & types) == types;
+    }
+
+    void updateSystemBars(@Nullable WindowState win, @InsetsType int displayForciblyShowingTypes,
+            @InsetsType int displayForciblyHidingTypes, boolean showSystemBarsByLegacyPolicy) {
+        updateSystemBars(win, displayForciblyShowingTypes, displayForciblyHidingTypes,
+                showSystemBarsByLegacyPolicy, false /* inPortPopUpView */);
     }
 
     void updateSystemBars(@Nullable WindowState win, @InsetsType int displayForciblyShowingTypes,

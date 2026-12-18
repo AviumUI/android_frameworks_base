@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "65d725e8_9a8ca282",
+        "filename": "packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotController.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 180,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:26Z",
+      "side": 1,
+      "message": "此处硬编码了 Process.myUserHandle()（应使用 screenshot.userHandle 保持多用户/工作资料隔离），且该分支仅调用 finisher.accept(null) 即 return，遗漏了 requestCallback.onFinish()，会导致 ScreenshotHelper 超时报错。",
+      "revId": "856308b3212dd15dd3df7725c5de752163305f36",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "85703cfd_8fcdf988",
+        "filename": "packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotController.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 423,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:26Z",
+      "side": 1,
+      "message": "imageCapture.captureDisplay(display.displayId, null) 在抓帧失败或 FLAG_SECURE 界面会返回 null，未判空直接构造 BitmapScreenshot 会在 getWidth()/getHeight() 处抛 NPE。建议先判空并在失败时提示错误并调用 requestCallback.reportError()。",
+      "revId": "856308b3212dd15dd3df7725c5de752163305f36",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

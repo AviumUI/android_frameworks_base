@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "f876aac1_cc2993d9",
+        "filename": "core/java/com/android/internal/statusbar/IStatusBarService.aidl",
+        "patchSetId": 2
+      },
+      "lineNbr": 281,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:26Z",
+      "side": 1,
+      "message": "新增 toggleRecentApps() 后未同步更新 packages/SystemUI/tests/utils/src/android/internal/statusbar/FakeStatusBarService.kt 实现 override fun toggleRecentApps() {}，会导致 SystemUI 测试目标编译失败。",
+      "revId": "c98138e855e55f209d7c3fbc46982f76b8a9458f",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

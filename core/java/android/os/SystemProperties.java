@@ -145,6 +145,8 @@ public class SystemProperties {
     @NonNull
     @SystemApi
     public static String get(@NonNull String key) {
+        final String spoofed = maybeGetAviumSpoofedProperty(key);
+        if (spoofed != null) return spoofed;
         if (TRACK_KEY_ACCESS) onKeyAccess(key);
         return native_get(key);
     }
@@ -160,8 +162,56 @@ public class SystemProperties {
     @NonNull
     @SystemApi
     public static String get(@NonNull String key, @Nullable String def) {
+        final String spoofed = maybeGetAviumSpoofedProperty(key);
+        if (spoofed != null) return spoofed;
         if (TRACK_KEY_ACCESS) onKeyAccess(key);
         return native_get(key, def);
+    }
+
+    private static String maybeGetAviumSpoofedProperty(@NonNull String key) {
+        if (!"ro.build.version.oplus.api".equals(key)
+                && !"ro.build.version.oplusrom".equals(key)
+                && !"ro.build.version.opporom".equals(key)
+                && !"ro.product.manufacturer".equals(key)
+                && !"ro.product.brand".equals(key)) {
+            return null;
+        }
+        try {
+            final String pkg = android.app.ActivityThread.currentPackageName();
+            if (pkg == null) return null;
+            final boolean isOplusApiOnlyPkg =
+                    "com.netease.cloudmusic".equals(pkg)
+                            || "com.tencent.qqmusic".equals(pkg);
+            final boolean isFullOplusLyricPkg =
+                    "com.kugou.android".equals(pkg)
+                            || "com.kugou.android.lite".equals(pkg);
+            final boolean isVivoLyricPkg = "com.luna.music".equals(pkg);
+            if (!isOplusApiOnlyPkg && !isFullOplusLyricPkg && !isVivoLyricPkg) {
+                return null;
+            }
+            if (isVivoLyricPkg) {
+                if ("ro.product.manufacturer".equals(key)
+                        || "ro.product.brand".equals(key)) {
+                    return "vivo";
+                }
+                return null;
+            }
+            if ("ro.build.version.oplus.api".equals(key)) {
+                return "37";
+            }
+            if (isFullOplusLyricPkg) {
+                if ("ro.build.version.oplusrom".equals(key)
+                        || "ro.build.version.opporom".equals(key)) {
+                    return "V16.0.0";
+                }
+                if ("ro.product.manufacturer".equals(key)
+                        || "ro.product.brand".equals(key)) {
+                    return "OPPO";
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
     }
 
     /**
@@ -174,6 +224,13 @@ public class SystemProperties {
      */
     @SystemApi
     public static int getInt(@NonNull String key, int def) {
+        final String spoofed = maybeGetAviumSpoofedProperty(key);
+        if (spoofed != null) {
+            try {
+                return Integer.parseInt(spoofed);
+            } catch (NumberFormatException ignored) {
+            }
+        }
         if (TRACK_KEY_ACCESS) onKeyAccess(key);
         return native_get_int(key, def);
     }

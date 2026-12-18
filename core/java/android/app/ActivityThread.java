@@ -8267,6 +8267,39 @@ public final class ActivityThread extends ClientTransactionHandler
         return insInfo.nativeLibraryDir;
     }
 
+    private static void maybeSpoofBuildForColorOsLyrics(String packageName) {
+        final String spoofVendor;
+        final boolean enableOplusGetprop;
+        if ("com.kugou.android".equals(packageName)
+                || "com.kugou.android.lite".equals(packageName)) {
+            spoofVendor = "OPPO";
+            enableOplusGetprop = true;
+        } else if ("com.luna.music".equals(packageName)) {
+            // Qishui Music gates ColorOS lyricInfo behind a server-side AB flag (default false),
+            // whereas VivoOriginRemoteControl (vivomusicmix.extra.key.lyric) defaults to enabled
+            // locally and checks Build.BRAND == "vivo".
+            spoofVendor = "vivo";
+            enableOplusGetprop = false;
+        } else {
+            return;
+        }
+        if (enableOplusGetprop) {
+            try {
+                android.system.Os.setenv("AVIUM_COLOROS_LYRIC_SPOOF", "1", true);
+            } catch (Throwable ignored) {
+            }
+        }
+        try {
+            final java.lang.reflect.Field mfgField = Build.class.getDeclaredField("MANUFACTURER");
+            mfgField.setAccessible(true);
+            mfgField.set(null, spoofVendor);
+            final java.lang.reflect.Field brandField = Build.class.getDeclaredField("BRAND");
+            brandField.setAccessible(true);
+            brandField.set(null, spoofVendor);
+        } catch (Throwable ignored) {
+        }
+    }
+
     @UnsupportedAppUsage
     @RavenwoodThrow(comment = "See ActivityThread_ravenwood for initialization on Ravenwood")
     private void handleBindApplication(AppBindData data) {
@@ -8328,6 +8361,7 @@ public final class ActivityThread extends ClientTransactionHandler
                                                 data.appInfo.packageName,
                                                 UserHandle.myUserId());
         VMRuntime.setProcessPackageName(data.appInfo.packageName);
+        maybeSpoofBuildForColorOsLyrics(data.appInfo.packageName);
         mDdmSyncStageUpdater.next(Stage.Named);
 
         // Early initialization for Out of Process Rendering (OOPR).

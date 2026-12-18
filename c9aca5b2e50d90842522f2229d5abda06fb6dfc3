@@ -1,0 +1,89 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "60fda4d5_a85e5434",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/StatusBarIconView.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 218,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "在构造函数中注册 ContentObserver 会导致所有从未 attach 到窗口的 StatusBarIconView（如未触发 AOD 的 aodIcon 或快速清除的 shelfIcon）永久泄漏 ContentObserver 与 View/SBN；且无参 new Handler() 在无 Looper 线程构造会抛异常。应仅在 onAttachedToWindow() 注册并使用 Looper.getMainLooper()（或改由上层统一监听）。",
+      "revId": "c9aca5b2e50d90842522f2229d5abda06fb6dfc3",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "767e16c9_56c5ae10",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/StatusBarIconView.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 535,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "此处在第 542 行 if (icon \u003d\u003d null) 检查之前就解引用了 icon.icon/iconLevel/visible/number，当 mIcon !\u003d null 且传入 icon \u003d\u003d null 时会直接抛 NPE；应将 if (icon \u003d\u003d null) return false; 移至方法首行。另 loadDrawable() 需对 statusBarIcon.pkg 判空。",
+      "revId": "c9aca5b2e50d90842522f2229d5abda06fb6dfc3",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "48f5cae1_b6645930",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/notification/icon/IconManager.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 116,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "使用 UserHandle.USER_CURRENT 注册 ContentObserver 仅绑定注册当时的用户，切换多用户后设置变更监听会失效，应改为 UserHandle.USER_ALL。",
+      "revId": "c9aca5b2e50d90842522f2229d5abda06fb6dfc3",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "52707d94_e1d952a1",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/phone/NotificationIconContainer.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 796,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "applyToView() 与 initFrom() 在主线程每帧布局/动画路径同步查询 Settings.System 易引发掉帧，且未对 icon.getStatusBarIcon() 及其 pkg 判空就调用 .contains(\"systemui\") 存在 NPE 风险。建议缓存设置值并增加空检查。",
+      "revId": "c9aca5b2e50d90842522f2229d5abda06fb6dfc3",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "1bc22f03_3ca0235f",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/phone/ui/IconManager.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 111,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "mNewIconStyle 与 mShowNotificationCount 被声明为 final 且未在 SettingsObserver.onChange() 中更新，导致动态切换设置后 refreshIconGroup()/addIcon() 始终用启动时的旧值覆盖图标。应去掉 final 并在 onChange() 中重新读取。",
+      "revId": "c9aca5b2e50d90842522f2229d5abda06fb6dfc3",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

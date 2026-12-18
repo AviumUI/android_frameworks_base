@@ -217,6 +217,7 @@ import kotlinx.coroutines.launch
 
 private val LocalCardRippleEffect = staticCompositionLocalOf<(Offset) -> Unit> { {} }
 private val LocalCardCoordinates = staticCompositionLocalOf<() -> LayoutCoordinates?> { { null } }
+val LocalMediaHideSeekBar = staticCompositionLocalOf { false }
 
 private val DISABLED_ALPHA = 0.38f
 
@@ -955,8 +956,12 @@ private fun ContentScope.CardForegroundContent(
                             //
                             // The assumption is that the row can be as wide as the entire card.
                             .layout { measurable, constraints ->
-                                mediaViewModel.cardMaxWidth =
-                                    cardMaxWidth.coerceAtLeast(constraints.maxWidth)
+                                if (constraints.hasBoundedWidth && constraints.maxWidth > 0) {
+                                    mediaViewModel.cardMaxWidth = constraints.maxWidth
+                                } else {
+                                    mediaViewModel.cardMaxWidth =
+                                        cardMaxWidth.coerceAtLeast(constraints.maxWidth)
+                                }
                                 val placeable = measurable.measure(constraints)
 
                                 layout(placeable.measuredWidth, placeable.measuredHeight) {
@@ -1005,15 +1010,20 @@ private fun ContentScope.CardForegroundContent(
                             },
                         modifier =
                             Modifier
-                                // The chip must be limited to 40% of the width of the card at
-                                // most.
-                                //
-                                // The underlying assumption is that there'll never be more than
-                                // one chip with text and one more icon-only chip.
-                                // Only the one with text can ever end up being too wide.
+                                // On narrow 2x2 modular cards (where seekbar is hidden and no
+                                // suggestion chip is present), allow the output switcher pill to
+                                // use up to 72% of card width so device names stay readable.
                                 .fractionalMaxWidth(
                                     containerMaxWidth = cardMaxWidth,
-                                    fraction = 0.4f,
+                                    fraction =
+                                        if (
+                                            LocalMediaHideSeekBar.current &&
+                                                viewModel.deviceSuggestionChip == null
+                                        ) {
+                                            0.72f
+                                        } else {
+                                            0.4f
+                                        },
                                 )
                                 .padding(end = 16.dp)
                                 .sysuiResTag(MediaRes.OUTPUT_CHIP),
@@ -1068,13 +1078,33 @@ private fun ContentScope.CardForegroundContent(
                 ) {
                     val areActionsVisible =
                         viewModel.actionButtonLayout == MediaCardActionButtonLayout.WithPlayPause
-                    Navigation(
-                        viewModel = viewModel.navigation,
-                        isSeekBarVisible = true,
-                        isLeftActionVisible = areActionsVisible,
-                        isRightActionVisible = areActionsVisible,
-                        modifier = Modifier.weight(1f),
-                    )
+                    if (LocalMediaHideSeekBar.current) {
+                        val nav = viewModel.navigation
+                        if (nav is MediaNavigationViewModel.Showing && areActionsVisible) {
+                            if (nav.left !is MediaSecondaryActionViewModel.None) {
+                                SecondaryAction(
+                                    viewModel = nav.left,
+                                    modifier = Modifier.sysuiResTag(MediaRes.PREV_BTN),
+                                    element = Media.Elements.PrevButton,
+                                )
+                            }
+                            if (nav.right !is MediaSecondaryActionViewModel.None) {
+                                SecondaryAction(
+                                    viewModel = nav.right,
+                                    modifier = Modifier.sysuiResTag(MediaRes.NEXT_BTN),
+                                    element = Media.Elements.NextButton,
+                                )
+                            }
+                        }
+                    } else {
+                        Navigation(
+                            viewModel = viewModel.navigation,
+                            isSeekBarVisible = true,
+                            isLeftActionVisible = areActionsVisible,
+                            isRightActionVisible = areActionsVisible,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
 
                     viewModel.additionalActions.fastForEachIndexed { index, action ->
                         SecondaryAction(

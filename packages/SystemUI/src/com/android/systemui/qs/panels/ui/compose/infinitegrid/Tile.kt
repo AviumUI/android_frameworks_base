@@ -45,6 +45,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -187,6 +188,11 @@ fun ContentScope.Tile(
         // Bounce the tile's container if it is toggleable and is not a large
         // dual target tile. These don't toggle on main click.
         val bounceContainer = uiState.isToggleable && (iconOnly || !isDualTarget)
+        LaunchedEffect(bounceContainer, currentBounceableInfo.bounceable) {
+            if (!bounceContainer) {
+                currentBounceableInfo.bounceable.resetToRest()
+            }
+        }
 
         val surfaceRevealModifier: Modifier
         val contentRevealModifier: Modifier

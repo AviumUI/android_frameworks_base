@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "f64adcaf_a34a368d",
+        "filename": "packages/SystemUI/src/com/android/systemui/biometrics/UdfpsControllerOverlay.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 226,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "`sensorRect \u003d sensorBounds` 被误置入 `if (requestReason.isImportantForAccessibility())` 内，锁屏解锁（REASON_AUTH_KEYGUARD）时该条件为 false，会导致光斑绘制区域为空 Rect(0,0,0,0)，应移至该 if 块之外。",
+      "revId": "171d7c0fb80b94e7c54b6a18fe95740c46daff2b",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "1261498c_7facc1fc",
+        "filename": "packages/SystemUI/src/com/android/systemui/biometrics/UdfpsSurfaceView.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 137,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "`mHolder.lockCanvas()` 在 Surface 销毁竞态下可能返回 null（finally 中已对 canvas 判空），直接调用 `canvas.drawOval()` 存在 NPE 风险，建议增加 `if (canvas !\u003d null)` 保护。",
+      "revId": "171d7c0fb80b94e7c54b6a18fe95740c46daff2b",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

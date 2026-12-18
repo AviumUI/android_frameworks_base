@@ -30,6 +30,7 @@ import com.android.systemui.unfold.SysUIUnfoldModule;
 import com.android.systemui.util.StartBinderLoggerModule;
 import com.android.systemui.wallpapers.dagger.WallpaperModule;
 import org.avium.systemui.di.AviumSystemUIModule;
+import org.avium.systemui.island.dagger.AviumIslandModule;
 
 import dagger.Subcomponent;
 
@@ -54,6 +55,7 @@ import dagger.Subcomponent;
             SystemUICoreStartableModule.class,
             SysUIUnfoldModule.class,
             AviumSystemUIModule.class,
+            AviumIslandModule.class,
             WallpaperModule.class
         })
 public interface ReferenceSysUIComponent extends SysUIComponent {

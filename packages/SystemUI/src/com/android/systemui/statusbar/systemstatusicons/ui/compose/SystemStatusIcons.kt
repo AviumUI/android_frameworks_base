@@ -19,6 +19,8 @@ package com.android.systemui.statusbar.systemstatusicons.ui.compose
 import android.content.Context
 import android.graphics.drawable.Drawable
 import android.os.UserHandle
+import androidx.compose.foundation.layout.Box
+import org.avium.systemui.island.ui.window.aviumIslandClearanceFade
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -72,6 +74,7 @@ fun SystemStatusIcons(
             ) {
                 visibleIcons.forEach { iconViewModel ->
                     item(key = iconViewModel.slotName) {
+                        Box(modifier = Modifier.aviumIslandClearanceFade()) {
                         when (iconViewModel) {
                             is SystemStatusIconViewModel.Default ->
                                 iconViewModel.icon?.let {
@@ -92,6 +95,7 @@ fun SystemStatusIcons(
                                     iconHeight =
                                         dimensionResource(iconViewModel.iconSpecs.heightRes),
                                 )
+                        }
                         }
                     }
                 }

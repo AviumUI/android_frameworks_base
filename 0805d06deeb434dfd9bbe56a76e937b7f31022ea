@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "2ed35570_f7233bec",
+        "filename": "core/java/com/android/internal/app/ResolverActivity.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 607,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "循环中将发起用户的 rList 透传给了全部 profile 的 createResolverListAdapter()；当 rList !\u003d null 时，非发起用户的 profile 标签页会直接展示发起用户的解析结果而非各自 profile 的应用列表，应仅对对应发起 profile 传入 rList（其余传 null），并对 private/clone 标签补齐 mIsIntentPicker 判断。",
+      "revId": "0805d06deeb434dfd9bbe56a76e937b7f31022ea",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "a5f24097_b9420061",
+        "filename": "core/java/com/android/internal/app/ResolverMultiProfilePagerAdapter.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 169,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "直接调用 adapter.rebuildList(doPostProcessing) 绕过了父类 AbstractMultiProfilePagerAdapter.rebuildTab() 中的 shouldSkipRebuild() 与 postListReadyRunnable() 逻辑，导致静默模式或跨资料受限时无法正确处理空状态。建议将父类 rebuildTab 改为 protected 并在循环中调用。",
+      "revId": "0805d06deeb434dfd9bbe56a76e937b7f31022ea",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

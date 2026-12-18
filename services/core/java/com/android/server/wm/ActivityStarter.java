@@ -802,8 +802,33 @@ class ActivityStarter {
         String callerActivityName = null;
         ActivityRecord launchingRecord = null;
         try {
-            PopUpWindowController.getInstance().computeBeforeExecuteRequest(mRequest);
-
+            final ActivityOptions origOptions = mRequest.activityOptions != null
+                    ? mRequest.activityOptions.getOriginalOptions() : null;
+            final boolean isFromNotification = origOptions != null
+                    && origOptions.getSourceInfo() != null
+                    && origOptions.getSourceInfo().type
+                            == ActivityOptions.SourceInfo.TYPE_NOTIFICATION;
+            final PopUpViewManagerInternal.ActivityStartRequestData popUpReq =
+                    new PopUpViewManagerInternal.ActivityStartRequestData(
+                            mRequest.callingPackage,
+                            mRequest.intent,
+                            origOptions != null,
+                            origOptions != null
+                                    ? origOptions.getLaunchWindowingMode()
+                                    : WINDOWING_MODE_UNDEFINED,
+                            isFromNotification);
+            PopUpViewManagerInternal.get().computeBeforeExecuteRequest(popUpReq);
+            if (popUpReq.overrideLaunchWindowingMode) {
+                ActivityOptions targetOptions = origOptions;
+                if (targetOptions == null && popUpReq.createOptionsIfNull) {
+                    targetOptions = ActivityOptions.makeBasic();
+                    mRequest.activityOptions = new SafeActivityOptions(
+                            targetOptions, mRequest.callingPid, mRequest.callingUid);
+                }
+                if (targetOptions != null) {
+                    targetOptions.setLaunchWindowingMode(popUpReq.newLaunchWindowingMode);
+                }
+            }
             onExecutionStarted();
 
             if (mRequest.intent != null) {
@@ -2286,7 +2311,13 @@ class ActivityStarter {
             Task targetTask) {
         mSupervisor.getLaunchParamsController().calculate(targetTask, r.info.windowLayout, r,
                 sourceRecord, mOptions, mRequest, PHASE_BOUNDS, mLaunchParams);
-        PopUpWindowController.getInstance().computeLaunchParams(mLaunchParams, mOptions, targetTask);
+        if (PopUpViewManagerInternal.get().computeLaunchParams(
+                mLaunchParams.mWindowingMode, mOptions, targetTask)) {
+            mLaunchParams.mWindowingMode = WINDOWING_MODE_FULLSCREEN;
+            if (mOptions != null) {
+                mOptions.setLaunchWindowingMode(WINDOWING_MODE_FULLSCREEN);
+            }
+        }
         mPreferredTaskDisplayArea = mLaunchParams.hasPreferredTaskDisplayArea()
                 ? mLaunchParams.mPreferredTaskDisplayArea
                 : mRootWindowContainer.getDefaultTaskDisplayArea();

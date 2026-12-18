@@ -14406,13 +14406,6 @@ public final class Settings {
         public static final String UNLOCK_SOUND = "unlock_sound";
 
         /**
-         * Display width set by custom display resolution controller
-         *
-         * @hide
-         */
-        public static final String DISPLAY_WIDTH_CUSTOM = "display_width_custom";
-
-        /**
          * URI for the "device is trusted" sound, which is played when the device enters the trusted
          * state without unlocking.
          * @hide

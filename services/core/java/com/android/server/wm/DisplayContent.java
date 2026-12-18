@@ -4163,8 +4163,8 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
                 newFocus, getDisplayId(), Debug.getCallers(4));
         final Task oldTask = mFocusedApp != null ? mFocusedApp.getTask() : null;
         final Task newTask = newFocus != null ? newFocus.getTask() : null;
-        TopActivityRecorder.getInstance().onAppFocusChanged(newFocus, newTask);
-        if (PopUpWindowController.getInstance().shouldSkipAppFocusChanged(newTask)) {
+        PopUpViewManagerInternal.get().onTopAppFocusChanged(newFocus, newTask);
+        if (PopUpViewManagerInternal.get().shouldSkipAppFocusChanged(newTask)) {
             return false;
         }
         mFocusedApp = newFocus;
@@ -4172,7 +4172,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
             if (oldTask != null) oldTask.onAppFocusChanged(false);
             if (newTask != null) newTask.onAppFocusChanged(true);
         }
-        PopUpWindowController.getInstance().onAppFocusChanged(mFocusedApp, newTask);
+        PopUpViewManagerInternal.get().onAppFocusChanged(mFocusedApp, newTask);
 
         getInputMonitor().setFocusedAppLw(newFocus);
         return true;
@@ -5897,6 +5897,9 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
      * @return Whether this windowing mode is supported.
      */
     boolean isWindowingModeSupported(@WindowConfiguration.WindowingMode int windowingMode) {
+        if (WindowConfiguration.isPopUpWindowMode(windowingMode)) {
+            return true;
+        }
         if (mDwpcHelper != null && !mDwpcHelper.isWindowingModeSupported(windowingMode)) {
             return false;
         }

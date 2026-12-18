@@ -7758,17 +7758,6 @@
         and com.android.* namespace. -->
     <string-array name="config_watchFacePermissions" translatable="false"/>
 
-    <!-- Pop-Up View -->
-    <bool name="config_popUpView_defaultNotificationPortJump">false</bool>
-    <bool name="config_popUpView_defaultNotificationLandJump">false</bool>
-    <string-array name="config_popUpView_forceUpdateDpiPackages" translatable="false">
-    </string-array>
-    <bool name="config_popUpView_defaultKeepMuteInMini">true</bool>
-    <integer name="config_popUpView_defaultSingleTapAction">1</integer>
-    <integer name="config_popUpView_defaultDoubleTapAction">2</integer>
-    <bool name="config_popUpView_defaultSettingsJump">true</bool>
-    <bool name="config_popUpView_defaultShareJump">true</bool>
-
     <!-- Default value for AVIUM_HIDE_SYSAPP_NOTIFS -->
      <string name="config_avium_hide_sysapp_notifs_default" translatable="false">org.avium.systemuiex,com.sunshine.freeform,org.avium.aviumuseful,org.avium.alivenotifscore</string>
      

@@ -208,8 +208,6 @@ import static com.android.server.wm.ActivityTaskManagerService.RELAUNCH_REASON_N
 import static com.android.server.wm.ActivityTaskManagerService.RELAUNCH_REASON_WINDOWING_MODE_RESIZE;
 import static com.android.server.wm.ActivityTaskManagerService.getInputDispatchingTimeoutMillisLocked;
 import static com.android.server.wm.ActivityTaskManagerService.isPip2ExperimentEnabled;
-import static com.android.server.wm.PopUpAnimationController.ANIMATION_CROSS_OVER_EXIT_DURATION;
-import static com.android.server.wm.PopUpWindowController.MOVE_TO_BACK_NON_USER;
 import static com.android.server.wm.StartingData.AFTER_TRANSACTION_COPY_TO_CLIENT;
 import static com.android.server.wm.StartingData.AFTER_TRANSACTION_IDLE;
 import static com.android.server.wm.StartingData.AFTER_TRANSACTION_REMOVE_DIRECTLY;
@@ -3665,7 +3663,7 @@ final class ActivityRecord extends WindowToken {
             Transition newTransition = null;
             if (!chain.isCollecting()) {
                 chain.attachTransition(
-                        mTransitionController.requestCloseTransitionIfNeeded(trigger, endTask || getChildCount() == 0));
+                        mTransitionController.requestCloseTransitionIfNeeded(trigger));
                 newTransition = chain.getTransition();
             }
             if (chain.isCollecting()) {
@@ -3682,7 +3680,7 @@ final class ActivityRecord extends WindowToken {
             // the next focusable task should be focused.
             if (mayAdjustTop && task.topRunningActivity(true /* focusableOnly */)
                     == null) {
-                task.mWindowContainerExt.setFinishTopTask(true);
+                PopUpViewManagerInternal.get().onTaskSetFinishTopTask(task, true);
                 task.adjustFocusToNextFocusableTask("finish-top", false /* allowFocusSelf */,
                         shouldAdjustGlobalFocus);
             }
@@ -4349,6 +4347,9 @@ final class ActivityRecord extends WindowToken {
         final WindowContainer trigger = remove && task != null && task.getChildCount() == 1
                 ? task : this;
         final ActionChain chain = mAtmService.mChainTracker.startTransit("appDied");
+        if (!chain.isCollecting()) {
+            chain.attachTransition(mTransitionController.requestCloseTransitionIfNeeded(trigger));
+        }
         chain.collectClose(trigger);
         cleanUp(true /* cleanServices */, true /* setState */);
         if (remove) {
@@ -8532,8 +8533,6 @@ final class ActivityRecord extends WindowToken {
             Slog.wtf(TAG, "trying to update reported(client) config while dispatch is paused");
         }
         ProtoLog.v(WM_DEBUG_CONFIGURATION, "Ensuring correct configuration: %s", this);
-
-        PopUpWindowController.getInstance().ensureActivityConfiguration(this);
 
         final int newDisplayId = getDisplayId();
         final boolean displayChanged = mLastReportedDisplayId != newDisplayId;

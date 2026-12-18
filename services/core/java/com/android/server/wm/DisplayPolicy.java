@@ -2612,11 +2612,11 @@ public class DisplayPolicy {
 
         final int rotation = mDisplayContent.getRotation();
         final boolean isPortrait = rotation == Surface.ROTATION_0 || rotation == Surface.ROTATION_180;
-        final boolean hasMiniWindow = TopActivityRecorder.getInstance().hasMiniWindow();
+        final boolean hasMiniWindow = PopUpViewManagerInternal.get().hasMiniWindow();
         if (hasMiniWindow && !isPortrait) {
-            final WindowState dimWinState = PopUpWindowController.getInstance().getDimWinState();
-            if (dimWinState != null) {
-                winCandidate = dimWinState;
+            final Object dimWinObj = PopUpViewManagerInternal.get().getDimWinState();
+            if (dimWinObj instanceof WindowState) {
+                winCandidate = (WindowState) dimWinObj;
             }
         }
 

@@ -87,8 +87,6 @@ import static com.android.server.wm.SurfaceAnimator.ANIMATION_TYPE_PREDICT_BACK;
 import static com.android.server.wm.WindowContainer.AnimationFlags.PARENTS;
 import static com.android.server.wm.WindowState.BLAST_TIMEOUT_DURATION;
 
-import static org.rising.DebugConstants.DEBUG_POP_UP;
-
 import android.annotation.ColorInt;
 
 import android.annotation.IntDef;
@@ -1210,26 +1208,20 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                     t.reparent(targetLeash, origParent);
                     t.setLayer(targetLeash, target.getLastLayer());
                 }
-                if (DEBUG_POP_UP) {
-                    Slog.d(TAG, "skip buildFinishTransaction, target=" + targetInfo);
-                }
                 continue;
             }
             // Ensure surfaceControls are re-parented back into the hierarchy.
             t.reparent(targetLeash, origParent);
             t.setLayer(targetLeash, target.getLastLayer());
             t.setShadowRadius(targetLeash, 0);
-            final Task task = target.asTask();
-            if (task != null && task.isRootTask() && task.mRemoteToken != null
-                    && task.getWindowConfiguration().isPinnedExtWindowMode()
-                    && !WindowConfiguration.isPinnedExtWindowMode(targetInfo.mWindowingMode)) {
-                final TransitionInfo.Change change =
-                        info.getChange(task.mRemoteToken.toWindowContainerToken());
-                final TaskWindowSurfaceInfo surfaceInfo =
-                        task.mWindowContainerExt.getTaskWindowSurfaceInfo();
-                if (change != null && change.getMode() == TRANSIT_TO_FRONT && surfaceInfo != null) {
-                    // The PopUp runner has no TO_FRONT animation to restore this transform.
-                    surfaceInfo.applyPinnedSurfaceGeometryForTransition(t, targetLeash);
+            final Task popUpTask = target.asTask();
+            if (popUpTask != null && popUpTask.isRootTask()
+                    && popUpTask.getWindowConfiguration().isPopUpWindowMode()) {
+                final TransitionInfo.Change change = popUpTask.mRemoteToken != null
+                        ? info.getChange(popUpTask.mRemoteToken.toWindowContainerToken()) : null;
+                final int changeMode = change != null ? change.getMode() : TRANSIT_CHANGE;
+                if (PopUpViewManagerInternal.get().applyPopUpSurfaceGeometryForTransition(
+                        popUpTask, targetInfo.mWindowingMode, changeMode, t, targetLeash)) {
                     continue;
                 }
             }
@@ -3222,6 +3214,9 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                 info.mIsMoveTaskToBack = true;
             }
             change.setFlags(info.getChangeFlags(target));
+            if (info.mPopUpViewFlags != 0) {
+                change.setPopUpViewFlags(info.mPopUpViewFlags);
+            }
             info.mReadyFlags = change.getFlags();
             change.setDisplayId(info.mDisplayId, getDisplayId(target));
 
@@ -3351,18 +3346,19 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                 change.setSnapshot(info.mSnapshot, info.mSnapshotLuma);
             }
 
-            info.mPopUpViewInfo = target.mWindowContainerExt.getPopUpViewInfo();
-            if (info.mPopUpViewInfo != null) {
+            final PopUpViewManagerInternal.TransitionData popUpData =
+                    PopUpViewManagerInternal.get().getPopUpViewTransitionData(target);
+            if (popUpData != null) {
                 change.setPopUpViewInfo(
-                        info.mPopUpViewInfo.mStartPos,
-                        info.mPopUpViewInfo.mEndPos,
-                        info.mPopUpViewInfo.mStartScale,
-                        info.mPopUpViewInfo.mEndScale,
-                        info.mPopUpViewInfo.mStartCornerRadius,
-                        info.mPopUpViewInfo.mEndCornerRadius,
-                        info.mPopUpViewInfo.mAppBounds,
-                        info.mPopUpViewInfo.mWindowCrop,
-                        info.mPopUpViewInfo.mStartDragBounds);
+                        popUpData.startPos,
+                        popUpData.endPos,
+                        popUpData.startScale,
+                        popUpData.endScale,
+                        popUpData.startCornerRadius,
+                        popUpData.endCornerRadius,
+                        popUpData.appBounds,
+                        popUpData.windowCrop,
+                        popUpData.startDragBounds);
             }
 
             if ((info.mFlags & ChangeInfo.FLAG_CHANGE_SHOULD_SKIP_TRANSITIONS) != 0) {
@@ -3370,14 +3366,21 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                     startT.reparent(getLeashSurface(target, null), out.getRootLeash());
                     startT.setLayer(getLeashSurface(target, null), Integer.MAX_VALUE);
                 }
-                if (DEBUG_POP_UP) {
-                    Slog.d(TAG, "skip addChange for changeInfo=" + info);
-                }
             } else {
                 out.addChange(change);
             }
         }
-        PopUpWindowController.getInstance().calculateTransitionInfo(sortedTargets, out);
+        final ArrayList<Object> popUpContainers = new ArrayList<>(count);
+        final int[] popUpRotations = new int[count];
+        final ArrayList<Object> popUpChangeInfos = new ArrayList<>(count);
+        for (int i = 0; i < count; ++i) {
+            final ChangeInfo ci = sortedTargets.get(i);
+            popUpContainers.add(ci.mContainer);
+            popUpRotations[i] = ci.mRotation;
+            popUpChangeInfos.add(ci);
+        }
+        PopUpViewManagerInternal.get().onCalculateTransitionInfo(
+                popUpContainers, popUpRotations, popUpChangeInfos, out);
         return out;
     }
 
@@ -3902,10 +3905,9 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
         @TransitionInfo.ChangeFlags
         int mReadyFlags;
 
-        /** Pop-Up View */
-        PopUpViewInfo mPopUpViewInfo;
         boolean mIsKeyguardGoingAway;
         boolean mIsMoveTaskToBack;
+        int mPopUpViewFlags;
 
         ChangeInfo(@NonNull WindowContainer origState) {
             mContainer = origState;
@@ -3973,7 +3975,7 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                 return TRANSIT_TO_FRONT;
             }
             final boolean nowVisible = wc.isVisibleRequested();
-            if (nowVisible == mVisible || PopUpWindowController.getInstance().isLaunchPopUpViewFromRecents()) {
+            if (nowVisible == mVisible || PopUpViewManagerInternal.get().isLaunchPopUpViewFromRecents()) {
                 return TRANSIT_CHANGE;
             }
             if (mExistenceChanged) {
@@ -4086,7 +4088,20 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             if ((mFlags & FLAG_CHANGE_CONFIG_AT_END) != 0) {
                 flags |= FLAG_CONFIG_AT_END;
             }
-            return PopUpWindowController.getInstance().getChangeFlags(this, flags);
+            final PopUpViewManagerInternal.ChangeFlagsResult popUpResult =
+                    new PopUpViewManagerInternal.ChangeFlagsResult();
+            PopUpViewManagerInternal.get().computeChangeFlags(
+                    mWindowingMode,
+                    wc.getWindowingMode(),
+                    mIsKeyguardGoingAway,
+                    mIsMoveTaskToBack,
+                    flags,
+                    popUpResult);
+            mPopUpViewFlags = popUpResult.popUpFlags;
+            if (popUpResult.shouldSkipTransition) {
+                mFlags |= FLAG_CHANGE_SHOULD_SKIP_TRANSITIONS;
+            }
+            return popUpResult.flags;
         }
 
         /** Whether the container fills its parent Task bounds before and after the transition. */
@@ -4105,31 +4120,6 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                     && isInVisibleOrFillingTaskAfterTransition;
         }
 
-        static final class PopUpViewInfo {
-            Point mStartPos = new Point();
-            Point mEndPos = new Point();
-            float mStartScale;
-            float mEndScale;
-            float mStartCornerRadius;
-            float mEndCornerRadius;
-            Rect mAppBounds = new Rect();
-            Rect mWindowCrop = new Rect();
-            Rect mStartDragBounds = new Rect();
-
-            @Override
-            public String toString() {
-                return "{mStartPos=" + mStartPos
-                        + " mEndPos=" + mEndPos
-                        + " mStartScale=" + mStartScale
-                        + " mEndScale=" + mEndScale
-                        + " mStartCornerRadius=" + mStartCornerRadius
-                        + " mEndCornerRadius=" + mEndCornerRadius
-                        + " mAppBounds=" + mAppBounds
-                        + " mWindowCrop=" + mWindowCrop
-                        + " mStartDragBounds=" + mStartDragBounds
-                        + "}";
-            }
-        }
     }
 
     /**

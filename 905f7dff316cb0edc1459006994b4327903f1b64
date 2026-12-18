@@ -1,0 +1,55 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "e422e3fb_75c83c70",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/coordinator/HeadsUpCoordinator.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 611,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:28Z",
+      "side": 1,
+      "message": "仅判断 isEnabled 即无条件拦截 CallStyle 与 FLAG_PROMOTED_ONGOING 悬浮通知，未结合灵动岛系统隐藏（如全屏 sbHidden）及 hideInHostApp 状态；全屏游戏/视频期间来电会同时被岛与 HUN 屏蔽。应联动实际可见性再决定是否抑制 HUN。",
+      "revId": "905f7dff316cb0edc1459006994b4327903f1b64",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "827bdaf5_8021e515",
+        "filename": "packages/SystemUI/src/org/avium/systemui/island/domain/AviumIslandInteractor.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 2306,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:28Z",
+      "side": 1,
+      "message": "带时间轴歌词播放时主线程每 250ms 触发一次完整 refreshActiveMediaSnapshot()，重复执行 createPackageContextSafe()、MediaController 查询、封面解码与取色并重建 IslandItem 触发重组，建议按曲目缓存静态元数据与封面/主色，250ms 轮询仅更新歌词行与进度。",
+      "revId": "905f7dff316cb0edc1459006994b4327903f1b64",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "e2468344_0f0fd42b",
+        "filename": "packages/SystemUI/src/org/avium/systemui/island/domain/AviumIslandInteractor.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 2680,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:28Z",
+      "side": 1,
+      "message": "新建的 viz 直到第 2726 行才赋给 activeVisualizer，若中间配置或 enabled\u003dtrue 抛异常，catch 中 releaseActiveVisualizerOnVizThread() 不会释放该 viz，造成原生 Visualizer 资源泄漏；应在异常路径显式 release() 新建实例。",
+      "revId": "905f7dff316cb0edc1459006994b4327903f1b64",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

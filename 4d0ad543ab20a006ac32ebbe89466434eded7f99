@@ -1,0 +1,55 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "9606e63d_284f7e07",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarPolicy.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 739,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "此处已切回 mMainExecutor（SystemUI 主线程），同步调用 `PackageManager.queryIntentActivitiesAsUser()` 会阻塞主线程，应移入上方 mUiBgExecutor 后台线程与 INTERNET 权限检查一并执行。",
+      "revId": "4d0ad543ab20a006ac32ebbe89466434eded7f99",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "c7473f8e_c438ee7b",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarPolicy.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 804,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "锁屏时前景活动 UID 未变（mLastResumedActivityUid \u003d\u003d uid），`registerBlockedStatusChangedCallbackForLastResumedActivityUid()` 会直接跳过，导致被拦截应用锁屏后防火墙状态栏图标残留不隐藏，应在锁屏状态变化时同步刷新图标可见性。",
+      "revId": "4d0ad543ab20a006ac32ebbe89466434eded7f99",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "05137e50_ed0b15a1",
+        "filename": "services/core/java/com/android/server/net/NetworkPolicyManagerService.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 3578,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "在 Binder 线程持有 mUidRulesFirstLock 时直接调用 `mListeners.beginBroadcast()` 与 mHandler 线程（MSG_POLICIES_CHANGED 等分支不持该锁）并发冲突，会触发 RemoteCallbackList IllegalStateException 崩溃且重复分发；应删除此处直接调用，统一由下方 MSG_POLICIES_CHANGED 在 mHandler 分发。",
+      "revId": "4d0ad543ab20a006ac32ebbe89466434eded7f99",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

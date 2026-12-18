@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "c2215d49_549f3181",
+        "filename": "core/java/com/android/internal/app/ResolverActivity.java",
+        "patchSetId": 1
+      },
+      "lineNbr": 702,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T07:42:24Z",
+      "side": 1,
+      "message": "`isPersonalWorkCross` 仅覆盖 Personal↔Work，导致工作资料启动后的 Work→Private 与 Work→Clone 标签页直接返回 `null`，绕过 `NoCrossProfileEmptyStateProvider` 的企业跨资料（DLP）拦截并允许工作资料枚举/拉起私人与分身应用；应覆盖所有跨越 `workUser` 边界的组合（`launchOwner.equals(workUser) !\u003d tabUser.equals(workUser)`）并在工作资料下隐藏 Private/Clone 标签。",
+      "revId": "a4a74df33f344ec722af4d230e174bb46b51d7bb",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "b9a4ddf9_98350ad0",
+        "filename": "core/java/com/android/internal/app/ResolverActivity.java",
+        "patchSetId": 1
+      },
+      "lineNbr": 924,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T07:42:24Z",
+      "side": 1,
+      "message": "此处未排除由工作资料（managed profile）启动的场景，工作资料下仍可获取并显示已解锁的私人空间标签页，破坏 Private Space 隔离；应在当前用户为 managed profile 时直接返回 `null`。",
+      "revId": "a4a74df33f344ec722af4d230e174bb46b51d7bb",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

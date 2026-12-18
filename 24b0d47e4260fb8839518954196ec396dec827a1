@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "ab6ace70_f82d5d0d",
+        "filename": "packages/SystemUI/src/org/avium/systemui/chips/AviumChipController.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 43,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "以 Context.RECEIVER_EXPORTED 注册且未设置 broadcastPermission，也未声明 protected-broadcast，任意零权限三方应用均可伪造状态栏 Chip 并以 SystemUI 身份发布 IMPORTANCE_HIGH 常驻通知。应增加 signature|privileged 发送权限或改为受保护广播。",
+      "revId": "24b0d47e4260fb8839518954196ec396dec827a1",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "55f9142f_24312bfc",
+        "filename": "packages/SystemUI/src/org/avium/systemui/chips/ui/viewmodel/AviumChipViewModel.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 159,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "startTimeout() 超时调用 cancelChip() 时 updateKey 为 null，此前已将 currentUpdateKey 置空，导致 cancelNotification(null) 仅取消 ID 10000，带 updateKey 的 setOngoing(true) 通知永久残留；同时 storedTypeCodeMap/storedTextMap 从未清理。建议先取 effectiveKey \u003d updateKey ?: currentUpdateKey 再取消通知并移除缓存项。",
+      "revId": "24b0d47e4260fb8839518954196ec396dec827a1",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "4e0a0b94_54aa0e66",
+        "filename": "libs/WindowManager/Shell/src/com/android/wm/shell/popupview/PopUpViewTransitionAnimationSpec.java",
+        "patchSetId": 1
+      },
+      "lineNbr": 204,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T07:42:25Z",
+      "side": 1,
+      "message": "`AnimationSet.setDuration(duration)` 会标记 `PROPERTY_DURATION_MASK`，在紧接着的 `initialize()` 中无条件把子动画 `alphaAnimation` 的 `fadeDuration`（100ms）覆写为 360ms，叠加 20ms `startOffset` 后不仅破坏快速淡出，还把整体 `maxDurationHint` 拉长至 380ms。请移除此处的 `animationSet.setDuration(duration)` 调用。",
+      "revId": "96a1c1ee7d0e6448a394b66cd3a4aa6ec12a39b2",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

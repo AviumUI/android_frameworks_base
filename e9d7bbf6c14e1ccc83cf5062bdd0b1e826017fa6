@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "9f005f02_f1cd73f5",
+        "filename": "packages/SystemUI/multivalentTests/src/com/android/systemui/privacy/PrivacyDialogDelegateV2Test.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 479,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "AOSP 17 QPR2 中已重构为 PrivacyDialogDelegateV2，此处直接调用 PrivacyDialogV2(...) 会导致测试编译失败。请改为使用 PrivacyDialogDelegateV2(..., kosmos.systemUIDialogDotFactory).createDialog()。",
+      "revId": "e9d7bbf6c14e1ccc83cf5062bdd0b1e826017fa6",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "f768dc79_eb9de419",
+        "filename": "packages/SystemUI/multivalentTests/src/com/android/systemui/privacy/PrivacyDialogDelegateV2Test.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 507,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "同上，此处仍调用已移除的 PrivacyDialogV2(...) 会导致测试编译失败，请改用 PrivacyDialogDelegateV2(..., kosmos.systemUIDialogDotFactory).createDialog()。",
+      "revId": "e9d7bbf6c14e1ccc83cf5062bdd0b1e826017fa6",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

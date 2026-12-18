@@ -1,0 +1,55 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "f55e0e48_f3e7be68",
+        "filename": "packages/SystemUI/src/com/android/systemui/screencapture/record/data/repository/ScreenCaptureRecordParametersRepository.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 57,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:26Z",
+      "side": 1,
+      "message": "loadAudioSource() 未校验 recordingUiParameters.micAudio.isAllowed 与 deviceAudio.isAllowed（与下方 shouldShowTapsState 的 touches.isAllowed 校验不一致），可能恢复被策略禁用的音频源。",
+      "revId": "1804159c6f95866c1fc53271ff128ec1e3b568fe",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "8137c90b_8a571366",
+        "filename": "packages/SystemUI/src/com/android/systemui/screencapture/record/data/repository/ScreenCaptureRecordParametersRepository.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 118,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:26Z",
+      "side": 1,
+      "message": "此处写入 ScreenRecordingAudioSource.ordinal（1..3），而 ScreenRecordPermissionContentManager 对同一个键 PREF_AUDIO_SOURCE 读写 Spinner 索引（0..2），会导致两套 UI 音频源错位甚至越界。建议统一使用 enum ordinal/name 或分别做索引映射。",
+      "revId": "1804159c6f95866c1fc53271ff128ec1e3b568fe",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "aaca34d3_c02eb541",
+        "filename": "packages/SystemUI/src/com/android/systemui/screenrecord/ScreenRecordPermissionContentManager.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 296,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:26Z",
+      "side": 1,
+      "message": "options.selectedItemPosition 范围为 0..2（INTERNAL/MIC/MIC_AND_INTERNAL），与 ScreenCaptureRecordParametersRepository 写入的 ScreenRecordingAudioSource.ordinal（1..3）不兼容；loadPrefs() 中 setSelection(3) 也会越界。建议按 selectedItem 的 ordinal 存储并在读取时按 MODES.indexOf(...) 还原。",
+      "revId": "1804159c6f95866c1fc53271ff128ec1e3b568fe",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

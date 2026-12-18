@@ -1,0 +1,55 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "db4ea48d_b98d68fe",
+        "filename": "packages/SystemUI/src/com/android/systemui/screencapture/record/largescreen/ui/compose/CaptureSettingsMenu.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 196,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:26Z",
+      "side": 1,
+      "message": "在 Composable 中直接调用 hasHevcHwEncoder() 未加 remember 缓存，每次菜单内状态变更触发重组都会在主线程重新创建 MediaCodecList 枚举编解码器。建议改为 val hasHevc \u003d remember { hasHevcHwEncoder() }。",
+      "revId": "1c299a434f540a71154752037934f4cd442ec500",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "d9375c3f_06efb0fd",
+        "filename": "packages/SystemUI/src/com/android/systemui/screencapture/record/smallscreen/ui/compose/RecordDetailsSettings.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 215,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:26Z",
+      "side": 1,
+      "message": "同 CaptureSettingsMenu，直接传 visible \u003d hasHevcHwEncoder() 会在每次重组时于主线程重复查询 MediaCodecList，建议用 remember 缓存。",
+      "revId": "1c299a434f540a71154752037934f4cd442ec500",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "2b6c7520_0718498e",
+        "filename": "packages/SystemUI/src/com/android/systemui/screenrecord/ScreenRecordPermissionContentManager.kt",
+        "patchSetId": 2
+      },
+      "lineNbr": 199,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:26Z",
+      "side": 1,
+      "message": "本提交未导入 com.android.systemui.Prefs 且未定义 PREF_HEVC（两者均在后续提交 #500349 中引入），导致本提交独立编译失败。建议将 #500349 置于本提交之前。",
+      "revId": "1c299a434f540a71154752037934f4cd442ec500",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "0afcc859_75635f97",
+        "filename": "packages/SystemUI/src/org/avium/systemui/mistouch/MistouchPreventionWindowController.kt",
+        "patchSetId": 1
+      },
+      "lineNbr": 182,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:28Z",
+      "side": 1,
+      "message": "`else if (!autoSleepEnabled)` 与 `else if (keyguardShowing ...)` 互斥，若关闭自动熄屏后再重新打开防误触开关，会命中此分支并跳过 `enable()`；建议将取消 `autoSleepRunnable` 与调用 `enable()` 拆分为独立判断。",
+      "revId": "5d4b82a73aabc8221173e93cfccaac089fcbc95c",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "140231fb_8b913c82",
+        "filename": "packages/SystemUI/src/org/avium/systemui/mistouch/MistouchPreventionWindowController.kt",
+        "patchSetId": 1
+      },
+      "lineNbr": 245,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:28Z",
+      "side": 1,
+      "message": "每次传感器事件都无条件 removeCallbacks + postDelayed(150ms)，在连续型 fallbackAccelSensor（SENSOR_DELAY_UI ~67ms \u003c 150ms）或光感持续微小波动下会导致 showWindowRunnable 永久饥饿，遮罩无法显示。建议改为仅在 !mainHandler.hasCallbacks(showWindowRunnable) 时 postDelayed。",
+      "revId": "5d4b82a73aabc8221173e93cfccaac089fcbc95c",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "a68d7eaa_f80dbcf2",
+        "filename": "packages/SystemUI/src/org/avium/systemui/mistouch/MistouchPreventionWindowController.kt",
+        "patchSetId": 1
+      },
+      "lineNbr": 375,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:28Z",
+      "side": 1,
+      "message": "原 `privateFlags |\u003d 80`（0x50）包含 `PRIVATE_FLAG_NO_MOVE_ANIMATION`（0x40）与 `SYSTEM_FLAG_SHOW_FOR_ALL_USERS`（0x10），此处遗漏了 `SYSTEM_FLAG_SHOW_FOR_ALL_USERS`，会导致副用户场景下遮罩无法显示，建议补回。",
+      "revId": "5d4b82a73aabc8221173e93cfccaac089fcbc95c",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

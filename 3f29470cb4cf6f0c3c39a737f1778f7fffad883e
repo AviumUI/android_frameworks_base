@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "b6fe3b16_a5b6238b",
+        "filename": "services/core/java/com/android/server/display/WifiDisplayController.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 744,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "Step 1 移除 mRemoteDisplayConnected \u003d false 后此处阻塞等待异步 onDisplayDisconnected()：若由 onDisplayError() 触发断连，底层不会再回调 onDisplayDisconnected()，将永久卡在此处无法 removeGroup 及扫描；且标准 RemoteDisplay 切换设备时，延迟到达的 onDisplayDisconnected() 会调用 disconnect() 清空新的 mDesiredDevice。建议在 mRemoteDisplay !\u003d null 分支同步复位 mRemoteDisplayConnected \u003d false。",
+      "revId": "3f29470cb4cf6f0c3c39a737f1778f7fffad883e",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "a6282749_cb5ac4c3",
+        "filename": "services/core/java/com/android/server/display/WifiDisplayController.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 868,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:27Z",
+      "side": 1,
+      "message": "onDisplayError() 在调用 handleConnectionFailure(false) 前未将 mRemoteDisplayConnected 置为 false，RTSP 连接建立后出错会导致 updateConnection() Step 2 永久提前返回、状态机死锁，请在此前补充 mRemoteDisplayConnected \u003d false。",
+      "revId": "3f29470cb4cf6f0c3c39a737f1778f7fffad883e",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

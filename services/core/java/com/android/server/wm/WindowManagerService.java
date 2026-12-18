@@ -1722,6 +1722,9 @@ public class WindowManagerService extends IWindowManager.Stub
         int[] appOp = new int[1];
         final boolean isRoundedCornerOverlay = (attrs.privateFlags
                 & PRIVATE_FLAG_IS_ROUNDED_CORNERS_OVERLAY) != 0;
+        final boolean isAviumIslandOverlay = isRoundedCornerOverlay
+                && "com.android.systemui".equals(attrs.packageName)
+                && "AviumDynamicIsland".contentEquals(attrs.getTitle());
         final int permissionCheckReturnCode = mPolicy.checkAddPermission(
                 attrs.type, isRoundedCornerOverlay, attrs.packageName, appOp, displayId);
         if (permissionCheckReturnCode != ADD_OKAY) {
@@ -1849,6 +1852,7 @@ public class WindowManagerService extends IWindowManager.Stub
                     token = new WindowToken.Builder(this, binder, type)
                             .setOwnerCanManageAppTokens(session.mCanAddInternalSystemWindow)
                             .setRoundedCornerOverlay(isRoundedCornerOverlay)
+                            .setCaptureInDisplayOverlay(isAviumIslandOverlay)
                             .setFromClientToken(true)
                             .setOptions(options)
                             .build();
@@ -1859,6 +1863,7 @@ public class WindowManagerService extends IWindowManager.Stub
                     token = new WindowToken.Builder(this, binder, type)
                             .setOwnerCanManageAppTokens(session.mCanAddInternalSystemWindow)
                             .setRoundedCornerOverlay(isRoundedCornerOverlay)
+                            .setCaptureInDisplayOverlay(isAviumIslandOverlay)
                             .build();
                     displayContent.addWindowToken(token);
                     addedNewWindowToken = true;

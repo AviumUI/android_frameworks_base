@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "21d4181b_ddcb1ae2",
+        "filename": "services/core/java/org/avium/server/clipboard/ClipboardAccessController.java",
+        "patchSetId": 1
+      },
+      "lineNbr": 1539,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T07:42:24Z",
+      "side": 1,
+      "message": "此处硬编码传入 `uid \u003d -1`，会跳过 `isCoreExemptInternal()` 中 `uid \u003c FIRST_APPLICATION_UID` 及本提交新增的 `ContentCaptureService`/`AugmentedAutofillService`（`uid \u003e\u003d 0`）豁免检查，导致核心豁免应用可写入并持久化拒绝规则但运行时被静默豁免；建议先通过 `getPackageManagerInternal().getPackageUid(packageName, 0L, resolved)` 解析真实 UID（`isCoreExemptPackage()` 亦同）。",
+      "revId": "41fa495ae1c61f65eef22e9bb3113fac7410a8e1",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "4d39ec4f_759f0e3e",
+        "filename": "services/core/java/org/avium/server/clipboard/ClipboardAccessController.java",
+        "patchSetId": 1
+      },
+      "lineNbr": 1744,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T07:42:24Z",
+      "side": 1,
+      "message": "同 `setPolicy()`，此处向 `isCoreExemptInternal()` 传入 `uid \u003d -1`，会使共享系统 UID 应用及本提交新增的 `ContentCaptureService`/`AugmentedAutofillService` 被允许加入托管系统应用列表，与运行时强制豁免行为矛盾；请先解析对应用户的真实 UID 再校验。",
+      "revId": "41fa495ae1c61f65eef22e9bb3113fac7410a8e1",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

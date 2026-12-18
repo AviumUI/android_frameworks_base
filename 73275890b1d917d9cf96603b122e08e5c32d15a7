@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "1c92db82_52bab2cf",
+        "filename": "packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/SceneContainer.kt",
+        "patchSetId": 5
+      },
+      "lineNbr": 707,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T09:42:29Z",
+      "side": 1,
+      "message": "ChasingQuickSettingsWindowBlur 的 LaunchedEffect while (true) 循环仍存在无挂起点的主线程死循环风险（与 ps3 指出的问题一致，目前仅在 WindowBackgroundBlur.kt 中修复，此处遗漏）：当 DepthControllerCleanupFlag 为 false 且从空闲状态打开 NotificationsShade、Bouncer 或带模糊的 Lockscreen 时（!qsInvolved \u0026\u0026 rPos \u003c\u003d 0.5f \u0026\u0026 targetBlur.radius \u003e 0.5f），第 716 行 snapshotFlow.first 会被 b.radius \u003e 0.5f 唤醒，随后下一轮迭代中第 701、707、722 行三个 if 均不成立且无 else 分支，导致在 Compose 主线程同步无限空转（100% CPU / SystemUI ANR）。请参照 WindowBackgroundBlur.kt 改为完备的 if (!qsInvolved \u0026\u0026 rPos \u003c\u003d 0.5f) { ... snapshotFlow { readTarget().first }.first { it }; continue } else { ... }，并在 settled 分支中对 !qsInvolved 同样归零交回控制权后挂起等待。",
+      "revId": "73275890b1d917d9cf96603b122e08e5c32d15a7",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "e048479b_4cb71784",
+        "filename": "core/java/android/view/ViewRootImpl.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 9247,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:26Z",
+      "side": 1,
+      "message": "每次 3 指 MotionEvent（包括高频 ACTION_MOVE，即使关闭了三指截屏）都会在应用 UI 线程同步跨进程调用 AMS.isSwipeToScreenshotGestureActive()，存在严重的性能与 ANR 风险。",
+      "revId": "ace1649c99be137060de9c7d2310a88219938d70",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "a002d5fb_7eaacbf7",
+        "filename": "services/core/java/com/android/server/am/ActivityManagerService.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 22252,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:26Z",
+      "side": 1,
+      "message": "在高频触控查询路径上获取 AMS 全局锁 synchronized (this) 会造成严重锁竞争；且写端 SwipeToScreenshotObserver.update() 未加锁，mIsSwipeToScreenshotEnabled 也未声明 volatile，亦未处理多用户切换。",
+      "revId": "ace1649c99be137060de9c7d2310a88219938d70",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "bb1c4a9b_e7c15492",
+        "filename": "services/core/java/com/android/server/input/SwipeToScreenshotListener.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 66,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:26Z",
+      "side": 1,
+      "message": "状态机在进入 THREE_GESTURE_STATE_DETECTED_TRUE 后遇到 ACTION_UP/ACTION_POINTER_UP、或在 DETECTING 遇到 ACTION_CANCEL 时均未重置状态，导致 sys.android.screenshot 残留为 \"true\" 直到下次 ACTION_DOWN；且同在 system_server 内应避免在输入分发线程调用 SystemProperties.set()。",
+      "revId": "ace1649c99be137060de9c7d2310a88219938d70",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

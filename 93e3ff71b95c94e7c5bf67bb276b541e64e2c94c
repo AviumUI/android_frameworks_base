@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "395dd43b_3c4ff2ad",
+        "filename": "packages/SystemUI/src/com/android/systemui/tuner/TunerActivity.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 119,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:23Z",
+      "side": 1,
+      "message": "移除 transaction.addToBackStack(\"PreferenceFragment\") 会导致 onBackPressed() 中的 popBackStackImmediate() 失效，进入子页面后按返回键会直接退出 TunerActivity 而非返回上一级。",
+      "revId": "93e3ff71b95c94e7c5bf67bb276b541e64e2c94c",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "e2ecc91e_20a2d19f",
+        "filename": "packages/SystemUI/src/com/android/systemui/tuner/TunerActivity.java",
+        "patchSetId": 2
+      },
+      "lineNbr": 136,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:23Z",
+      "side": 1,
+      "message": "此处设置了 fragment.setTargetFragment(caller, 0) 但移除了 transaction.addToBackStack(\"PreferenceFragment\")。在 AndroidX FragmentManager 下不入栈的 replace() 会立即移除 caller，导致打开嵌套 PreferenceScreen 时抛出 target fragment 不属于 FragmentManager 的 IllegalStateException 崩溃。",
+      "revId": "93e3ff71b95c94e7c5bf67bb276b541e64e2c94c",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

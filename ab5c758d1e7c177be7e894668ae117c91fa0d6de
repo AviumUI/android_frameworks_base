@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "8c212800_d911888c",
+        "filename": "packages/SystemUI/src/com/android/systemui/volume/dialog/appvolume/domain/VolumeDialogAppVolumeButtonInteractor.kt",
+        "patchSetId": 1
+      },
+      "lineNbr": 378,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T07:42:24Z",
+      "side": 1,
+      "message": "`cachedSettings` 默认全为 `false`，且 `init` 与 `onVolumeKeyEvent()`/`refreshStateOnBg()` 在多线程 `backgroundDispatcher` 上并发执行无串行化。音量键快速触发时此处可能读到未初始化的 `showAppVolume \u003d\u003d false`，进而通过 `refreshStateOnBg(..., reloadSettings \u003d false)` 清空 `init` 刚写入的 `_appVolumes`/`_isVisible`/`_isExpanded`。建议通过 `limitedParallelism(1)` 或 `Mutex` 串行化状态刷新，并确保首次读取配置完成后再消费 `cachedSettings`。",
+      "revId": "ab5c758d1e7c177be7e894668ae117c91fa0d6de",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

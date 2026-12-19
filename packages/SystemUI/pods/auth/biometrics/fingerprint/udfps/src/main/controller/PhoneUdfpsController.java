@@ -77,6 +77,7 @@ import com.android.systemui.animation.ActivityTransitionAnimator;
 import com.android.systemui.auth.biometrics.fingerprint.udfps.UdfpsDisplayModeProvider;
 import com.android.systemui.biometrics.BiometricDisplayListener;
 import com.android.systemui.biometrics.UdfpsControllerOverlay;
+import com.android.systemui.biometrics.ui.view.UdfpsTouchOverlay;
 import com.android.systemui.biometrics.UdfpsHapticsSimulator;
 import com.android.systemui.biometrics.UdfpsShell;
 import com.android.systemui.biometrics.dagger.BiometricsBackground;
@@ -955,7 +956,12 @@ public class PhoneUdfpsController implements UdfpsController {
         if (!isOptical()) {
             return;
         }
-        if (mUdfpsDisplayMode != null) {
+        final View view = mOverlay != null ? mOverlay.getTouchOverlay() : null;
+        if (view instanceof UdfpsTouchOverlay udfpsView) {
+            if (udfpsView.isDisplayConfigured()) {
+                udfpsView.unconfigureDisplay();
+            }
+        } else if (mUdfpsDisplayMode != null) {
             mUdfpsDisplayMode.disable(null);
         }
     }
@@ -1168,7 +1174,9 @@ public class PhoneUdfpsController implements UdfpsController {
         if (view != null && isOptical()) {
             if (mIgnoreRefreshRate) {
                 dispatchOnUiReady(requestId);
-            } else {
+            } else if (view instanceof UdfpsTouchOverlay udfpsView) {
+                udfpsView.configureDisplay(() -> dispatchOnUiReady(requestId));
+            } else if (mUdfpsDisplayMode != null) {
                 mUdfpsDisplayMode.enable(() -> dispatchOnUiReady(requestId));
             }
         }

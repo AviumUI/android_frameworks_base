@@ -227,6 +227,12 @@ import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityManager;
 import android.view.autofill.AutofillManagerInternal;
 import android.widget.Toast;
+import android.graphics.PointF;
+import android.graphics.Point;
+import android.content.ComponentName;
+import android.app.PendingIntent;
+import android.window.DesktopExperienceFlags;
+import android.os.SystemProperties;
 
 import com.android.internal.R;
 import com.android.internal.annotations.GuardedBy;
@@ -406,6 +412,33 @@ public class PhoneWindowManager implements WindowManagerPolicy {
 
     private static final int POWER_BUTTON_SUPPRESSION_DELAY_DEFAULT_MILLIS = 800;
 
+    //Ext add
+    private static final String TAG_GESTURE = "AviumGesture";
+    private static final String ACTION_WINDOWMODE_LEFT = "org.avium.WINDOWMODE_LEFT";
+    private static final String ACTION_WINDOWMODE_RIGHT = "org.avium.WINDOWMODE_RIGHT";
+    private static final float DEFAULT_GESTURE_AREA_HEIGHT_DP = 48.0f;
+    private static final float DEFAULT_GESTURE_AREA_WIDTH_DP = 36.0f;
+
+    private static final boolean AVIUM_DEBUG = false;
+
+    private static final float TRIGGER_MIN_DISTANCE_DP = 18.0f;
+    private static final float TRIGGER_MIN_ANGLE_RAD = (float) Math.toRadians(10.0);
+    private static final float TRIGGER_MAX_ANGLE_RAD = (float) Math.toRadians(80.0);
+    private static final long COORD_BROADCAST_MIN_INTERVAL_MS = 8L;
+    private static final float COORD_BROADCAST_MIN_DELTA_PX = 3.0f;
+
+    private volatile boolean mPopupGestureEnabled = false;
+    private boolean mIsTrackingSystemGesture = false;
+    private boolean mIsTrackingSideGesture = false;
+    private boolean mGestureTriggered = false;
+    private final PointF mGestureStartPoint = new PointF();
+    private float mLastSentCoordX = -1f;
+    private float mLastSentCoordY = -1f;
+    private long mLastSentCoordTimeMs = 0L;
+    private int mDisplayWidth, mDisplayHeight;
+    private float mMinGestureDistancePx;
+    private float mGestureAreaHeightPx;
+    private float mGestureAreaWidthPx;
     /**
      * Keyguard stuff
      */
@@ -4541,6 +4574,14 @@ public class PhoneWindowManager implements WindowManagerPolicy {
 
         final boolean interactive =
                 (policyFlags & WindowManagerPolicyConstants.FLAG_INTERACTIVE) != 0;
+
+        if (!interactive && mSystemBooted) {
+            final LosHalShimKeyHandlerInternal losKeyHandler =
+                    LocalServices.getService(LosHalShimKeyHandlerInternal.class);
+            if (losKeyHandler != null && losKeyHandler.handleKeyEvent(event)) {
+                return 0;
+            }
+        }
         final boolean canceled = event.isCanceled();
         final boolean isInjected = (policyFlags & WindowManagerPolicyConstants.FLAG_INJECTED) != 0;
         if (DEBUG_INPUT) {
@@ -5416,6 +5457,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         }
     };
 
+    BroadcastReceiver mGestureSettingsReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if ("org.avium.UPDATE_GESTURE_SETTINGS".equals(intent.getAction())) {
+                if (AVIUM_DEBUG) {
+                    Slog.d(TAG_GESTURE, "Received gesture settings update broadcast");
+                }
+                updateGestureParams();
+            }
+        }
+    };
+
     @Override
     public void startedWakingUpGlobal(@WakeReason int reason) {
 
@@ -6005,13 +6058,253 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         bindKeyguard();
     }
 
+    //Ext add
+    @Override
+    public void notifySystemGestureState(boolean down) {
+        if(AVIUM_DEBUG){
+            Slog.d("AviumGesture", "notifySystemGestureState called with: " + down);
+        }
+        mIsTrackingSystemGesture = down;
+        if (!down) {
+            mGestureTriggered = false;
+        }
+    }
+
+    private static final long EDGE_GESTURE_RECOGNITION_TIMEOUT_MS = 280L;
+
+    @Override
+    public int interceptMotionBeforeQueueing(MotionEvent event) {
+        if (!event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)
+                || event.getDisplayId() != Display.DEFAULT_DISPLAY) {
+            return SYSTEM_GESTURE_NONE;
+        }
+        final int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            mPopupGestureEnabled = SystemProperties.getBoolean("persist.avium.popup_gesture", false);
+        }
+        if (!mPopupGestureEnabled) {
+            if (mIsTrackingSideGesture || mGestureTriggered) {
+                mIsTrackingSideGesture = false;
+                mGestureTriggered = false;
+                return SYSTEM_GESTURE_CANCELED;
+            }
+            return SYSTEM_GESTURE_NONE;
+        }
+        if (action == MotionEvent.ACTION_DOWN && isKeyguardLocked()) {
+            mIsTrackingSideGesture = false;
+            mGestureTriggered = false;
+            return SYSTEM_GESTURE_NONE;
+        }
+
+        final float x = event.getRawX();
+        final float y = event.getRawY();
+
+        switch (action) {
+            case MotionEvent.ACTION_DOWN:
+                mGestureTriggered = false;
+                mIsTrackingSideGesture = false;
+                if (mDisplayWidth <= 0 || mDisplayHeight <= 0) {
+                    updateGestureParams();
+                }
+                final boolean inGestureArea = y >= (mDisplayHeight - mGestureAreaHeightPx)
+                        && (x <= mGestureAreaWidthPx || x >= (mDisplayWidth - mGestureAreaWidthPx));
+                if (inGestureArea) {
+                    mIsTrackingSideGesture = true;
+                    mGestureStartPoint.set(x, y);
+                    mLastSentCoordX = -1f;
+                    mLastSentCoordY = -1f;
+                    mLastSentCoordTimeMs = 0L;
+                    if (AVIUM_DEBUG) {
+                        Slog.d(TAG_GESTURE, "ACTION_DOWN inGestureArea (" + x + "," + y + ")");
+                    }
+                    return SYSTEM_GESTURE_DOWN;
+                }
+                break;
+
+            case MotionEvent.ACTION_POINTER_DOWN:
+                if (mIsTrackingSideGesture && !mGestureTriggered) {
+                    mIsTrackingSideGesture = false;
+                    return SYSTEM_GESTURE_CANCELED;
+                }
+                break;
+
+            case MotionEvent.ACTION_MOVE:
+                if (mGestureTriggered) {
+                    postTouchCoordinatesIfNeeded(x, y, false);
+                    return SYSTEM_GESTURE_MOVE_TRIGGERED;
+                }
+                if (mIsTrackingSideGesture) {
+                    if (event.getEventTime() - event.getDownTime()
+                            >= EDGE_GESTURE_RECOGNITION_TIMEOUT_MS) {
+                        // InputDispatcher unfreezes buffered DOWN/MOVE after 300ms; cancel
+                        // tracking before timeout so ACTION_UP is never swallowed for the app.
+                        mIsTrackingSideGesture = false;
+                        return SYSTEM_GESTURE_CANCELED;
+                    }
+                    final float dx = x - mGestureStartPoint.x;
+                    final float dy = y - mGestureStartPoint.y;
+                    final float distance = (float) Math.hypot(dx, dy);
+                    if (distance < mMinGestureDistancePx) {
+                        // Still inside recognition threshold: keep buffering while user swipes.
+                        return SYSTEM_GESTURE_MOVE;
+                    }
+                    final float absDx = Math.abs(dx);
+                    final float absDy = Math.abs(dy);
+                    final float angle = (float) Math.atan2(absDy, absDx);
+                    final boolean isLeftSwipe =
+                            mGestureStartPoint.x <= mGestureAreaWidthPx && dx > 0;
+                    final boolean isRightSwipe =
+                            mGestureStartPoint.x >= (mDisplayWidth - mGestureAreaWidthPx) && dx < 0;
+
+                    if (dy < 0 && angle >= TRIGGER_MIN_ANGLE_RAD && angle <= TRIGGER_MAX_ANGLE_RAD
+                            && (isLeftSwipe || isRightSwipe)) {
+                        mGestureTriggered = true;
+                        mIsTrackingSideGesture = false;
+                        final float sx = mGestureStartPoint.x;
+                        final float sy = mGestureStartPoint.y;
+                        mHandler.post(() -> onSideGestureDetected(isRightSwipe, sx, sy));
+                        postTouchCoordinatesIfNeeded(x, y, false);
+                        return SYSTEM_GESTURE_MOVE_TRIGGERED;
+                    }
+                    // Not an inward upward corner swipe: cancel cleanly so underlying app receives DOWN.
+                    mIsTrackingSideGesture = false;
+                    return SYSTEM_GESTURE_CANCELED;
+                }
+                break;
+
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                if (mGestureTriggered) {
+                    mGestureTriggered = false;
+                    mIsTrackingSideGesture = false;
+                    mHandler.post(() -> sendTouchCoordinatesToApp(x, y, true));
+                    return SYSTEM_GESTURE_RESET;
+                }
+                if (mIsTrackingSideGesture) {
+                    // Short corner tap without swiping: release touch cleanly to underlying app.
+                    mIsTrackingSideGesture = false;
+                    return SYSTEM_GESTURE_CANCELED;
+                }
+                break;
+        }
+
+        return SYSTEM_GESTURE_NONE;
+    }
+
+    private void postTouchCoordinatesIfNeeded(float x, float y, boolean isUp) {
+        final long now = SystemClock.uptimeMillis();
+        if (!isUp && mLastSentCoordTimeMs > 0L) {
+            final float moved = (float) Math.hypot(x - mLastSentCoordX, y - mLastSentCoordY);
+            if (moved < COORD_BROADCAST_MIN_DELTA_PX
+                    && (now - mLastSentCoordTimeMs) < COORD_BROADCAST_MIN_INTERVAL_MS) {
+                return;
+            }
+        }
+        mLastSentCoordX = x;
+        mLastSentCoordY = y;
+        mLastSentCoordTimeMs = now;
+        mHandler.post(() -> sendTouchCoordinatesToApp(x, y, isUp));
+    }
+
+    private void sendTouchCoordinatesToApp(float x, float y, boolean isUp) {
+        Intent intent = new Intent("org.avium.systemuiex.TOUCH_COORDINATES");
+        intent.setPackage("org.avium.systemuiex");
+        intent.putExtra("x", x);
+        intent.putExtra("y", y);
+        intent.putExtra("isUp", isUp);
+        intent.addFlags(Intent.FLAG_RECEIVER_INCLUDE_BACKGROUND
+                | Intent.FLAG_RECEIVER_FOREGROUND);
+        mContext.sendBroadcastAsUser(intent, UserHandle.CURRENT);
+    }
+
+    private void onSideGestureDetected(boolean fromRight, float startX, float startY) {
+        if (AVIUM_DEBUG) {
+            Slog.d(TAG_GESTURE, "onSideGestureDetected: fromRight=" + fromRight
+                    + ", start=(" + startX + "," + startY + ")");
+        }
+
+        Intent intent = new Intent();
+        intent.setComponent(new ComponentName(
+                "org.avium.systemuiex",
+                "org.avium.systemuiex.service.GestureService"
+        ));
+        intent.putExtra("isLeft", !fromRight);
+        intent.putExtra("startX", startX);
+        intent.putExtra("startY", startY);
+
+        PendingIntent pendingIntent = PendingIntent.getForegroundService(
+                mContext, 0, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        try {
+            pendingIntent.send();
+        } catch (Exception e) {
+            Slog.w(TAG_GESTURE, "Failed to launch GestureService", e);
+        }
+    }
+
+    private final DisplayManager.DisplayListener mDisplayListener =
+        new DisplayManager.DisplayListener() {
+        @Override
+        public void onDisplayAdded(int displayId) {}
+
+        @Override
+        public void onDisplayRemoved(int displayId) {}
+
+        @Override
+        public void onDisplayChanged(int displayId) {
+            if (displayId == Display.DEFAULT_DISPLAY) {
+                updateGestureParams();
+                mIsTrackingSideGesture = false;
+                mGestureTriggered = false;
+            }
+        }
+    };
+
+    private void updateGestureParams() {
+        Display display = mDisplayManager.getDisplay(Display.DEFAULT_DISPLAY);
+        if (display != null) {
+            Point size = new Point();
+            display.getRealSize(size);
+            mDisplayWidth = size.x;
+            mDisplayHeight = size.y;
+        }
+        mPopupGestureEnabled = SystemProperties.getBoolean("persist.avium.popup_gesture", false);
+        float density = mContext.getResources().getDisplayMetrics().density;
+        float areaHeightDp = DEFAULT_GESTURE_AREA_HEIGHT_DP;
+        float areaWidthDp = DEFAULT_GESTURE_AREA_WIDTH_DP;
+        try {
+            String h = SystemProperties.get("persist.avium.gesture_area_height_dp", "");
+            if (!h.isEmpty()) {
+                areaHeightDp = Math.max(20.0f, Math.min(120.0f, Float.parseFloat(h)));
+            }
+        } catch (NumberFormatException ignored) {}
+        try {
+            String w = SystemProperties.get("persist.avium.gesture_area_width_dp", "");
+            if (!w.isEmpty()) {
+                areaWidthDp = Math.max(20.0f, Math.min(120.0f, Float.parseFloat(w)));
+            }
+        } catch (NumberFormatException ignored) {}
+        mMinGestureDistancePx = TRIGGER_MIN_DISTANCE_DP * density;
+        mGestureAreaHeightPx  = areaHeightDp * density;
+        mGestureAreaWidthPx   = areaWidthDp  * density;
+    }
+
+
+
     /** {@inheritDoc} */
     @Override
     public void systemReady() {
         // In normal flow, systemReady is called before other system services are ready.
         // So it is better not to bind keyguard here.
         mKeyguardDelegate.onSystemReady();
-
+        //Ext add
+        updateGestureParams();
+        IntentFilter gestureSettingsFilter = new IntentFilter("org.avium.UPDATE_GESTURE_SETTINGS");
+        mContext.registerReceiverForAllUsers(mGestureSettingsReceiver, gestureSettingsFilter,
+                android.Manifest.permission.WRITE_SECURE_SETTINGS, mHandler,
+                Context.RECEIVER_EXPORTED);
+        mDisplayManager.registerDisplayListener(mDisplayListener, mHandler);
         mVrManagerInternal = LocalServices.getService(VrManagerInternal.class);
         if (mVrManagerInternal != null) {
             mVrManagerInternal.addPersistentVrModeStateListener(mPersistentVrModeListener);

@@ -133,6 +133,8 @@ static struct {
     jmethodID filterInputEvent;
     jmethodID filterPointerMotion;
     jmethodID interceptKeyBeforeQueueing;
+    //Ext add
+    jmethodID interceptMotionBeforeQueueing;
     jmethodID interceptMotionBeforeQueueingNonInteractive;
     jmethodID interceptKeyBeforeDispatching;
     jmethodID dispatchUnhandledKey;
@@ -422,6 +424,10 @@ public:
                                    const std::unordered_map<int32_t, int32_t>& axisRemapping);
     void setInteractionProviderService(jobject interactionProviderService);
 
+    //Ext add
+    void interceptMotionBeforeQueueingExt(const MotionEvent& motionEvent,
+                                          uint32_t& policyFlags) override;
+
     /* --- InputReaderPolicyInterface implementation --- */
 
     void getReaderConfiguration(InputReaderConfiguration* outConfig) override;
@@ -481,7 +487,7 @@ public:
     std::optional<KeyEvent> dispatchUnhandledKey(const sp<IBinder>& token, const KeyEvent& keyEvent,
                                                  uint32_t policyFlags) override;
     void pokeUserActivity(nsecs_t eventTime, int32_t eventType,
-                          ui::LogicalDisplayId displayId) override;
+                          ui::LogicalDisplayId displayId, int32_t keyCode) override;
     void onPointerDownOutsideFocus(const sp<IBinder>& touchedToken) override;
     void setPointerCapture(const PointerCaptureRequest& request) override;
     void notifyDropWindow(const sp<IBinder>& token, vec2 location, vec2 rawLocation,
@@ -2048,6 +2054,42 @@ void NativeInputManager::interceptKeyBeforeQueueing(const KeyEvent& keyEvent,
     handleInterceptActions(wmActions, when, /*byref*/ policyFlags);
 }
 
+//Ext add
+void NativeInputManager::interceptMotionBeforeQueueingExt(const MotionEvent& motionEvent,
+                                                          uint32_t& policyFlags) {
+    ATRACE_CALL();
+
+    JNIEnv* env = jniEnv();
+    ScopedLocalFrame localFrame(env);
+
+    ScopedLocalRef<jobject> motionEventObj = android_view_MotionEvent_obtainAsCopy(env, motionEvent);
+    if (!motionEventObj.get()) {
+        ALOGE("Failed to obtain motion event object for interceptMotionBeforeQueueingExt.");
+        return;
+    }
+
+    const jint wmActions = env->CallIntMethod(mServiceObj,
+            gServiceClassInfo.interceptMotionBeforeQueueing, motionEventObj.get());
+    const bool exceptionThrown =
+            checkAndClearExceptionFromCallback(env, "interceptMotionBeforeQueueing");
+    android_view_MotionEvent_recycle(env, motionEventObj.get());
+    if (exceptionThrown) {
+        return;
+    }
+
+    if ((wmActions & 2) != 0) { // SYSTEM_GESTURE_DOWN = 0x02
+        policyFlags |= POLICY_FLAG_SYSTEM_GESTURE_DOWN;
+    } else if ((wmActions & 4) != 0) { // SYSTEM_GESTURE_MOVE = 0x04
+        policyFlags |= POLICY_FLAG_SYSTEM_GESTURE_MOVE;
+    } else if ((wmActions & 8) != 0) { // SYSTEM_GESTURE_MOVE_TRIGGERED = 0x08
+        policyFlags |= POLICY_FLAG_SYSTEM_GESTURE_MOVE_TRIGGERED;
+    } else if ((wmActions & 16) != 0) { // SYSTEM_GESTURE_RESET = 0x10
+        policyFlags |= POLICY_FLAG_SYSTEM_GESTURE_RESET;
+    } else if ((wmActions & 32) != 0) { // SYSTEM_GESTURE_CANCELED = 0x20
+        policyFlags |= POLICY_FLAG_SYSTEM_GESTURE_CANCELED;
+    }
+}
+
 void NativeInputManager::interceptMotionBeforeQueueing(ui::LogicalDisplayId displayId,
                                                        uint32_t source, int32_t action,
                                                        nsecs_t when, uint32_t& policyFlags) {
@@ -2166,7 +2208,8 @@ std::optional<KeyEvent> NativeInputManager::dispatchUnhandledKey(const sp<IBinde
 }
 
 void NativeInputManager::pokeUserActivity(nsecs_t eventTime, int32_t eventType,
-                                          ui::LogicalDisplayId displayId) {
+                                          ui::LogicalDisplayId displayId,
+                                          int32_t /* keyCode */) {
     ATRACE_CALL();
     android_server_PowerManagerService_userActivity(eventTime, eventType, displayId);
 }
@@ -4050,6 +4093,11 @@ int register_android_server_InputManager(JNIEnv* env) {
                  gViewBehaviorConfigClassInfo.clazz, "primaryDirectionalMotionAxis", "I");
     GET_FIELD_ID(gViewBehaviorConfigClassInfo.mShouldSmoothScroll,
                  gViewBehaviorConfigClassInfo.clazz, "shouldSmoothScroll", "Z");
+
+    //Ext add
+    GET_METHOD_ID(gServiceClassInfo.interceptMotionBeforeQueueing, clazz,
+                  "interceptMotionBeforeQueueing",
+                  "(Landroid/view/MotionEvent;)I");
 
     // InputDevice
 

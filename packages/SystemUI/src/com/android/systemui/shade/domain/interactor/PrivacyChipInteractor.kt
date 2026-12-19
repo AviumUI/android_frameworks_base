@@ -54,14 +54,12 @@ constructor(
         if (!deviceProvisionedController.isDeviceProvisioned) return
 
         applicationScope.launch {
-            if (repository.isSafetyCenterEnabled()) {
-                privacyDialogControllerV2.showDialog(
-                    shadeDialogContextInteractor.context,
-                    privacyChip,
-                )
-            } else {
-                privacyDialogController.showDialog(shadeDialogContextInteractor.context)
-            }
+            // Always use PrivacyDialogControllerV2 so Vanilla/non-SafetyCenter builds keep
+            // the unified V2 expand/collapse animation and force-stop controls (#1396/#1434).
+            privacyDialogControllerV2.showDialog(
+                shadeDialogContextInteractor.context,
+                privacyChip,
+            )
         }
     }
 }

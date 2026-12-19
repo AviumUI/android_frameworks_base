@@ -43,11 +43,13 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
 import android.graphics.drawable.ShapeDrawable;
 import android.os.Bundle;
 import android.os.UserHandle;
 import android.service.notification.StatusBarNotification;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
 
@@ -438,6 +440,44 @@ public class StatusBarIconViewTest extends SysuiTestCase {
         mIconView.set(icon);
 
         assertThat(mIconView.getScaleType()).isEqualTo(ImageView.ScaleType.FIT_START);
+    }
+
+    @Test
+    public void fixedSpaceSystemIcon_measuresAtDrawingSizeWithoutExtraPadding() {
+        StatusBarIconView systemIcon = new StatusBarIconView(mContext, "zen", null);
+        int dpIconSize = 66;
+        int dpDrawingSize = 45;
+        int dpFixedSystemSize = 36;
+        int spIconSize = 66;
+        systemIcon.setIncreasedSize(false);
+        systemIcon.mOriginalStatusBarIconSize = dpIconSize;
+        systemIcon.mStatusBarIconDrawingSize = dpDrawingSize;
+        systemIcon.mFixedSpaceSystemIconSize = dpFixedSystemSize;
+        systemIcon.mNewStatusBarIconSize = spIconSize;
+        systemIcon.mScaleToFitNewIconSize = 1.0f;
+        systemIcon.setLayoutParams(new ViewGroup.LayoutParams(spIconSize, spIconSize));
+
+        StatusBarIcon icon = new StatusBarIcon(UserHandle.ALL, "mockPackage",
+                Icon.createWithResource(mContext, R.drawable.ic_android), 0, 0, "",
+                StatusBarIcon.Type.SystemIcon, StatusBarIcon.Shape.FIXED_SPACE);
+        systemIcon.set(icon);
+        Drawable drawable = mock(Drawable.class);
+        when(drawable.getIntrinsicWidth()).thenReturn(72);
+        when(drawable.getIntrinsicHeight()).thenReturn(72);
+        systemIcon.setImageDrawable(drawable);
+        systemIcon.maybeUpdateIconScaleDimens();
+
+        systemIcon.measure(
+                View.MeasureSpec.makeMeasureSpec(spIconSize, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(spIconSize, View.MeasureSpec.EXACTLY));
+
+        assertEquals(dpFixedSystemSize, systemIcon.getMeasuredWidth());
+        assertEquals(1.0f, systemIcon.getIconScale(), 0.01f);
+
+        // If a parent still lays out wider than dpFixedSystemSize, canvas scaling keeps the
+        // painted glyph bounded to dpFixedSystemSize.
+        systemIcon.layout(0, 0, spIconSize, spIconSize);
+        assertEquals((float) dpFixedSystemSize / spIconSize, systemIcon.getIconScale(), 0.01f);
     }
 
     private static StatusBarNotification getMockSbn() {

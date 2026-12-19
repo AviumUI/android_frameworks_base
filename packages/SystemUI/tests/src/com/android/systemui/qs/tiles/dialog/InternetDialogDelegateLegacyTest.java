@@ -25,6 +25,7 @@ import android.telephony.TelephonyManager;
 import android.testing.TestableLooper;
 import android.view.View;
 import android.view.Window;
+import android.widget.CompoundButton;
 import android.widget.LinearLayout;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -237,6 +238,21 @@ public class InternetDialogDelegateLegacyTest extends SysuiTestCase {
         assertThat(mConnectedWifi.getVisibility()).isEqualTo(View.GONE);
         assertThat(mWifiList.getVisibility()).isEqualTo(View.GONE);
         assertThat(mSeeAll.getVisibility()).isEqualTo(View.GONE);
+    }
+
+    @Test
+    public void updateDialog_fivegSwitchReflectsTelephonyPolicy() {
+        CompoundButton toggle = mDialogView.requireViewById(R.id.fiveg_toggle);
+        InternetDialogDelegateLegacy.InternetContent content =
+                new InternetDialogDelegateLegacy.InternetContent();
+        content.mIsFivegEnabled = true;
+        mInternetDialogDelegateLegacy.mDataInternetContent.setValue(content);
+        assertThat(toggle.isChecked()).isTrue();
+
+        content = new InternetDialogDelegateLegacy.InternetContent();
+        content.mIsFivegEnabled = false;
+        mInternetDialogDelegateLegacy.mDataInternetContent.setValue(content);
+        assertThat(toggle.isChecked()).isFalse();
     }
 
     @Test

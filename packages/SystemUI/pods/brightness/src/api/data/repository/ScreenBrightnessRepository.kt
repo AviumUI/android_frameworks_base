@@ -55,4 +55,11 @@ public interface ScreenBrightnessRepository {
 
     /** Sets the brightness definitively. */
     public fun setBrightness(value: LinearBrightness)
+
+    /** Whether adaptive/auto brightness mode is currently enabled. */
+    public val isAutoBrightnessEnabledFlow: StateFlow<Boolean>
+        get() = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    /** Toggles between automatic and manual brightness mode. */
+    public fun toggleBrightnessMode() {}
 }

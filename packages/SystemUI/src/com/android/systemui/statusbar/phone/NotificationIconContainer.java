@@ -21,6 +21,12 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.drawable.Icon;
+import android.database.ContentObserver;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.UserHandle;
+import android.provider.Settings;
 import android.util.AttributeSet;
 import android.util.Property;
 import android.view.ContextThemeWrapper;
@@ -129,11 +135,54 @@ public class NotificationIconContainer extends ViewGroup {
     private int mThemedTextColorPrimaryInverse;
     private boolean mUseIncreasedIconScale;
     private String mLogTag = "none";
+    private boolean mNewIconStyle;
+    private ContentObserver mIconStyleObserver;
 
     public NotificationIconContainer(Context context, AttributeSet attrs) {
         super(context, attrs);
         initResources();
+        updateIconStyleSetting();
         setWillNotDraw(!(DEBUG || DEBUG_OVERFLOW));
+    }
+
+    private void updateIconStyleSetting() {
+        mNewIconStyle = Settings.System.getIntForUser(getContext().getContentResolver(),
+                Settings.System.STATUSBAR_COLORED_ICONS, 0, UserHandle.USER_CURRENT) == 1;
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        updateIconStyleSetting();
+        if (mIconStyleObserver == null) {
+            mIconStyleObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
+                @Override
+                public void onChange(boolean selfChange, Uri uri) {
+                    updateIconStyleSetting();
+                    invalidate();
+                }
+            };
+            getContext().getContentResolver().registerContentObserver(
+                    Settings.System.getUriFor(Settings.System.STATUSBAR_COLORED_ICONS),
+                    false, mIconStyleObserver, UserHandle.USER_ALL);
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        if (mIconStyleObserver != null) {
+            getContext().getContentResolver().unregisterContentObserver(mIconStyleObserver);
+            mIconStyleObserver = null;
+        }
+    }
+
+    private boolean shouldTintStatusBarIcon(StatusBarIconView icon) {
+        if (!mNewIconStyle) {
+            return true;
+        }
+        final StatusBarIcon sbIcon = icon.getStatusBarIcon();
+        return sbIcon == null || sbIcon.pkg == null || sbIcon.pkg.contains("systemui");
     }
 
     private void initResources() {
@@ -261,7 +310,7 @@ public class NotificationIconContainer extends ViewGroup {
         mIconSize = size;
     }
 
-    private void updateState() {
+    public void updateState() {
         resetViewStates();
         calculateIconXTranslations();
         applyIconStates();
@@ -789,11 +838,13 @@ public class NotificationIconContainer extends ViewGroup {
                     }
                 }
                 icon.setVisibleState(visibleState, animationsAllowed);
-                if (mOverrideIconColor) {
-                    int overrideIconColor = mUseInverseOverrideIconColor
-                            ? mThemedTextColorPrimaryInverse : mThemedTextColorPrimary;
-                    icon.setIconColor(overrideIconColor,
-                            /* animate= */ needsCannedAnimation && animationsAllowed);
+                if (shouldTintStatusBarIcon(icon)) {
+                    if (mOverrideIconColor) {
+                        int overrideIconColor = mUseInverseOverrideIconColor
+                                ? mThemedTextColorPrimaryInverse : mThemedTextColorPrimary;
+                        icon.setIconColor(overrideIconColor,
+                                /* animate= */ needsCannedAnimation && animationsAllowed);
+                    }
                 }
                 if (animate) {
                     animateTo(icon, animationProperties);
@@ -823,7 +874,12 @@ public class NotificationIconContainer extends ViewGroup {
         public void initFrom(View view) {
             super.initFrom(view);
             if (view instanceof StatusBarIconView) {
-                iconColor = ((StatusBarIconView) view).getStaticDrawableColor();
+                StatusBarIconView icon = (StatusBarIconView) view;
+                if (shouldTintStatusBarIcon(icon)) {
+                    iconColor = ((StatusBarIconView) view).getStaticDrawableColor();
+                } else {
+                    iconColor = StatusBarIconView.NO_COLOR;
+                }
             }
         }
     }

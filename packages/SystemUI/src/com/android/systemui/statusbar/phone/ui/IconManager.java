@@ -22,8 +22,14 @@ import static com.android.systemui.statusbar.phone.StatusBarIconHolder.TYPE_MOBI
 import static com.android.systemui.statusbar.phone.StatusBarIconHolder.TYPE_WIFI_NEW;
 
 import android.annotation.Nullable;
+import android.database.ContentObserver;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 import android.content.Context;
 import android.os.Bundle;
+import android.os.UserHandle;
+import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
@@ -36,6 +42,7 @@ import com.android.internal.statusbar.StatusBarIcon.Shape;
 import com.android.systemui.demomode.DemoModeCommandReceiver;
 
 import com.android.systemui.kairos.KairosNetwork;
+import com.android.systemui.res.R;
 import com.android.systemui.statusbar.BaseStatusBarFrameLayout;
 import com.android.systemui.statusbar.StatusBarIconView;
 import com.android.systemui.statusbar.StatusIconDisplayable;
@@ -102,6 +109,10 @@ public class IconManager implements DemoModeCommandReceiver {
 
     protected ArrayList<String> mBlockList = new ArrayList<>();
 
+    private boolean mNewIconStyle;
+    private boolean mShowNotificationCount;
+    private SettingsObserver mSettingsObserver;
+
     public IconManager(
             ViewGroup group,
             StatusBarLocation location,
@@ -119,6 +130,8 @@ public class IconManager implements DemoModeCommandReceiver {
         mKairosNetwork = kairosNetwork;
         mAppScope = appScope;
 
+        updateIconSettings();
+        setupSettingsObserver();
         reloadDimens();
 
         // This starts the flow for the new pipeline, and will notify us of changes via
@@ -131,6 +144,48 @@ public class IconManager implements DemoModeCommandReceiver {
         mMobileUiAdapterKairos = mobileUiAdapterKairos;
 
         mWifiViewModel = wifiUiAdapter.bindGroup(mGroup, mLocation);
+    }
+
+    private void updateIconSettings() {
+        mNewIconStyle = Settings.System.getIntForUser(mContext.getContentResolver(),
+            Settings.System.STATUSBAR_COLORED_ICONS, 0, UserHandle.USER_CURRENT) == 1;
+        mShowNotificationCount = Settings.System.getIntForUser(mContext.getContentResolver(),
+            Settings.System.STATUSBAR_NOTIF_COUNT, 0,
+            UserHandle.USER_CURRENT) == 1;
+    }
+
+    private void setupSettingsObserver() {
+        if (mSettingsObserver == null) {
+            mSettingsObserver = new SettingsObserver(new Handler(Looper.getMainLooper()));
+            mContext.getContentResolver().registerContentObserver(
+                Settings.System.getUriFor(Settings.System.STATUSBAR_COLORED_ICONS),
+                false, mSettingsObserver, UserHandle.USER_ALL);
+            mContext.getContentResolver().registerContentObserver(
+                Settings.System.getUriFor(Settings.System.STATUSBAR_NOTIF_COUNT),
+                false, mSettingsObserver, UserHandle.USER_ALL);
+        }
+    }
+
+    private class SettingsObserver extends ContentObserver {
+        public SettingsObserver(Handler handler) {
+            super(handler);
+        }
+
+        @Override
+        public void onChange(boolean selfChange, Uri uri) {
+            updateIconSettings();
+            if (mController != null) {
+                mController.refreshIconGroup(IconManager.this);
+            }
+
+            for (int i = 0; i < mGroup.getChildCount(); i++) {
+                View child = mGroup.getChildAt(i);
+                if (child instanceof StatusBarIconView) {
+                    StatusBarIconView iconView = (StatusBarIconView) child;
+                    iconView.updateIconForced();
+                }
+            }
+        }
     }
 
     public boolean isDemoable() {
@@ -187,6 +242,8 @@ public class IconManager implements DemoModeCommandReceiver {
     protected StatusBarIconView addIcon(int index, String slot, boolean blocked,
             StatusBarIcon icon) {
         StatusBarIconView view = onCreateStatusBarIconView(slot, blocked);
+        view.setIconStyle(mNewIconStyle);
+        view.setShowCount(mShowNotificationCount);
         view.set(icon);
         mGroup.addView(view, index, onCreateLayoutParams(icon.shape));
         return view;
@@ -288,6 +345,10 @@ public class IconManager implements DemoModeCommandReceiver {
 
     protected void destroy() {
         mGroup.removeAllViews();
+        if (mSettingsObserver != null) {
+            mContext.getContentResolver().unregisterContentObserver(mSettingsObserver);
+            mSettingsObserver = null;
+        }
     }
 
     protected void reloadDimens() {

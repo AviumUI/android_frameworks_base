@@ -66,6 +66,7 @@ import com.android.internal.logging.UiEvent
 import com.android.internal.logging.UiEventLogger
 import com.android.internal.telephony.flags.Flags as telephonyFlags
 import com.android.settings.flags.Flags as SettingsFlags
+import com.android.settingslib.Utils
 import com.android.settingslib.satellite.SatelliteDialogUtils.TYPE_IS_WIFI
 import com.android.settingslib.satellite.SatelliteDialogUtils.mayStartSatelliteWarningDialog
 import com.android.settingslib.wifi.WifiEnterpriseRestrictionUtils
@@ -158,6 +159,12 @@ constructor(
     private lateinit var airplaneModeButton: View
     private var doneButton: View? = null
     private var mobileToggleDivider: View? = null
+    private var fivegLayout: LinearLayout? = null
+    private var fivegIcon: ImageView? = null
+    private var fivegTitleTextView: TextView? = null
+    private var fivegToggleDivider: View? = null
+    private var fivegToggle: CompoundButton? = null
+    private val shouldShowFivegToggle: Boolean = internetDetailsContentController.isFivegSupported()
     private lateinit var wifiButtonsContainer: ConstraintLayout
     private var alertDialog: AlertDialog? = null
     private var canChangeWifiState = false
@@ -429,6 +436,26 @@ constructor(
         mobileSummaryTextView = contentView.requireViewById(R.id.mobile_summary)
         mobileDataToggle = contentView.requireViewById(R.id.mobile_toggle)
         mobileToggleDivider = contentView.findViewById(R.id.mobile_toggle_divider)
+        fivegLayout = contentView.findViewById(R.id.fiveg_layout)
+        fivegIcon = contentView.findViewById(R.id.fiveg_icon)
+        fivegTitleTextView = contentView.findViewById(R.id.fiveg_title)
+        fivegToggleDivider = contentView.findViewById(R.id.fiveg_toggle_divider)
+        fivegToggle = contentView.findViewById(R.id.fiveg_toggle)
+        fivegTitleTextView?.setText(R.string.enable_fiveg)
+        fivegToggle?.setOnClickListener {
+            val toggle = fivegToggle ?: return@setOnClickListener
+            val enabled = toggle.isChecked
+            toggle.isEnabled = false
+            backgroundExecutor.execute {
+                try {
+                    internetDetailsContentController.setFivegEnabled(enabled)
+                } catch (e: RuntimeException) {
+                    Log.w(TAG, "Unable to change 5G network preference", e)
+                } finally {
+                    internetContentData.postValue(getInternetContent(true))
+                }
+            }
+        }
 
         // Set click listeners for mobile data related views
         val mobileLayoutClickListener = View.OnClickListener {
@@ -541,6 +568,7 @@ constructor(
 
         updateEthernetUI(internetContent)
         updateMobileUI(internetContent)
+        updateFivegUI(internetContent)
         updateWifiUI(internetContent)
         updateButtonsLayout(internetContent)
     }
@@ -838,6 +866,27 @@ constructor(
         } else {
             airplaneModeSummaryTextView.visibility = View.GONE
         }
+    }
+
+    private fun updateFivegUI(internetContent: InternetContent) {
+        val layout = fivegLayout ?: return
+        val showFiveg =
+            shouldShowFivegToggle && canConfigMobileData && internetContent.hasActiveSubIdOnDds
+        layout.visibility = if (showFiveg) View.VISIBLE else View.GONE
+        val isNetworkConnected =
+            internetContent.activeNetworkIsCellular || internetContent.isCarrierNetworkActive
+        fivegToggle?.apply {
+            isChecked = internetContent.isFivegEnabled
+            isEnabled = showFiveg && !internetContent.isAirplaneModeEnabled
+        }
+        fivegIcon?.drawable?.setTint(
+            if (isNetworkConnected) context.getColor(R.color.connected_network_primary_color)
+            else Utils.getColorAttrDefaultColor(context, android.R.attr.textColorTertiary)
+        )
+        fivegTitleTextView?.setTextAppearance(
+            if (isNetworkConnected) R.style.TextAppearance_InternetDialog_Active
+            else R.style.TextAppearance_InternetDialog
+        )
     }
 
     private fun showSatelliteUi(context: Context, internetContent: InternetContent): Boolean {
@@ -1278,6 +1327,9 @@ constructor(
             isAirplaneModeEnabled = internetDetailsContentController.isAirplaneModeEnabled,
             hasEthernet = internetDetailsContentController.hasEthernet(),
             isWifiEnabled = internetDetailsContentController.isWifiEnabled,
+            isFivegEnabled =
+                internetDetailsContentController.hasActiveSubIdOnDds() &&
+                    internetDetailsContentController.isFivegEnabled(),
             hasActiveSubIdOnDds = internetDetailsContentController.hasActiveSubIdOnDds(),
             isDeviceLocked = internetDetailsContentController.isDeviceLocked,
             isWifiScanEnabled = internetDetailsContentController.isWifiScanEnabled(),
@@ -1433,6 +1485,7 @@ constructor(
         val activeNetworkIsCellular: Boolean = false,
         val isCarrierNetworkActive: Boolean = false,
         val isWifiEnabled: Boolean = false,
+        val isFivegEnabled: Boolean = false,
         val hasActiveSubIdOnDds: Boolean = false,
         val isDeviceLocked: Boolean = false,
         val isWifiScanEnabled: Boolean = false,

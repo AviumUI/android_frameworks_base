@@ -218,8 +218,10 @@ constructor(
                     (inflater.inflate(R.layout.udfps_touch_overlay, null, false)
                             as UdfpsTouchOverlay)
                         .apply {
+                            setUdfpsDisplayModeProvider(udfpsDisplayModeProvider)
                             // This view overlaps the sensor area
                             // prevent it from being selectable during a11y
+                            sensorRect = sensorBounds
                             if (requestReason.isImportantForAccessibility()) {
                                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                             }
@@ -315,6 +317,7 @@ constructor(
     fun updateOverlayParams(updatedOverlayParams: UdfpsOverlayParams) {
         overlayParams = updatedOverlayParams
         sensorBounds = updatedOverlayParams.sensorBounds
+        overlayTouchView?.sensorRect = updatedOverlayParams.sensorBounds
         getTouchOverlay()?.let { view ->
             if (addViewRunnable == null) {
                 // Only updateViewLayout if there's no pending view to add to WM.
@@ -339,6 +342,11 @@ constructor(
     fun hide(): Boolean {
         val wasShowing = isShowing
         Log.d(TAG, "hideUdfpsControllerOverlay wasShowing=$wasShowing")
+        overlayTouchView?.apply {
+            if (isDisplayConfigured) {
+                unconfigureDisplay()
+            }
+        }
         udfpsOverlayInteractor.stopHandlingTouches()
         udfpsDisplayModeProvider.disable(null)
         val touchListenerToRemove = overlayTouchListener
@@ -455,8 +463,9 @@ constructor(
             return true
         }
 
-        // on the keyguard, make sure we don't rotate if we're going to sleep or not occluded
-        return !(keyguardUpdateMonitor.isGoingToSleep || !keyguardStateController.isOccluded)
+        // The keyguard can rotate too; keep its touch overlay aligned with the display.
+        // Avoid changing orientation during the transition to sleep.
+        return !keyguardUpdateMonitor.isGoingToSleep
     }
 
     private fun assertIsUdfpsUiThread() {

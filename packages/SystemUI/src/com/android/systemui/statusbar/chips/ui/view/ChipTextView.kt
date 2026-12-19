@@ -18,6 +18,7 @@ package com.android.systemui.statusbar.chips.ui.view
 
 import android.content.Context
 import android.content.res.Configuration
+import android.text.TextUtils
 import android.util.AttributeSet
 import android.widget.TextView
 
@@ -28,29 +29,25 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
     TextView(context, attrs, defStyle) {
     private val textTruncationHelper = ChipTextTruncationHelper(this)
 
+    init {
+        ellipsize = TextUtils.TruncateAt.MARQUEE
+        marqueeRepeatLimit = 1
+        horizontallyScrolling = true
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration?) {
         super.onConfigurationChanged(newConfig)
         textTruncationHelper.onConfigurationChanged()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        // Evaluate how wide the text *wants* to be if it had unlimited space. This is needed so
-        // that [textTruncationHelper.shouldShowText] works correctly.
+        // Evaluate how wide the text *wants* to be if it had unlimited space so that
+        // [textTruncationHelper.shouldShowText] initializes [textTruncationHelper.widthMeasureSpec]
+        // while respecting both the chip max width and parent measure constraints.
         super.onMeasure(textTruncationHelper.unlimitedWidthMeasureSpec.specInt, heightMeasureSpec)
+        textTruncationHelper.shouldShowText(measuredWidth, SysuiMeasureSpec(widthMeasureSpec))
 
-        if (
-            textTruncationHelper.shouldShowText(
-                desiredTextWidthPx = measuredWidth,
-                widthMeasureSpec = SysuiMeasureSpec(widthMeasureSpec),
-            )
-        ) {
-            // Show the text with the width spec specified by the helper
-            super.onMeasure(textTruncationHelper.widthMeasureSpec.specInt, heightMeasureSpec)
-        } else {
-            // Changing visibility ensures that the content description is not read aloud when the
-            // text isn't displayed.
-            visibility = GONE
-            setMeasuredDimension(0, 0)
-        }
+        // Always show the text (with marquee when truncated) using the computed width spec.
+        super.onMeasure(textTruncationHelper.widthMeasureSpec.specInt, heightMeasureSpec)
     }
 }

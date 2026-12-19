@@ -29,6 +29,8 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 
+import androidx.annotation.Nullable;
+
 import com.android.app.displaylib.PerDisplayRepository;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.keyguard.AuthKeyguardMessageArea;
@@ -74,6 +76,7 @@ import com.android.systemui.statusbar.phone.CentralSurfaces;
 import com.android.systemui.statusbar.phone.ConfigurationForwarder;
 import com.android.systemui.statusbar.phone.DozeScrimController;
 import com.android.systemui.statusbar.phone.DozeServiceHost;
+import com.android.systemui.statusbar.phone.PhoneStatusBarView;
 import com.android.systemui.statusbar.phone.PhoneStatusBarViewController;
 import com.android.systemui.statusbar.window.StatusBarWindowStateController;
 import com.android.systemui.unfold.SysUIUnfoldComponent;
@@ -384,6 +387,7 @@ public class NotificationShadeWindowViewController implements Dumpable {
         mView.setWindowRootViewKeyEventHandler(mWindowRootViewKeyEventHandler);
         mView.setInteractionEventHandler(new NotificationShadeWindowView.InteractionEventHandler() {
             boolean mLastInterceptWasDragDownHelper = false;
+            boolean mTouchStartedInLockscreenDrawer;
 
             @Override
             public Boolean handleDispatchTouchEvent(MotionEvent ev) {
@@ -534,6 +538,19 @@ public class NotificationShadeWindowViewController implements Dumpable {
 
             private boolean shouldInterceptTouchEventInternal(MotionEvent ev) {
                 mLastInterceptWasDragDownHelper = false;
+                if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    mTouchStartedInLockscreenDrawer = mStackScrollLayout != null
+                            && mStackScrollLayout.isTouchInsideLockscreenDrawer(
+                                    ev.getRawX(), ev.getRawY());
+                }
+                // Keep ownership for the whole gesture, while allowing shade drags outside
+                // the panel (including the status bar) even when the drawer is open.
+                if (mTouchStartedInLockscreenDrawer
+                        && mStatusBarStateController.getState() == KEYGUARD
+                        && !mStatusBarStateController.isDozing()
+                        && !mPrimaryBouncerInteractor.isBouncerShowing()) {
+                    return false;
+                }
                 // When the device starts dozing, there's a delay before the device's display state
                 // changes from ON => DOZE to allow for the light reveal animation to run at
                 // a higher refresh rate and to delay visual changes (ie: display blink) when
@@ -751,6 +768,12 @@ public class NotificationShadeWindowViewController implements Dumpable {
         if (mStackScrollLayout != null) {
             mStackScrollLayout.cancelExpandHelper();
         }
+    }
+
+    @Nullable
+    public PhoneStatusBarView getPhoneStatusBarView() {
+        PhoneStatusBarViewController controller = statusBarViewController();
+        return controller != null ? controller.getPhoneStatusBarView() : null;
     }
 
     private PhoneStatusBarViewController statusBarViewController() {

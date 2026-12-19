@@ -387,6 +387,23 @@ constructor(
             .map { 1 - it * PUSHBACK_SCALE_FOR_LOCKSCREEN }
             .dumpWhileCollecting("scaleFromZoomOut")
 
+    val rootScale: Flow<Float> =
+        combine(
+                scaleFromZoomOut.onStart { emit(1f) },
+                lockscreenToGoneTransitionViewModel.lockscreenScale.onStart { emit(1f) },
+            ) { zoomOutScale, exitScale ->
+                zoomOutScale * exitScale
+            }
+            .distinctUntilChanged()
+            .dumpWhileCollecting("rootScale")
+
+    fun lockscreenToGoneTranslationY(translatePx: Int): Flow<Float> =
+        lockscreenToGoneTransitionViewModel
+            .lockscreenTranslationY(translatePx)
+            .onStart { emit(0f) }
+            .distinctUntilChanged()
+            .dumpWhileCollecting("lockscreenToGoneTranslationY")
+
     val translationY: Flow<Float> =
         aodBurnInViewModel.movement
             .map { it.translationY.toFloat() }

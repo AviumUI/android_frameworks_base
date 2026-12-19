@@ -81,6 +81,8 @@ constructor(
     }
 
     override fun addViews(constraintLayout: ConstraintLayout) {
+        // Sections can outlive a keyguard root; release bindings and views from the old root.
+        removeViews(constraintLayout)
         if (!keyguardSmartspaceViewModel.isSmartspaceEnabled) return
 
         smartspaceView =
@@ -313,23 +315,27 @@ constructor(
     }
 
     override fun removeViews(constraintLayout: ConstraintLayout) {
-        if (!keyguardSmartspaceViewModel.isSmartspaceEnabled) return
-
+        // Dispose before removing views so collectors cannot reapply visibility to a
+        // detached date view. Remove every instance created, even if capabilities changed.
+        disposableHandle?.dispose()
+        disposableHandle = null
         // The viewTreeObserver listener need to be removed before the view is detached, because the
         // viewTreeObserver is reset when the view is detached. See [View::getViewTreeObserver].
         smartspaceView?.viewTreeObserver?.removeOnGlobalLayoutListener(smartspaceVisibilityListener)
-
         val list = listOf(smartspaceView, dateView, dateViewLargeClock)
         list.forEach {
             it?.let {
-                if (it.parent == constraintLayout) {
-                    constraintLayout.removeView(it)
-                }
+                (it.parent as? ViewGroup)?.removeView(it)
             }
         }
         keyguardUnlockAnimationController.lockscreenSmartspace = null
 
-        disposableHandle?.dispose()
+        if (keyguardUnlockAnimationController.lockscreenSmartspace === smartspaceView) {
+            keyguardUnlockAnimationController.lockscreenSmartspace = null
+        }
+        smartspaceView = null
+        dateView = null
+        dateViewLargeClock = null
     }
 
     private fun updateVisibility(constraintSet: ConstraintSet, isLargeClockVisible: Boolean) {

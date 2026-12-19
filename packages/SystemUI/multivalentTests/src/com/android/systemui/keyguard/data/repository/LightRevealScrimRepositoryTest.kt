@@ -185,6 +185,27 @@ class LightRevealScrimRepositoryTest : SysuiTestCase() {
     }
 
     @Test
+    fun faceRevealEffect_withoutSensorLocation_fallsBackToTopCenterCircleReveal() = runTest {
+        val values = mutableListOf<LightRevealEffect>()
+        val job = launch { underTest.revealEffect.collect { values.add(it) } }
+
+        runCurrent()
+        fakeKeyguardRepository.setBiometricUnlockState(
+            BiometricUnlockMode.WAKE_AND_UNLOCK,
+            BiometricUnlockSource.FACE_SENSOR,
+        )
+        runCurrent()
+
+        val expectedCenterX = checkNotNull(context.display).width / 2
+        values.assertEffectsMatchPredicates(
+            { it == DEFAULT_REVEAL_EFFECT },
+            { it is CircleReveal && it.centerX == expectedCenterX && it.centerY == 0 },
+        )
+
+        job.cancel()
+    }
+
+    @Test
     @TestableLooper.RunWithLooper(setAsMainLooper = true)
     fun revealAmount_emitsTo1AfterAnimationStarted() =
         testScope.runTest {

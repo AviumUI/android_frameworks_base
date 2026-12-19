@@ -317,6 +317,9 @@ class AviumMusicLockscreenController @Inject constructor(
 
     fun onDozingChanged(isDozing: Boolean) {
         this.isDozing = isDozing
+        if (view.parent == null) {
+            return
+        }
         if (isDozing) {
             view.animate()
                 .alpha(0f)

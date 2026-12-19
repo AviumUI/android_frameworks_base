@@ -31,6 +31,7 @@ import android.hardware.biometrics.BiometricSourceType;
 import android.os.UserHandle;
 import android.os.UserManager;
 import android.provider.Settings;
+import android.util.ArraySet;
 import android.util.MathUtils;
 import android.view.DisplayCutout;
 import android.view.View;
@@ -215,8 +216,13 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
     private final UserInfoController.OnUserInfoChangedListener mOnUserInfoChangedListener =
             (name, picture, userAccount) -> mView.onUserInfoChanged(picture);
 
+    @Nullable private ValueAnimator mStatusBarAlphaAnimator;
+
     private final ValueAnimator.AnimatorUpdateListener mAnimatorUpdateListener =
             animation -> {
+                if (mStatusBarAlphaAnimator != animation) {
+                    return;
+                }
                 mKeyguardStatusBarAnimateAlpha =
                         (float) ((ValueAnimator) animation).getAnimatedValue();
                 updateViewState();
@@ -541,6 +547,10 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
             AlphaOptimizedLinearLayout systemIcons =
                     mSystemIconsContainer.findViewById(R.id.statusIcons);
             SystemStatusIconsLayoutHelper.configurePaddingForNewStatusBarIcons(systemIcons);
+            mSecureSettings.registerContentObserverForUserSync(
+                    StatusBarIconController.ICON_HIDE_LIST,
+                    false, mIconHideListObserver, UserHandle.USER_ALL);
+            mIconHideListObserver.onChange(false, null);
         }
     }
 
@@ -556,6 +566,8 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
 
     @Override
     protected void onViewDetached() {
+        cancelStatusBarAlphaAnimator();
+        mKeyguardStatusBarAnimateAlpha = 1f;
         mSystemIconsContainer.setOnHoverListener(null);
         if (mHoverListenerDisposableHandle != null) {
             mHoverListenerDisposableHandle.dispose();
@@ -569,6 +581,7 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
         mStatusBarStateController.removeCallback(mStatusBarStateListener);
         mKeyguardUpdateMonitor.removeCallback(mKeyguardUpdateMonitorCallback);
         mDisableStateTracker.stopTracking(mCommandQueue);
+        mSecureSettings.unregisterContentObserverSync(mIconHideListObserver);
         mSecureSettings.unregisterContentObserverAsync(mVolumeSettingObserver);
         if (mTintedIconManager != null) {
             mStatusBarIconController.removeIconGroup(mTintedIconManager);
@@ -620,6 +633,13 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
         updateViewState();
     }
 
+    private void cancelStatusBarAlphaAnimator() {
+        if (mStatusBarAlphaAnimator != null) {
+            mStatusBarAlphaAnimator.cancel();
+            mStatusBarAlphaAnimator = null;
+        }
+    }
+
     /** Animate the keyguard status bar in. */
     public void animateKeyguardStatusBarIn() {
         if (isMigrationEnabled()) {
@@ -631,12 +651,34 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
             // If our view is disabled, don't allow us to animate in.
             return;
         }
+        cancelStatusBarAlphaAnimator();
+        mKeyguardStatusBarAnimateAlpha = 0f;
         mView.setVisibility(View.VISIBLE);
         mView.setAlpha(0f);
         ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
         anim.addUpdateListener(mAnimatorUpdateListener);
         anim.setDuration(StackStateAnimator.ANIMATION_DURATION_STANDARD);
         anim.setInterpolator(InterpolatorsAndroidX.LINEAR_OUT_SLOW_IN);
+        anim.addListener(new AnimatorListenerAdapter() {
+            private boolean mCancelled;
+
+            @Override
+            public void onAnimationCancel(Animator animation) {
+                mCancelled = true;
+            }
+
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (mStatusBarAlphaAnimator == animation) {
+                    mStatusBarAlphaAnimator = null;
+                }
+                if (!mCancelled) {
+                    mKeyguardStatusBarAnimateAlpha = 1f;
+                    updateViewState();
+                }
+            }
+        });
+        mStatusBarAlphaAnimator = anim;
         anim.start();
     }
 
@@ -647,19 +689,33 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
         }
 
         mLogger.log(TAG, LogLevel.DEBUG, "animating status bar out");
+        cancelStatusBarAlphaAnimator();
         ValueAnimator anim = ValueAnimator.ofFloat(mView.getAlpha(), 0f);
         anim.addUpdateListener(mAnimatorUpdateListener);
         anim.setStartDelay(startDelay);
         anim.setDuration(duration);
         anim.setInterpolator(InterpolatorsAndroidX.LINEAR_OUT_SLOW_IN);
         anim.addListener(new AnimatorListenerAdapter() {
+            private boolean mCancelled;
+
+            @Override
+            public void onAnimationCancel(Animator animation) {
+                mCancelled = true;
+            }
+
             @Override
             public void onAnimationEnd(Animator animation) {
-                mView.setVisibility(View.INVISIBLE);
-                mView.setAlpha(1f);
-                mKeyguardStatusBarAnimateAlpha = 1f;
+                if (mStatusBarAlphaAnimator == animation) {
+                    mStatusBarAlphaAnimator = null;
+                }
+                if (!mCancelled) {
+                    mView.setVisibility(View.INVISIBLE);
+                    mView.setAlpha(1f);
+                    mKeyguardStatusBarAnimateAlpha = 1f;
+                }
             }
         });
+        mStatusBarAlphaAnimator = anim;
         anim.start();
     }
 
@@ -710,7 +766,7 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
                         && !hideForBypass
                         && !mDisableStateTracker.isDisabled()
                         ? View.VISIBLE : View.INVISIBLE;
-        updateViewState(newAlpha, newVisibility);
+        applyViewState(newAlpha, newVisibility);
     }
 
     /**
@@ -722,6 +778,12 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
             return;
         }
 
+        cancelStatusBarAlphaAnimator();
+        mKeyguardStatusBarAnimateAlpha = 1f;
+        applyViewState(alpha, visibility);
+    }
+
+    private void applyViewState(float alpha, int visibility) {
         if (mDisableStateTracker.isDisabled()) {
             visibility = View.INVISIBLE;
         }
@@ -842,6 +904,32 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
     private boolean isMigrationEnabled() {
         return SceneContainerFlag.isEnabled();
     }
+
+    private void updateBatteryVisibility() {
+        if (mBatteryComposeView == null) {
+            return;
+        }
+        ArraySet<String> hideList = StatusBarIconController.getIconHideList(mContext,
+                Settings.Secure.getStringForUser(mContext.getContentResolver(),
+                        StatusBarIconController.ICON_HIDE_LIST, UserHandle.USER_CURRENT));
+        mMainExecutor.execute(() -> {
+            if (mBatteryComposeView == null) {
+                return;
+            }
+            if (hideList.contains("battery")) {
+                mSystemIconsContainer.removeView(mBatteryComposeView);
+            } else if (mSystemIconsContainer.indexOfChild(mBatteryComposeView) == -1) {
+                mSystemIconsContainer.addView(mBatteryComposeView, -1);
+            }
+        });
+    }
+
+    private final ContentObserver mIconHideListObserver = new ContentObserver(null) {
+        @Override
+        public void onChange(boolean selfChange) {
+            updateBatteryVisibility();
+        }
+    };
 
     private final ContentObserver mVolumeSettingObserver = new ContentObserver(null) {
         @Override

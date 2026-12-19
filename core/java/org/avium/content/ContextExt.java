@@ -20,4 +20,15 @@ public class ContextExt {
      * @see org.avium.hardware.SensorBlockManager
      */
     public static final String SENSOR_BLOCK_MANAGER_SERVICE = "sensor_block";
+
+    /**
+     * Use with {@link #getSystemService} to retrieve a
+     * {@link org.avium.app.ClipboardAccessManager} for managing per-app clipboard
+     * read/write permissions and access logs.
+     *
+     * @hide
+     * @see #getSystemService
+     * @see org.avium.app.ClipboardAccessManager
+     */
+    public static final String CLIPBOARD_ACCESS_MANAGER_SERVICE = "avium_clipboard_access";
 }

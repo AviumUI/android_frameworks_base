@@ -5475,6 +5475,50 @@ public final class Settings {
         public static final String PEAK_REFRESH_RATE = "peak_refresh_rate";
 
         /**
+         * Whether to use Pop-Up Window for notification app jump in portrait mode
+         * @hide
+         */
+        @Hide
+        @Readable
+        public static final String POP_UP_NOTIFICATION_JUMP_PORTRAIT =
+                "pop_up_notification_jump_portrait";
+
+        /**
+         * Whether to use Pop-Up Window for notification app jump in landscape mode
+         * @hide
+         */
+        @Hide
+        @Readable
+        public static final String POP_UP_NOTIFICATION_JUMP_LANDSCAPE =
+                "pop_up_notification_jump_landscape";
+
+        /**
+         * Blacklist apps that disallow from opening notification in Pop-Up View
+         * @hide
+         */
+        @Hide
+        @Readable
+        public static final String POP_UP_NOTIFICATION_BLACKLIST = "pop_up_notification_blacklist";
+
+        /**
+         * Pop-Up Window dimmer view single tap action
+         * 0: Enter pinned-window mode   1: Exit Pop-Up View   2: No action
+         * @hide
+         */
+        @Hide
+        @Readable
+        public static final String POP_UP_SINGLE_TAP_ACTION = "pop_up_single_tap_action";
+
+        /**
+         * Pop-Up Window dimmer view double tap action
+         * 0: Enter pinned-window mode   1: Exit Pop-Up View   2: No action
+         * @hide
+         */
+        @Hide
+        @Readable
+        public static final String POP_UP_DOUBLE_TAP_ACTION = "pop_up_double_tap_action";
+
+        /**
          * Control lock behavior on fold
          *
          * If this isn't set, the system falls back to a device specific default.
@@ -6201,8 +6245,8 @@ public final class Settings {
          * 4 = 180 degrees (inverted portrait)
          * 8 = 270 degrees (right)
          * Setting to 0 is effectively orientation lock
-         * @hide
          */
+        @Hide
         public static final String ACCELEROMETER_ROTATION_ANGLES = "accelerometer_rotation_angles";
 
         /**
@@ -6855,10 +6899,58 @@ public final class Settings {
          * 0 - Disabled
          * 1 - Volume up/down moves cursor left/right
          * 2 - Volume up/down moves cursor right/left
-         * @hide
          */
+        @Hide
         @Readable
         public static final String VOLUME_KEY_CURSOR_CONTROL = "volume_key_cursor_control";
+
+        /**
+         * Show app volume rows in volume panel
+         * @hide
+         */
+        @Hide
+        @Readable
+        public static final String SHOW_APP_VOLUME = "show_app_volume";
+
+        /**
+         * Per-app volume control UI style.
+         * 0 = bottom sheet panel (default)
+         * 1 = inline sliders expanded beside volume dialog
+         * @hide
+         */
+        @Hide
+        @Readable
+        public static final String APP_VOLUME_UI_STYLE = "app_volume_ui_style";
+
+        /**
+         * Whether per-app volume sliders expand automatically when volume dialog opens
+         * (used when APP_VOLUME_UI_STYLE == 1).
+         * @hide
+         */
+        @Hide
+        @Readable
+        public static final String APP_VOLUME_DEFAULT_EXPANDED = "app_volume_default_expanded";
+
+        /**
+         * Whether hardware volume keys default to adjusting the active playing app's volume
+         * instead of media volume (used when APP_VOLUME_UI_STYLE == 1).
+         * 0 = media volume (default)
+         * 1 = active app volume
+         * @hide
+         */
+        @Hide
+        @Readable
+        public static final String APP_VOLUME_KEY_CONTROL_ACTIVE_APP =
+                "app_volume_key_control_active_app";
+
+        /**
+         * Whether to show volume percentage labels above per-app volume sliders
+         * (used when APP_VOLUME_UI_STYLE == 1).
+         * @hide
+         */
+        @Hide
+        @Readable
+        public static final String APP_VOLUME_SHOW_PERCENTAGE = "app_volume_show_percentage";
 
         /**
          * Per-package shake sensor block config.
@@ -6869,6 +6961,22 @@ public final class Settings {
         @Readable
         public static final String SHAKE_SENSORS_BLACKLIST_CONFIG =
                 "shake_sensors_blacklist_config";
+
+        /**
+         * Whether StatusBar icons should use app icon
+         * @hide
+         */
+        @Hide
+        @Readable
+        public static final String STATUSBAR_COLORED_ICONS = "statusbar_colored_icons";
+
+        /**
+         * Show the pending notification counts as overlays on the status bar
+         * @hide
+         */
+        @Hide
+        @Readable
+        public static final String STATUSBAR_NOTIF_COUNT = "statusbar_notif_count";
 
         /**
          * IMPORTANT: If you add a new public settings you also have to add it to
@@ -13792,8 +13900,8 @@ public final class Settings {
          * Tethering.java
          * packages/modules/Connectivity/Tethering/src/com/android/networkstack/tethering/
          * UpstreamNetworkMonitor.java
-         * @hide
          */
+        @Hide
         public static final String TETHERING_ALLOW_VPN_UPSTREAMS = "tethering_allow_vpn_upstreams";
 
         /**
@@ -14058,9 +14166,8 @@ public final class Settings {
          *    <li> 0 = disabled </li>
          *    <li> 1 = enabled </li>
          * </ul>
-         *
-         * @hide
          */
+        @Hide
         @Readable
         public static final String STATUS_BAR_SHOW_LYRIC = "status_bar_show_lyric";
 
@@ -19529,9 +19636,8 @@ public final class Settings {
 
         /**
          * A list of uids that are allowed to use restricted networks.
-         *
-         * @hide
          */
+        @Hide
         public static final String UIDS_ALLOWED_ON_RESTRICTED_NETWORKS =
                 "uids_allowed_on_restricted_networks";
 
@@ -22948,6 +23054,10 @@ public final class Settings {
         @SdkConstant(SdkConstant.SdkConstantType.ACTIVITY_INTENT_ACTION)
         public static final String ACTION_VOLUME =
                 "android.settings.panel.action.VOLUME";
+
+        @Hide
+        public static final String ACTION_APP_VOLUME =
+                "android.settings.panel.action.APP_VOLUME";
     }
 
     /**

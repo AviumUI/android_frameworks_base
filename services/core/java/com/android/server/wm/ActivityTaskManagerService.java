@@ -3073,6 +3073,7 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
         if (task == null || task.mLockTaskAuth == LOCK_TASK_AUTH_DONT_LOCK) {
             return;
         }
+        PopUpViewManagerInternal.get().startLockTaskMode(task);
 
         final Task rootTask = mRootWindowContainer.getTopDisplayFocusedRootTask();
         if (rootTask == null || task != rootTask.getTopMostTask()) {
@@ -4565,6 +4566,9 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
      */
     boolean enterPictureInPictureMode(@NonNull ActivityRecord r,
             @NonNull PictureInPictureParams params, boolean fromClient, boolean isAutoEnter) {
+        if (r.isPopUpView()) {
+            return false;
+        }
         // If the activity is already in picture in picture mode, then just return early
         if (r.inPinnedWindowingMode()) {
             return true;
@@ -4856,6 +4860,19 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                 return getCurrentUserId();
             }
             return mLastResumedActivity.mUserId;
+        }
+    }
+
+    /** Return the uid of the last resumed activity. */
+    @Override
+    public int getLastResumedActivityUid() {
+        mAmInternal.enforceCallingPermission(
+                Manifest.permission.INTERACT_ACROSS_USERS_FULL, "getLastResumedActivityUid()");
+        synchronized (mGlobalLock) {
+            if (mLastResumedActivity == null) {
+                return 0;
+            }
+            return mLastResumedActivity.getUid();
         }
     }
 
@@ -7896,6 +7913,9 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
         public boolean onForceStopPackage(String packageName, boolean doit, boolean evenPersistent,
                 int userId) {
             synchronized (mGlobalLock) {
+                if (packageName != null) {
+                    PopUpViewManagerInternal.get().onForceStopPackage(packageName);
+                }
                 // In case if setWindowManager hasn't been called yet when booting.
                 if (mRootWindowContainer == null) return false;
                 return mRootWindowContainer.finishDisabledPackageActivities(packageName,

@@ -1386,6 +1386,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         setDrawnStateEvaluated(false /*evaluated*/);
 
         getDisplayContent().reapplyMagnificationSpec();
+        PopUpViewManagerInternal.get().onWindowAdd(newParent, this);
     }
 
     /** Returns the uid of the app that owns this window. */
@@ -2111,7 +2112,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
      *         case when the surface is on screen but not exiting.
      */
     boolean canAffectSystemUiFlags() {
-        if (isFullyTransparent()) {
+        if (isFullyTransparent() || getWindowConfiguration().isPopUpWindowMode()) {
             return false;
         }
         if (mActivityRecord == null) {
@@ -2510,6 +2511,8 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
                     "WS.removeImmediately: %s Already removed...", this);
             return;
         }
+
+        PopUpViewManagerInternal.get().onWindowRemove(this);
 
         // Ensure the active UID visibility state is cleaned up if the window is removed abruptly
         // (e.g. app crash) without being hidden first.
@@ -3167,6 +3170,9 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
     }
 
     public boolean canReceiveKeys(boolean fromUserTouch) {
+        if (getWindowConfiguration().isPinnedExtWindowMode()) {
+            return false;
+        }
         if (!com.android.window.flags.Flags.legacyFocusabilityCleanup() && mActivityRecord != null
                 && mTransitionController.shouldKeepFocus(mActivityRecord)) {
             // During transient launch, the transient-hide windows are not visibleRequested

@@ -1692,11 +1692,13 @@ public class ActivityTaskSupervisor implements RecentTasks.Callbacks, OnRoleHold
                     // task.reparent() should already placed the task on top,
                     // still need moveTaskToFrontLocked() below for any transition settings.
                 }
-                // The resizeTask must be done after the task is moved to the correct root task,
-                // because Task's setBounds() also updates dim layer's bounds, but that has
-                // dependency on the root task.
                 final Rect bounds = options.getLaunchBounds();
-                task.setBounds(bounds);
+                // PopUp launches can select a root task without supplying bounds. In that case
+                // keep the bounds initialized by PopUpWindowController.
+                if (bounds != null) {
+                    // Apply explicit bounds after reparenting so the dim layer uses the new root.
+                    task.setBounds(bounds);
+                }
             }
 
             if (!reparented) {
@@ -1750,11 +1752,18 @@ public class ActivityTaskSupervisor implements RecentTasks.Callbacks, OnRoleHold
     boolean canUseActivityOptionsLaunchBounds(ActivityOptions options) {
         // We use the launch bounds in the activity options is the device supports freeform
         // window management or is launching into the root pinned task.
-        if (options == null || options.getLaunchBounds() == null) {
+        if (options == null) {
+            return false;
+        }
+        final int windowingMode = options.getLaunchWindowingMode();
+        if (android.app.WindowConfiguration.isPopUpWindowMode(windowingMode)) {
+            return true;
+        }
+        if (options.getLaunchBounds() == null) {
             return false;
         }
         return (mService.mSupportsPictureInPicture
-                && options.getLaunchWindowingMode() == WINDOWING_MODE_PINNED)
+                && windowingMode == WINDOWING_MODE_PINNED)
                 || mService.mSupportsFreeformWindowManagement;
     }
 
@@ -2998,8 +3007,11 @@ public class ActivityTaskSupervisor implements RecentTasks.Callbacks, OnRoleHold
                                 callingPid, callingUid) == PERMISSION_GRANTED)) {
                     mRecentTasks.setFreezeTaskListReordering();
                 }
-                if (activityOptions.getLaunchRootTask() != null) {
-                    // Don't move home activity forward if there is a launch root set.
+                if (activityOptions.getLaunchRootTask() != null
+                        || android.app.WindowConfiguration.isPopUpWindowMode(
+                                activityOptions.getLaunchWindowingMode())) {
+                    // Don't move home activity forward if there is a launch root set
+                    // or we are launching into Pop-Up View.
                     moveHomeTaskForward = false;
                 }
             }
@@ -3084,6 +3096,10 @@ public class ActivityTaskSupervisor implements RecentTasks.Callbacks, OnRoleHold
                     // the home root task forward.
                     // TODO (b/115289124): Multi-display supports for recents.
                     task.getTaskDisplayArea().moveHomeRootTaskToFront("startActivityFromRecents");
+                }
+                if (PopUpViewManagerInternal.get().startActivityFromRecents(
+                        task, activityOptions)) {
+                    return ActivityManager.START_TASK_TO_FRONT;
                 }
 
                 // If the user must confirm credentials (e.g. when first launching a work

@@ -57,6 +57,7 @@ import static android.view.WindowManager.TRANSIT_TO_FRONT;
 import static android.window.DisplayAreaOrganizer.FEATURE_UNDEFINED;
 
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_ADD_REMOVE;
+import static android.view.WindowManager.TRANSIT_FLAG_MOVE_TASK_TO_BACK;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_LOCKTASK;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_PACKAGE_UPDATE;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_STATES;
@@ -780,6 +781,8 @@ class Task extends TaskFragment {
         if (mWmService.mAppLockController != null) {
             mWmService.mAppLockController.registerTask(this);
         }
+
+        PopUpViewManagerInternal.get().onTaskCreated(this);
     }
 
     @Nullable
@@ -1775,6 +1778,7 @@ class Task extends TaskFragment {
                         !REMOVE_FROM_RECENTS, reason);
             }
         } else if (shouldRemoveSelfOnLastChildRemoval()) {
+            PopUpViewManagerInternal.get().onTaskRemoveChild(this);
             reason += ", last child = " + r + " in " + this;
             removeIfPossible(reason);
         }
@@ -2296,8 +2300,10 @@ class Task extends TaskFragment {
             mTaskSupervisor.scheduleUpdateMultiWindowMode(this);
         }
 
+        PopUpViewManagerInternal.get().onTaskTransitionFreeze(this);
         if (shouldStartChangeTransition(prevWinMode, mTmpPrevBounds)) {
             mTransitionController.collectVisibleChange(this);
+            PopUpViewManagerInternal.get().shouldInitializeChangeTransition(this, prevWinMode);
         }
 
         // If the configuration supports persistent bounds (eg. Freeform), keep track of the
@@ -2391,6 +2397,7 @@ class Task extends TaskFragment {
 
         if (prevWindowingMode != getWindowingMode()) {
             taskDisplayArea.onRootTaskWindowingModeChanged(this);
+            PopUpViewManagerInternal.get().onTaskWindowingModeChanged(this, prevWindowingMode);
         }
 
         if (!isOrganized() && !getRequestedOverrideBounds().isEmpty() && mDisplayContent != null) {
@@ -2409,6 +2416,10 @@ class Task extends TaskFragment {
             // can be toggled when the windowing mode changes. We must make sure the root task is
             // placed properly when always on top state changes.
             taskDisplayArea.positionChildAt(POSITION_TOP, this, false /* includingParents */);
+        }
+
+        if (prevRotation != getWindowConfiguration().getRotation()) {
+            PopUpViewManagerInternal.get().onTaskRotationChanged(this);
         }
     }
 
@@ -2575,6 +2586,9 @@ class Task extends TaskFragment {
             return false;
         }
         final int newWinMode = getWindowingMode();
+        if (PopUpViewManagerInternal.get().shouldStartChangeTransition(prevWinMode, newWinMode)) {
+            return true;
+        }
         if (mTransitionController.inTransition(this)) {
             final Rect newBounds = getConfiguration().windowConfiguration.getBounds();
             return prevWinMode != newWinMode || prevBounds.width() != newBounds.width()
@@ -3181,6 +3195,7 @@ class Task extends TaskFragment {
         if (forceResizable) return true;
         if (mForceNonResizeOverride) return false;
         return mForceResizeOverride || ActivityInfo.isResizeableMode(mResizeMode)
+                || getWindowConfiguration().isPopUpWindowMode()
                 || mSupportsPictureInPicture;
     }
 
@@ -3638,6 +3653,7 @@ class Task extends TaskFragment {
             mTaskInputSink.applyChangesToSurfaceIfChanged(getPendingTransaction());
         }
         super.prepareSurfaces();
+        PopUpViewManagerInternal.get().onTaskPrepareSurfaces(this, getSyncTransaction());
     }
 
     /**
@@ -5295,6 +5311,8 @@ class Task extends TaskFragment {
                 // Nothing else to do if we don't have a window container yet. E.g. call from ctor.
                 return;
             }
+            PopUpViewManagerInternal.get().onTaskResetBounds(
+                    this, currentMode, preferredWindowingMode);
         } finally {
             mAtmService.continueWindowLayout();
         }
@@ -5642,7 +5660,7 @@ class Task extends TaskFragment {
             mInResumeTopActivity = true;
 
             if (isLeafTask()) {
-                if (isFocusableAndVisible()) {
+                if (isFocusableAndVisibleOrPinWindow()) {
                     someActivityResumed = resumeTopActivityInnerLocked(prev, options, deferPause);
                 }
             } else {
@@ -6238,7 +6256,7 @@ class Task extends TaskFragment {
         if (DEBUG_SWITCH) Slog.v(TAG_SWITCH, "moveTaskToFront: " + tr);
 
         final ActivityRecord pipCandidate = findEnterPipOnTaskSwitchCandidate(
-                getDisplayArea().getTopRootTask());
+                getDisplayArea().getNonPopUpViewTopRootTask());
 
         if (tr != this && !tr.isDescendantOf(this)) {
             // nothing to do!
@@ -6360,7 +6378,8 @@ class Task extends TaskFragment {
             mAtmService.mChainTracker.endPartial();
             return true;
         }
-        final Transition transition = new Transition(TRANSIT_TO_BACK, 0 /* flags */,
+        final Transition transition = new Transition(TRANSIT_TO_BACK,
+                TRANSIT_FLAG_MOVE_TASK_TO_BACK /* flags */,
                 mTransitionController, mWmService.mSyncEngine);
         // Guarantee that this gets its own transition by queueing on SyncEngine
         mTransitionController.startCollectOrQueue(transition,
@@ -6377,7 +6396,9 @@ class Task extends TaskFragment {
                             "taskToBack", transition);
                     mTransitionController.requestStartTransition(transition, tr,
                             null /* remoteTransition */, null /* displayChange */);
-                    chain.collect(tr);
+                    if (!tr.getWindowConfiguration().isPopUpWindowMode()) {
+                        chain.collect(tr);
+                    }
                     moveTaskToBackInner(tr, transition);
                     mAtmService.mChainTracker.endPartial();
                 });
@@ -7781,6 +7802,15 @@ class Task extends TaskFragment {
             getSyncTransaction()
                     .remove(mDecorSurface)
                     .remove(mContainerSurface);
+        }
+    }
+
+    @Override
+    void resetSurfacePositionForAnimationLeash(SurfaceControl.Transaction t) {
+        super.resetSurfacePositionForAnimationLeash(t);
+        if (getWindowConfiguration().isPopUpWindowMode()
+                || PopUpViewManagerInternal.get().isTryExitWindowingMode()) {
+            t.setScale(mSurfaceControl, 1.0f, 1.0f);
         }
     }
 }

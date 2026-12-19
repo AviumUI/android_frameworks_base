@@ -33,6 +33,7 @@ import com.android.wm.shell.splitscreen.SplitScreen
 import com.android.wm.shell.startingsurface.StartingSurface
 import com.android.wm.shell.sysui.ShellInterface
 import com.android.wm.shell.taskview.TaskViewFactory
+import com.android.wm.shell.transition.Transitions
 import com.android.wm.shell.windowdecor.WindowDecorations
 import dagger.BindsInstance
 import java.util.Optional
@@ -62,6 +63,8 @@ interface BaseWMComponent {
     fun getTaskViewFactory(): Optional<TaskViewFactory>
 
     fun getShellTransitions(): ShellTransitions
+
+    fun getTransitions(): Transitions
 
     fun getKeyguardTransitions(): KeyguardTransitions
 

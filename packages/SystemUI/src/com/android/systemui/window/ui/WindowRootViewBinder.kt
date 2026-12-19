@@ -70,6 +70,11 @@ object WindowRootViewBinder {
 
                     launchTraced("WindowBlur") {
                         var wasUpdateScheduledForThisFrame = false
+                        var hasAppliedOnce = false
+                        var lastAppliedSurfaceLayerId = -1
+                        var lastAppliedBlurRadius = 0
+                        var lastAppliedBlurScale = 1.0f
+                        var lastAppliedSurfaceOpaqueness = false
                         var lastScheduledBlurRadius = 0
                         var lastScheduledBlurScale = 1.0f
                         var lastScheduleSurfaceOpaqueness = false
@@ -79,10 +84,24 @@ object WindowRootViewBinder {
                             wasUpdateScheduledForThisFrame = false
                             val blurRadiusToApply = lastScheduledBlurRadius
                             val blurScaleToApply = lastScheduledBlurScale
+                            val opaqueToApply = lastScheduleSurfaceOpaqueness
+                            val viewRootImpl = view.rootView?.viewRootImpl
+                            val surfaceControl = viewRootImpl?.surfaceControl
+                            val isSurfaceValid = surfaceControl != null && surfaceControl.isValid
+                            if (isSurfaceValid) {
+                                hasAppliedOnce = true
+                                lastAppliedSurfaceLayerId = surfaceControl.layerId
+                                lastAppliedBlurRadius = blurRadiusToApply
+                                lastAppliedBlurScale = blurScaleToApply
+                                lastAppliedSurfaceOpaqueness = opaqueToApply
+                            } else {
+                                hasAppliedOnce = false
+                                lastAppliedSurfaceLayerId = -1
+                            }
                             blurUtils.applyBlur(
-                                view.rootView?.viewRootImpl,
+                                viewRootImpl,
                                 blurRadiusToApply,
-                                lastScheduleSurfaceOpaqueness,
+                                opaqueToApply,
                                 blurScaleToApply,
                             )
                             TrackTracer.instantForGroup(
@@ -92,7 +111,7 @@ object WindowRootViewBinder {
                             )
                             viewModel.onBlurApplied(
                                 blurRadiusToApply,
-                                lastScheduleSurfaceOpaqueness,
+                                opaqueToApply,
                             )
                         }
 
@@ -121,12 +140,28 @@ object WindowRootViewBinder {
                                     lastScheduleSurfaceOpaqueness = isOpaque
                                     return@collect
                                 }
+                                val surfaceControl = view.rootView?.viewRootImpl?.surfaceControl
+                                val isSurfaceValid =
+                                    surfaceControl != null && surfaceControl.isValid
+                                if (!isSurfaceValid) {
+                                    hasAppliedOnce = false
+                                    lastAppliedSurfaceLayerId = -1
+                                } else if (
+                                    hasAppliedOnce &&
+                                        lastAppliedSurfaceLayerId == surfaceControl.layerId &&
+                                        lastAppliedBlurRadius == newBlurRadius &&
+                                        lastAppliedSurfaceOpaqueness == isOpaque &&
+                                        kotlin.math.abs(lastAppliedBlurScale - newBlurScale) < 0.0005f
+                                ) {
+                                    return@collect
+                                }
                                 TrackTracer.instantForGroup(
                                     "windowBlur",
                                     "preparedBlurRadius",
                                     blurRadius,
                                 )
                                 lastScheduledBlurRadius = newBlurRadius
+                                lastScheduledBlurScale = newBlurScale
                                 lastScheduleSurfaceOpaqueness = isOpaque
                                 wasUpdateScheduledForThisFrame = true
                                 blurUtils.prepareBlur(lastScheduledBlurRadius)

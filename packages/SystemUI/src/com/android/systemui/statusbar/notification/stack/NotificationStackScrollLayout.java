@@ -6578,8 +6578,9 @@ public class NotificationStackScrollLayout
 
     @Override
     public void setBlurRadius(float blurRadius) {
-        if (mBlurRadius != blurRadius) {
-            mBlurRadius = blurRadius;
+        float quantized = blurRadius <= 0.5f ? 0f : Math.round(blurRadius);
+        if (mBlurRadius != quantized) {
+            mBlurRadius = quantized;
             updateBlurEffect();
             invalidate();
         }

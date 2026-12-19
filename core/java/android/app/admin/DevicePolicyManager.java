@@ -19942,13 +19942,13 @@ public class DevicePolicyManager {
 
     /**
      * Lineage: check if secure keyguard is required
-     * @hide
      */
+    @Hide
     public boolean requireSecureKeyguard() {
         return requireSecureKeyguard(UserHandle.myUserId());
     }
 
-    /** @hide */
+    @Hide
     public boolean requireSecureKeyguard(int userHandle) {
         if (mService != null) {
             try {

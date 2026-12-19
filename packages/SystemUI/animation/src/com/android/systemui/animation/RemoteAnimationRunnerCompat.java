@@ -22,6 +22,8 @@ import static android.view.WindowManager.TRANSIT_OLD_NONE;
 import static android.view.WindowManager.TRANSIT_OPEN;
 import static android.view.WindowManager.TRANSIT_TO_BACK;
 import static android.view.WindowManager.TRANSIT_TO_FRONT;
+import static android.window.TransitionInfo.FLAG_CONFIG_AT_END;
+import static android.window.TransitionInfo.FLAG_IS_DISPLAY;
 import static android.window.TransitionInfo.FLAG_IS_WALLPAPER;
 
 import static com.android.internal.util.Preconditions.checkArgument;
@@ -33,12 +35,14 @@ import android.os.IBinder;
 import android.os.RemoteException;
 import android.util.ArrayMap;
 import android.util.Log;
+import android.util.SparseBooleanArray;
 import android.view.IRemoteAnimationFinishedCallback;
 import android.view.IRemoteAnimationRunner;
 import android.view.RemoteAnimationTarget;
 import android.view.SurfaceControl;
 import android.view.WindowManager;
 import android.view.WindowManager.TransitionOldType;
+import android.window.ActivityTransitionInfo;
 import android.window.IRemoteTransition;
 import android.window.IRemoteTransitionFinishedCallback;
 import android.window.RemoteTransitionStub;
@@ -78,6 +82,7 @@ public abstract class RemoteAnimationRunnerCompat extends IRemoteAnimationRunner
     public static RemoteTransitionStub wrap(IRemoteAnimationRunner runner) {
         return new RemoteTransitionStub() {
             final ArrayMap<IBinder, Runnable> mFinishRunnables = new ArrayMap<>();
+            final ArrayMap<IBinder, SparseBooleanArray> mOpeningTaskIds = new ArrayMap<>();
 
             @Override
             public void startAnimation(IBinder token, TransitionInfo info,
@@ -202,8 +207,18 @@ public abstract class RemoteAnimationRunnerCompat extends IRemoteAnimationRunner
                         Log.e(TAG, "Failed to call app controlled animation finished callback", e);
                     }
                 };
+                final SparseBooleanArray openingTaskIds = new SparseBooleanArray();
+                for (int i = info.getChanges().size() - 1; i >= 0; --i) {
+                    final TransitionInfo.Change change = info.getChanges().get(i);
+                    if (change.getTaskInfo() != null && isOpeningMode(change.getMode())) {
+                        openingTaskIds.put(change.getTaskInfo().taskId, true);
+                    }
+                }
                 synchronized (mFinishRunnables) {
                     mFinishRunnables.put(token, animationFinishedCallback);
+                    if (openingTaskIds.size() > 0) {
+                        mOpeningTaskIds.put(token, openingTaskIds);
+                    }
                 }
                 // TODO(bc-unlcok): Pass correct transit type.
                 runner.onAnimationStart(TRANSIT_OLD_NONE,
@@ -212,6 +227,7 @@ public abstract class RemoteAnimationRunnerCompat extends IRemoteAnimationRunner
                             public void onAnimationFinished() {
                                 synchronized (mFinishRunnables) {
                                     if (mFinishRunnables.remove(token) == null) return;
+                                    mOpeningTaskIds.remove(token);
                                 }
                                 animationFinishedCallback.run();
                             }
@@ -227,11 +243,44 @@ public abstract class RemoteAnimationRunnerCompat extends IRemoteAnimationRunner
             public void mergeAnimation(IBinder token, TransitionInfo info,
                     SurfaceControl.Transaction t, IBinder mergeTarget,
                     IRemoteTransitionFinishedCallback finishCallback) throws RemoteException {
-                // TODO: hook up merge to recents onTaskAppeared if applicable. Until then, adapt
-                //       to legacy cancel.
+                final boolean shouldMerge;
                 final Runnable finishRunnable;
                 synchronized (mFinishRunnables) {
-                    finishRunnable = mFinishRunnables.remove(mergeTarget);
+                    shouldMerge = mFinishRunnables.containsKey(mergeTarget)
+                            && shouldMergeIntraTaskActivityTransition(
+                                    info, mOpeningTaskIds.get(mergeTarget));
+                    if (shouldMerge) {
+                        finishRunnable = null;
+                    } else {
+                        // TODO: hook up merge to recents onTaskAppeared if applicable. Until then,
+                        //       adapt to legacy cancel.
+                        finishRunnable = mFinishRunnables.remove(mergeTarget);
+                        mOpeningTaskIds.remove(mergeTarget);
+                    }
+                }
+                if (shouldMerge) {
+                    // Absorb pure intra-task activity trampoline transitions (e.g. a
+                    // RedirectActivity launching the target activity inside the task being
+                    // animated) so the ongoing launch animation is not abruptly cancelled.
+                    try {
+                        for (int i = 0; i < info.getChanges().size(); ++i) {
+                            final TransitionInfo.Change change = info.getChanges().get(i);
+                            final SurfaceControl leash = change.getLeash();
+                            if (leash == null) continue;
+                            if (isOpeningMode(change.getMode())) {
+                                t.show(leash);
+                                t.setAlpha(leash, 1.f);
+                            } else if (isClosingMode(change.getMode())) {
+                                t.hide(leash);
+                            }
+                        }
+                        t.apply();
+                        finishCallback.onTransitionFinished(null /* wct */, null /* sct */);
+                    } finally {
+                        t.close();
+                        info.releaseAllSurfaces();
+                    }
+                    return;
                 }
                 // Since we're not actually animating, release native memory now
                 t.close();
@@ -248,10 +297,52 @@ public abstract class RemoteAnimationRunnerCompat extends IRemoteAnimationRunner
                 // was merged into another transition or aborted
                 synchronized (mFinishRunnables) {
                     mFinishRunnables.remove(transition);
+                    mOpeningTaskIds.remove(transition);
                 }
                 runner.onAnimationCancelled();
             }
         };
+    }
+
+    private static boolean shouldMergeIntraTaskActivityTransition(
+            TransitionInfo info, SparseBooleanArray openingTaskIds) {
+        if (info == null || openingTaskIds == null || openingTaskIds.size() == 0) {
+            return false;
+        }
+        if (info.getFlags() != 0) {
+            return false;
+        }
+        final int type = info.getType();
+        if (type != TRANSIT_OPEN && type != TRANSIT_TO_FRONT
+                && type != TRANSIT_CLOSE && type != TRANSIT_TO_BACK) {
+            return false;
+        }
+        final int changeCount = info.getChanges().size();
+        if (changeCount == 0) {
+            return false;
+        }
+        for (int i = 0; i < changeCount; ++i) {
+            final TransitionInfo.Change change = info.getChanges().get(i);
+            if (change.getTaskInfo() != null) {
+                return false;
+            }
+            if ((change.getFlags()
+                    & (FLAG_IS_DISPLAY | FLAG_IS_WALLPAPER | FLAG_CONFIG_AT_END)) != 0) {
+                return false;
+            }
+            final int mode = change.getMode();
+            if (!isOpeningMode(mode) && !isClosingMode(mode)) {
+                return false;
+            }
+            if (change.getStartRotation() != change.getEndRotation()) {
+                return false;
+            }
+            final ActivityTransitionInfo activityInfo = change.getActivityTransitionInfo();
+            if (activityInfo == null || !openingTaskIds.get(activityInfo.getTaskId())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

@@ -31,11 +31,14 @@ import com.android.systemui.keyguard.ui.viewmodel.LockscreenBehindScrimViewModel
 import com.android.systemui.keyguard.ui.viewmodel.LockscreenContentViewModel
 import com.android.systemui.keyguard.ui.viewmodel.LockscreenFrontScrimViewModel
 import com.android.systemui.scene.ui.composable.Scene
+import com.android.systemui.statusbar.notification.domain.interactor.ActiveNotificationsInteractor
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
 import dagger.multibindings.IntoSet
 import javax.inject.Provider
+import org.avium.systemui.lockscreen.CustomLockscreenClockManager
+import org.avium.systemui.lockscreen.CustomLockscreenRepository
 
 @Module(includes = [ElementProviderModule::class, NotificationStackModule::class])
 interface LockscreenSceneModule {
@@ -58,6 +61,9 @@ interface LockscreenSceneModule {
             lockscreenElements: LockscreenElements,
             clockInteractor: KeyguardClockInteractor,
             interactionJankMonitor: InteractionJankMonitor,
+            customLockscreenRepository: CustomLockscreenRepository,
+            customLockscreenClockManager: CustomLockscreenClockManager,
+            activeNotificationsInteractor: ActiveNotificationsInteractor,
         ): LockscreenContent {
             return LockscreenContent(
                 viewModelFactory,
@@ -66,6 +72,9 @@ interface LockscreenSceneModule {
                 lockscreenElements,
                 clockInteractor,
                 interactionJankMonitor,
+                customLockscreenRepository,
+                customLockscreenClockManager,
+                activeNotificationsInteractor,
             )
         }
     }

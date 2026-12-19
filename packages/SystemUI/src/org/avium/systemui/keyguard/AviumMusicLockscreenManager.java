@@ -26,10 +26,14 @@ import android.os.SystemProperties;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 
+import com.android.systemui.plugins.statusbar.StatusBarStateController;
 import com.android.systemui.statusbar.NotificationShadeWindowController;
 import com.android.systemui.statusbar.StatusBarState;
 import com.android.systemui.statusbar.SysuiStatusBarStateController;
+
+import java.util.function.BooleanSupplier;
 
 public class AviumMusicLockscreenManager {
     private static final String TAG = "AviumMusicLockscreenManager";
@@ -46,6 +50,9 @@ public class AviumMusicLockscreenManager {
     private boolean mMusicLockscreenDismissed = false;
     private boolean mIsAviumMusicLockscreenShowing = false;
     private boolean mIsAviumMusicLockscreenEnabled = false;
+    private boolean mKeepScreenOn = false;
+    private boolean mObscured = false;
+    private BooleanSupplier mUnobscuredCheck = () -> true;
     private Runnable mDelayedHideRunnable;
 
     public AviumMusicLockscreenManager(
@@ -107,10 +114,34 @@ public class AviumMusicLockscreenManager {
             }
         };
 
+        mStatusBarStateController.addCallback(mStatusBarStateListener);
         mMediaSessionManager.addOnActiveSessionsChangedListener(
                 mActiveSessionsListener, null, mHandler);
         updateActiveMediaController();
     }
+
+    private final StatusBarStateController.StateListener mStatusBarStateListener =
+            new StatusBarStateController.StateListener() {
+                @Override
+                public void onStateChanged(int newState) {
+                    if (newState == StatusBarState.KEYGUARD) {
+                        updateActiveMediaController();
+                    }
+                    updateAviumMusicLockscreen();
+                }
+
+                @Override
+                public void onDozingChanged(boolean isDozing) {
+                    if (isDozing) {
+                        mMusicLockscreenDismissed = false;
+                    }
+                    mAviumMusicController.onDozingChanged(isDozing);
+                    if (!isDozing) {
+                        updateActiveMediaController();
+                        updateAviumMusicLockscreen();
+                    }
+                }
+            };
 
     private final MediaSessionManager.OnActiveSessionsChangedListener mActiveSessionsListener =
             controllers -> updateActiveMediaController();
@@ -130,10 +161,6 @@ public class AviumMusicLockscreenManager {
         }
 
         mMediaController = newController;
-
-        if (mMediaController != null) {
-            mMediaController.registerCallback(mMediaCallback, mHandler);
-        }
 
         if (mMediaController == null) {
             showAviumMusicLockscreen(false);
@@ -160,19 +187,25 @@ public class AviumMusicLockscreenManager {
 
         final int statusBarState = mStatusBarStateController.getState();
         final boolean onKeyguard = (statusBarState == StatusBarState.KEYGUARD);
+        final boolean isDozing = mStatusBarStateController.isDozing();
+
+        final boolean unobscured = !mObscured && mUnobscuredCheck.getAsBoolean();
 
         boolean shouldShow = onKeyguard
+                && !isDozing
+                && unobscured
                 && !mMusicLockscreenDismissed
                 && mIsAviumMusicLockscreenEnabled
                 && isPlaying;
 
         if (shouldShow) {
             showAviumMusicLockscreen(true);
+            mAviumMusicController.getView().setKeepScreenOn(mKeepScreenOn);
             mAviumMusicController.setMediaController(mMediaController);
             mAviumMusicController.updateMetadata(metadata);
             mAviumMusicController.updatePlaybackState(playbackState);
         } else if (mIsAviumMusicLockscreenShowing) {
-            if (!mIsAviumMusicLockscreenEnabled) {
+            if (!mIsAviumMusicLockscreenEnabled || !onKeyguard || isDozing || !unobscured) {
                 showAviumMusicLockscreen(false);
             } else {
                 mDelayedHideRunnable = () -> showAviumMusicLockscreen(false);
@@ -182,8 +215,10 @@ public class AviumMusicLockscreenManager {
     }
 
     private void checkAviumSystemProperty() {
-        String prop = SystemProperties.get("persist.avium.lockscreen.music", "0");
-        mIsAviumMusicLockscreenEnabled = "1".equals(prop);
+        mIsAviumMusicLockscreenEnabled =
+                SystemProperties.getBoolean("persist.avium.lockscreen.music", false);
+        mKeepScreenOn =
+                SystemProperties.getBoolean("persist.avium.lockscreen.music.unlock", false);
     }
 
     private void showAviumMusicLockscreen(boolean show) {
@@ -204,10 +239,19 @@ public class AviumMusicLockscreenManager {
                 ((ViewGroup) aviumView.getParent()).removeView(aviumView);
             }
 
-            rootView.addView(aviumView);
+            aviumView.setElevation(100f);
+            aviumView.setClickable(true);
+            aviumView.setKeepScreenOn(mKeepScreenOn);
+            rootView.addView(
+                    aviumView,
+                    new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT));
+            aviumView.bringToFront();
             mAviumMusicController.onShown();
         } else {
             mIsAviumMusicLockscreenShowing = false;
+            mAviumMusicController.getView().setKeepScreenOn(false);
             mAviumMusicController.animateDismissAndHide();
         }
     }
@@ -221,7 +265,18 @@ public class AviumMusicLockscreenManager {
         mMusicLockscreenDismissed = false;
     }
 
+    public void setUnobscuredCheck(BooleanSupplier check) {
+        mUnobscuredCheck = check != null ? check : () -> true;
+    }
+
+    public void setObscured(boolean obscured) {
+        if (mObscured == obscured) return;
+        mObscured = obscured;
+        updateAviumMusicLockscreen();
+    }
+
     public void onKeyguardShowing() {
+        updateActiveMediaController();
         updateAviumMusicLockscreen();
     }
 

@@ -94,6 +94,10 @@ class DefaultBlurChoreographer(
     private val logger: BlurLogger,
 ) : BlurChoreographer {
     private var wasUpdateScheduledForThisFrame = false
+    private var hasAppliedOnce = false
+    private var lastAppliedSurfaceLayerId = -1
+    private var lastAppliedBlurRadius = 0
+    private var lastAppliedBlurScale = 1.0f
     private var lastScheduledBlurEffect = BlurEffect(radius = 0f, scale = 1.0f)
     private var blurAppliedListener: BlurAppliedListener? = null
     private var registeredViewTreeObserver: ViewTreeObserver? = null
@@ -143,16 +147,30 @@ class DefaultBlurChoreographer(
     private val newFrameCallback =
         Choreographer.FrameCallback {
             wasUpdateScheduledForThisFrame = false
+            val blurRadiusToApply = lastScheduledBlurEffect.radius.toInt()
+            val blurScaleToApply = lastScheduledBlurEffect.scale
+            val viewRootImpl = rootView.viewRootImpl
+            val surfaceControl = viewRootImpl?.surfaceControl
+            val isSurfaceValid = surfaceControl != null && surfaceControl.isValid
+            if (isSurfaceValid) {
+                hasAppliedOnce = true
+                lastAppliedSurfaceLayerId = surfaceControl.layerId
+                lastAppliedBlurRadius = blurRadiusToApply
+                lastAppliedBlurScale = blurScaleToApply
+            } else {
+                hasAppliedOnce = false
+                lastAppliedSurfaceLayerId = -1
+            }
             blurUtils.applyBlur(
-                rootView.viewRootImpl,
-                lastScheduledBlurEffect.radius.toInt(),
+                viewRootImpl,
+                blurRadiusToApply,
                 false,
-                lastScheduledBlurEffect.scale,
+                blurScaleToApply,
             )
             TrackTracer.legacyInstantForGroup(
                 traceTag,
                 "appliedBlurRadius",
-                lastScheduledBlurEffect.radius.toInt(),
+                blurRadiusToApply,
             )
             blurAppliedListener?.invoke(lastScheduledBlurEffect)
         }
@@ -186,6 +204,20 @@ class DefaultBlurChoreographer(
                 Log.w(TAG, "Multiple blur values emitted in the same frame")
             }
             lastScheduledBlurEffect = blurEffect
+            return
+        }
+        val surfaceControl = rootView.viewRootImpl?.surfaceControl
+        val isSurfaceValid = surfaceControl != null && surfaceControl.isValid
+        if (!isSurfaceValid) {
+            hasAppliedOnce = false
+            lastAppliedSurfaceLayerId = -1
+        } else if (
+            hasAppliedOnce &&
+                lastAppliedSurfaceLayerId == surfaceControl.layerId &&
+                lastAppliedBlurRadius == newBlurRadius &&
+                kotlin.math.abs(lastAppliedBlurScale - blurEffect.scale) < 0.0005f
+        ) {
+            logger.logSkipApplyBlur(blurEffect, false, lastScheduledBlurEffect)
             return
         } else if (SceneContainerFlag.isEnabled && lastScheduledBlurEffect == blurEffect) {
             logger.logSkipApplyBlur(blurEffect, false, lastScheduledBlurEffect)

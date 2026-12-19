@@ -78,6 +78,7 @@ class AviumMusicLockscreenController @Inject constructor(
     private var isDragging = false
     private var isVerticalDrag = false
     private var isDozing = false
+    private var lastAppliedBlurRadius = 0f
 
 
     private val touchListener = View.OnTouchListener { v, event ->
@@ -120,14 +121,18 @@ class AviumMusicLockscreenController @Inject constructor(
                         
                         val progress = (abs(dy) / (v.height * 0.5f)).coerceIn(0f, 1f)
                         val scale = 1f - progress * 0.1f
-                        val blurRadius = if (dy < 0) progress * 50f else 0f
+                        val rawBlur = if (dy < 0) progress * 50f else 0f
+                        val quantizedBlur = if (rawBlur < 1f) 0f else (kotlin.math.round(rawBlur / 2f) * 2f)
 
                         view.scaleX = scale
                         view.scaleY = scale
-                        if (dy < 0) {
-                            view.setRenderEffect(RenderEffect.createBlurEffect(blurRadius, blurRadius, Shader.TileMode.CLAMP))
-                        } else {
-                            view.setRenderEffect(null)
+                        if (quantizedBlur != lastAppliedBlurRadius) {
+                            lastAppliedBlurRadius = quantizedBlur
+                            if (quantizedBlur > 0f) {
+                                view.setRenderEffect(RenderEffect.createBlurEffect(quantizedBlur, quantizedBlur, Shader.TileMode.CLAMP))
+                            } else {
+                                view.setRenderEffect(null)
+                            }
                         }
                     } else {
                         vinylContainer.translationX = dx
@@ -227,6 +232,7 @@ class AviumMusicLockscreenController @Inject constructor(
             .setDuration(250) 
             .setInterpolator(DecelerateInterpolator())
             .withStartAction {
+                lastAppliedBlurRadius = 0f
                 view.setRenderEffect(null)
             }
             .withEndAction {
@@ -246,6 +252,7 @@ class AviumMusicLockscreenController @Inject constructor(
             .setDuration(300)
             .setInterpolator(DecelerateInterpolator())
             .withStartAction {
+                lastAppliedBlurRadius = 0f
                 view.setRenderEffect(null)
             }
             .start()

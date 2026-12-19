@@ -874,6 +874,7 @@ private fun addBatteryComposable(
 ) {
     val batteryComposeView =
         ComposeView(phoneStatusBarView.context).apply {
+            id = R.id.battery_composable_view
             setContent {
                 val height = dimensionResource(R.dimen.status_bar_composable_battery_icon_height)
                 val viewModel =

@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.events
 
+import com.android.systemui.privacy.PrivacyConfig.Companion.locationIndicatorsEnabled
 import android.os.Process
 import android.provider.DeviceConfig
 import android.view.Display

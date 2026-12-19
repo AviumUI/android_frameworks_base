@@ -302,6 +302,9 @@
     <item type="id" name="aod_promoted_notification_inflation_identity" />
 
     <!-- id for the composable battery meter (see UnifiedBattery.kt) -->
+    <!-- id for the composable battery view (see StatusBarRoot.kt) -->
+    <item type="id" name="battery_composable_view" />
+
     <item type="id" name="battery_meter_composable_view" />
 
     <!-- Used for animation guard tag to throttle number of reported logs. -->

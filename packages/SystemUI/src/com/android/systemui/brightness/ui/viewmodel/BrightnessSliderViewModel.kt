@@ -76,6 +76,9 @@ constructor(
     val currentBrightness by
         screenBrightnessInteractor.gammaBrightness.hydratedStateOf(initialValue)
 
+    val autoMode by
+        screenBrightnessInteractor.isAutoBrightnessEnabledFlow.hydratedStateOf(false)
+
     val maxBrightness = screenBrightnessInteractor.maxGammaBrightness
     val minBrightness = screenBrightnessInteractor.minGammaBrightness
 
@@ -125,9 +128,7 @@ constructor(
     }
 
     fun onIconClick() {
-        val token = if (autoMode) MSDLToken.SWITCH_OFF else MSDLToken.SWITCH_ON
         screenBrightnessInteractor.toggleBrightnessMode()
-        msdlPlayer.playToken(token)
     }
 
     fun setIsDragging(dragging: Boolean) {

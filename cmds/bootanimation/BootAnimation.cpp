@@ -595,12 +595,6 @@ ui::Size BootAnimation::getEffectiveResolution(const sp<IBinder>& displayToken,
     return result;
 }
 
-status_t BootAnimation::readyToRun() {
-    ATRACE_CALL();
-    mAssets.addDefaultAssets();
-    return initDisplaysAndSurfaces();
-}
-
 status_t BootAnimation::initDisplaysAndSurfaces() {
     std::vector<PhysicalDisplayId> displayIds = SurfaceComposerClient::getPhysicalDisplayIds();
     if (displayIds.empty()) {
@@ -1893,6 +1887,21 @@ bool BootAnimation::playAnimation(const Animation& animation) {
                         glUniform1f(mImageColorProgressLocation, colorProgress);
                     }
 
+                    // Center the animation without stretching when its dimensions differ from
+                    // the physical display (downscaling proportionally only if larger than screen).
+                    if (animation.width > 0 && animation.height > 0
+                            && display.width > 0 && display.height > 0) {
+                        const float scaleX = static_cast<float>(display.width) / animation.width;
+                        const float scaleY = static_cast<float>(display.height) / animation.height;
+                        const float scale = fminf(1.0f, fminf(scaleX, scaleY));
+                        const GLsizei vpW = std::max<GLsizei>(1, lroundf(animation.width * scale));
+                        const GLsizei vpH = std::max<GLsizei>(1, lroundf(animation.height * scale));
+                        const GLint vpX = (display.width - vpW) / 2;
+                        const GLint vpY = (display.height - vpH) / 2;
+                        glViewport(vpX, vpY, vpW, vpH);
+                        glScissor(vpX, vpY, vpW, vpH);
+                    }
+
                     // Use animation resolution for rendering even at hi-dpi display resolution
                     glUniform2f(mDisplaySizeLocation,
                                 static_cast<float>(animation.width),
@@ -1912,6 +1921,7 @@ bool BootAnimation::playAnimation(const Animation& animation) {
                     glEnable(GL_BLEND);
                     glDrawArrays(GL_TRIANGLES, 0, 6);
                     glDisable(GL_BLEND);
+                    projectSceneToWindow(display);
 
                     if (mClockEnabled && mTimeIsAccurate && validClock(part)) {
                         drawClock(animation.clockFont, part.clockPosX, part.clockPosY, display);

@@ -3276,7 +3276,7 @@ public final class PowerManagerService extends SystemService
             try {
                 Intent extTimeoutIntent = new Intent("org.avium.action.SCREEN_NEED_RELIGHT");
                 extTimeoutIntent.putExtra("state", 1);
-                mContext.sendBroadcast(extTimeoutIntent);
+                mContext.sendBroadcastAsUser(extTimeoutIntent, UserHandle.CURRENT);
             } catch (Exception e) {
                 Slog.e(TAG, "Failed to send SCREEN_NEED_RELIGHT broadcast", e);
             }

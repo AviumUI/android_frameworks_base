@@ -17,6 +17,7 @@
 package com.android.systemui.keyguard.ui.viewmodel
 
 import android.content.Context
+import android.os.SystemProperties
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import com.android.internal.graphics.ColorUtils
@@ -65,9 +66,14 @@ constructor(
      */
     val alpha: Float
         get() {
-            // Always apply lockscreen_behind_scrim_alpha. If applicable, apply an additional dim
-            // for AOD wallpapers.
-            val dimAmount = context.resources.getFloat(R.dimen.lockscreen_behind_scrim_alpha)
+            // Always apply lockscreen_behind_scrim_alpha unless user disabled lockscreen dimming.
+            // If applicable, still apply an additional dim for AOD wallpapers.
+            val dimAmount =
+                if (SystemProperties.getBoolean("persist.avium.lockscreendim", false)) {
+                    0f
+                } else {
+                    context.resources.getFloat(R.dimen.lockscreen_behind_scrim_alpha)
+                }
             return ColorUtils.compositeAlpha(
                     (255 * aodDimInteractor.wallpaperDimAmount).toInt(),
                     (255 * dimAmount).toInt(),

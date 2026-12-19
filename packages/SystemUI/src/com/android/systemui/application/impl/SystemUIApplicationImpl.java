@@ -70,6 +70,9 @@ import com.airbnb.lottie.LottieConfig;
 
 import kotlin.coroutines.CoroutineContext;
 
+import com.airbnb.lottie.Lottie;
+import com.airbnb.lottie.LottieConfig;
+
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayDeque;
 import java.util.Comparator;
@@ -133,6 +136,7 @@ public class SystemUIApplicationImpl extends SystemUIApplication implements
     @Override
     public void onCreate() {
         super.onCreate();
+        org.avium.systemui.lockscreen.util.CustomLockscreenSettings.initialize(this);
         Log.v(TAG, "SystemUIApplication created.");
         // This line is used to setup Dagger's dependency injection and should be kept at the
         // top of this method.

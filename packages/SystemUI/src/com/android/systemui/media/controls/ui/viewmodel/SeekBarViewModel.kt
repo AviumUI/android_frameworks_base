@@ -102,7 +102,7 @@ constructor(
             seekAvailable = false,
             playing = false,
             scrubbing = false,
-            enableSquiggle = false,
+            enableSquiggle = true,
             elapsedTime = null,
             duration = 0,
             listening = false,
@@ -275,7 +275,7 @@ constructor(
                 playbackState?.state ?: PlaybackState.STATE_NONE
             )
         val enableSquiggle = Settings.Secure.getIntForUser(context.getContentResolver(),
-                Settings.Secure.SHOW_MEDIA_SQUIGGLE_ANIMATION, 0, UserHandle.USER_CURRENT) != 0
+                Settings.Secure.SHOW_MEDIA_SQUIGGLE_ANIMATION, 1, UserHandle.USER_CURRENT) != 0
         _data = Progress(enabled, seekAvailable, playing, scrubbing, position, duration, listening,
                 enableSquiggle)
         // No need to update since we just set the progress info

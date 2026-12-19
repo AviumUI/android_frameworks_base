@@ -58,6 +58,7 @@ import com.android.systemui.res.R
 import com.android.systemui.shade.ShadeDisplayAware
 import dagger.Lazy
 import javax.inject.Inject
+import org.avium.systemui.lockscreen.CustomLockscreenRepository
 
 @SysUISingleton
 /** Provides default clock regions, if not overridden by the clock itself */
@@ -68,6 +69,7 @@ constructor(
     private val keyguardClockViewModel: KeyguardClockViewModel,
     private val keyguardSmartspaceViewModel: KeyguardSmartspaceViewModel,
     private val deviceEntryInteractor: Lazy<DeviceEntryInteractor>,
+    private val customLockscreenRepository: CustomLockscreenRepository,
 ) : LockscreenElementProvider {
     override val elements: List<LockscreenElement> by lazy {
         listOf(SmallClockRegionElement(), LargeClockRegionElement())
@@ -80,6 +82,11 @@ constructor(
 
         @Composable
         override fun LockscreenScope<ElementContentScope>.LockscreenElement() {
+            val isCustomLockscreenEnabled: Boolean by
+                customLockscreenRepository.isEnabled.collectAsStateWithLifecycle()
+            if (isCustomLockscreenEnabled) {
+                return
+            }
             val shouldDateWeatherBeBelowSmallClock: Boolean by
                 keyguardClockViewModel.shouldDateWeatherBeBelowSmallClock
                     .collectAsStateWithLifecycle()
@@ -138,6 +145,11 @@ constructor(
 
         @Composable
         override fun LockscreenScope<ElementContentScope>.LockscreenElement() {
+            val isCustomLockscreenEnabled: Boolean by
+                customLockscreenRepository.isEnabled.collectAsStateWithLifecycle()
+            if (isCustomLockscreenEnabled) {
+                return
+            }
             val shouldDateWeatherBeBelowLargeClock: Boolean by
                 keyguardClockViewModel.shouldDateWeatherBeBelowLargeClock
                     .collectAsStateWithLifecycle()

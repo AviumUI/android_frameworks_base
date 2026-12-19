@@ -127,6 +127,8 @@ import com.android.server.dataleakprevention.DataLeakPreventionManagerInternal;
 import com.android.server.uri.UriGrantsManagerInternal;
 import com.android.server.wm.WindowManagerInternal;
 
+import org.avium.server.clipboard.ClipboardAccessHook;
+
 import java.io.FileDescriptor;
 import java.io.PrintWriter;
 import java.util.HashSet;
@@ -227,12 +229,11 @@ public class ClipboardService extends SystemService {
      * Ext add
      * Add exthmuseful allow to read clipboard
      */
-    private static final String EXTHM_USEFUL_PACKAGE = "org.avium.exthmuseful";
+    private static final String EXTHM_USEFUL_PACKAGE = "org.avium.aviumuseful";
 
-    // Avium: secure clipboard update broadcast
+    // Avium: secure clipboard update broadcast targeted at Avium Flash Note
     private static final String ACTION_CLIPBOARD_LISTEN = "org.avium.CLIPBOARD_LISTEN";
-    private static final String PERM_RECEIVE_CLIPBOARD_LISTEN =
-        "org.avium.permission.RECEIVE_CLIPBOARD_LISTEN";
+    private static final String FLASH_NOTE_PACKAGE = "id.avium.aviumnotes";
 
     /**
      * Instantiates the clipboard.
@@ -661,19 +662,18 @@ public class ClipboardService extends SystemService {
                     ClipboardManager.DEVICE_CONFIG_DEFAULT_SHOW_ACCESS_NOTIFICATIONS) ? 1 : 0;
         }
 
-        //Ext add (secured): only receivers with signature permission can get this broadcast
+        // Ext add (secured): target Flash Note package directly; action is protected-broadcast
         private void sendClipboardUpdateBroadcast(@UserIdInt int userId) {
             final Intent intent = new Intent(ACTION_CLIPBOARD_LISTEN);
+            intent.setPackage(FLASH_NOTE_PACKAGE);
             intent.addFlags(Intent.FLAG_RECEIVER_INCLUDE_BACKGROUND);
             final long ident = Binder.clearCallingIdentity();
             try {
-                // Require platform-defined signature permission to receive
                 ClipboardService.this.getContext().sendBroadcastAsUser(
-                        intent, UserHandle.of(userId), PERM_RECEIVE_CLIPBOARD_LISTEN);
+                        intent, UserHandle.of(userId));
             } finally {
                 Binder.restoreCallingIdentity(ident);
             }
-            //Slog.d("AviumClipoard", "sendClipboardUpdateBroadcast userId: " + userId);
         }
 
         private void checkAndSetPrimaryClip(
@@ -1413,7 +1413,8 @@ public class ClipboardService extends SystemService {
                             li.mAttributionTag,
                             li.mUid,
                             UserHandle.getUserId(li.mUid),
-                            clipboard.deviceId)) {
+                            clipboard.deviceId,
+                            /* shouldNoteOp= */ false)) {
                         clipboard.primaryClipListeners.getBroadcastItem(i)
                                 .dispatchPrimaryClipChanged();
                     }
@@ -1755,7 +1756,13 @@ public class ClipboardService extends SystemService {
             appOpsResult = mAppOps.checkOp(op, uid, callingPackage);
         }
 
-        return appOpsResult == AppOpsManager.MODE_ALLOWED;
+        if (appOpsResult != AppOpsManager.MODE_ALLOWED) {
+            return false;
+        }
+        return ClipboardAccessHook.checkAccess(
+                op, callingPackage, uid, userId, shouldNoteOp,
+                isDefaultDeviceAndUidFocused(intendingDeviceId, uid)
+                        || isVirtualDeviceAndUidFocused(intendingDeviceId, uid));
     }
 
     private boolean isDefaultDeviceAndUidFocused(int intendingDeviceId, int uid) {
@@ -1825,6 +1832,9 @@ public class ClipboardService extends SystemService {
     private boolean showAccessNotificationLocked(String callingPackage, int uid,
             @UserIdInt int userId, Clipboard clipboard, int accessDeviceId, int flags) {
         if (clipboard.primaryClip == null) {
+            return false;
+        }
+        if (ClipboardAccessHook.shouldSuppressAospNotification(callingPackage, uid, userId)) {
             return false;
         }
         if (flags != 0) {

@@ -16,21 +16,16 @@
 
 package org.avium.systemui.lockscreen.type.mediablur;
 
+import android.app.WallpaperManager;
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.ParcelFileDescriptor;
-import android.renderscript.Allocation;
-import android.renderscript.Element;
-import android.renderscript.RenderScript;
-import android.renderscript.ScriptIntrinsicBlur;
-import android.app.WallpaperManager;
-import android.util.Log;
 
 import java.io.FileDescriptor;
-import android.graphics.BitmapFactory;
 
 public class BlurUtils {
 
@@ -41,49 +36,231 @@ public class BlurUtils {
             return null;
         }
 
-        float scale = 0.25f; 
-        int width = Math.round(image.getWidth() * scale);
-        int height = Math.round(image.getHeight() * scale);
-        
-        if (width == 0 || height == 0) return null;
+        float scale = 0.25f;
+        int width = Math.max(1, Math.round(image.getWidth() * scale));
+        int height = Math.max(1, Math.round(image.getHeight() * scale));
 
-        Bitmap inputBitmap = Bitmap.createScaledBitmap(image, width, height, false);
-        Bitmap outputBitmap = Bitmap.createBitmap(inputBitmap);
+        Bitmap scaled = Bitmap.createScaledBitmap(image, width, height, true);
+        int radius = Math.max(1, Math.min(25, Math.round(blurRadius)));
+        Bitmap blurred = stackBlur(scaled, radius);
+        if (scaled != image && scaled != blurred && !scaled.isRecycled()) {
+            scaled.recycle();
+        }
+        return blurred;
+    }
 
-        RenderScript rs = null;
-        try {
-            rs = RenderScript.create(context);
-            ScriptIntrinsicBlur script = ScriptIntrinsicBlur.create(rs, Element.U8_4(rs));
-            Allocation inAlloc = Allocation.createFromBitmap(rs, inputBitmap);
-            Allocation outAlloc = Allocation.createFromBitmap(rs, outputBitmap);
-            
-            script.setRadius(blurRadius > 25f ? 25f : blurRadius);
-            
-            script.setInput(inAlloc);
-            script.forEach(outAlloc);
-            outAlloc.copyTo(outputBitmap);
-        } finally {
-            if (rs != null) {
-                rs.destroy();
+    /**
+     * Fast O(W*H) separable StackBlur replacing deprecated RenderScript ScriptIntrinsicBlur.
+     * Avoids RenderScript context creation/teardown overhead and GPU stalls on background threads.
+     */
+    public static Bitmap stackBlur(Bitmap source, int radius) {
+        if (source == null || source.isRecycled()) {
+            return null;
+        }
+        Bitmap bitmap = source.getConfig() == Bitmap.Config.ARGB_8888 && source.isMutable()
+                ? source.copy(Bitmap.Config.ARGB_8888, true)
+                : source.copy(Bitmap.Config.ARGB_8888, true);
+        if (bitmap == null) {
+            return null;
+        }
+        if (radius < 1) {
+            return bitmap;
+        }
+
+        final int w = bitmap.getWidth();
+        final int h = bitmap.getHeight();
+        final int[] pix = new int[w * h];
+        bitmap.getPixels(pix, 0, w, 0, 0, w, h);
+
+        final int wm = w - 1;
+        final int hm = h - 1;
+        final int wh = w * h;
+        final int div = radius + radius + 1;
+
+        final int[] r = new int[wh];
+        final int[] g = new int[wh];
+        final int[] b = new int[wh];
+        final int[] vmin = new int[Math.max(w, h)];
+
+        int divsum = (div + 1) >> 1;
+        divsum *= divsum;
+        final int[] dv = new int[256 * divsum];
+        for (int i = 0; i < 256 * divsum; i++) {
+            dv[i] = i / divsum;
+        }
+
+        int yw = 0;
+        int yi = 0;
+        final int[][] stack = new int[div][3];
+        final int r1 = radius + 1;
+
+        for (int y = 0; y < h; y++) {
+            int rinsum = 0, ginsum = 0, binsum = 0;
+            int routsum = 0, goutsum = 0, boutsum = 0;
+            int rsum = 0, gsum = 0, bsum = 0;
+
+            for (int i = -radius; i <= radius; i++) {
+                int p = pix[yi + Math.min(wm, Math.max(i, 0))];
+                int[] sir = stack[i + radius];
+                sir[0] = (p & 0xff0000) >> 16;
+                sir[1] = (p & 0x00ff00) >> 8;
+                sir[2] = (p & 0x0000ff);
+                int rbs = r1 - Math.abs(i);
+                rsum += sir[0] * rbs;
+                gsum += sir[1] * rbs;
+                bsum += sir[2] * rbs;
+                if (i > 0) {
+                    rinsum += sir[0];
+                    ginsum += sir[1];
+                    binsum += sir[2];
+                } else {
+                    routsum += sir[0];
+                    goutsum += sir[1];
+                    boutsum += sir[2];
+                }
+            }
+            int stackpointer = radius;
+
+            for (int x = 0; x < w; x++) {
+                r[yi] = dv[rsum];
+                g[yi] = dv[gsum];
+                b[yi] = dv[bsum];
+
+                rsum -= routsum;
+                gsum -= goutsum;
+                bsum -= boutsum;
+
+                int stackstart = stackpointer - radius + div;
+                int[] sir = stack[stackstart % div];
+
+                routsum -= sir[0];
+                goutsum -= sir[1];
+                boutsum -= sir[2];
+
+                if (y == 0) {
+                    vmin[x] = Math.min(x + radius + 1, wm);
+                }
+                int p = pix[yw + vmin[x]];
+
+                sir[0] = (p & 0xff0000) >> 16;
+                sir[1] = (p & 0x00ff00) >> 8;
+                sir[2] = (p & 0x0000ff);
+
+                rinsum += sir[0];
+                ginsum += sir[1];
+                binsum += sir[2];
+
+                rsum += rinsum;
+                gsum += ginsum;
+                bsum += binsum;
+
+                stackpointer = (stackpointer + 1) % div;
+                sir = stack[stackpointer % div];
+
+                routsum += sir[0];
+                goutsum += sir[1];
+                boutsum += sir[2];
+
+                rinsum -= sir[0];
+                ginsum -= sir[1];
+                binsum -= sir[2];
+
+                yi++;
+            }
+            yw += w;
+        }
+
+        for (int x = 0; x < w; x++) {
+            int rinsum = 0, ginsum = 0, binsum = 0;
+            int routsum = 0, goutsum = 0, boutsum = 0;
+            int rsum = 0, gsum = 0, bsum = 0;
+            int yp = -radius * w;
+            for (int i = -radius; i <= radius; i++) {
+                yi = Math.max(0, yp) + x;
+                int[] sir = stack[i + radius];
+                sir[0] = r[yi];
+                sir[1] = g[yi];
+                sir[2] = b[yi];
+
+                int rbs = r1 - Math.abs(i);
+                rsum += r[yi] * rbs;
+                gsum += g[yi] * rbs;
+                bsum += b[yi] * rbs;
+
+                if (i > 0) {
+                    rinsum += sir[0];
+                    ginsum += sir[1];
+                    binsum += sir[2];
+                } else {
+                    routsum += sir[0];
+                    goutsum += sir[1];
+                    boutsum += sir[2];
+                }
+
+                if (i < hm) {
+                    yp += w;
+                }
+            }
+            yi = x;
+            int stackpointer = radius;
+            for (int y = 0; y < h; y++) {
+                pix[yi] = (0xff000000 & pix[yi]) | (dv[rsum] << 16) | (dv[gsum] << 8) | dv[bsum];
+
+                rsum -= routsum;
+                gsum -= goutsum;
+                bsum -= boutsum;
+
+                int stackstart = stackpointer - radius + div;
+                int[] sir = stack[stackstart % div];
+
+                routsum -= sir[0];
+                goutsum -= sir[1];
+                boutsum -= sir[2];
+
+                if (x == 0) {
+                    vmin[y] = Math.min(y + r1, hm) * w;
+                }
+                int p = x + vmin[y];
+
+                sir[0] = r[p];
+                sir[1] = g[p];
+                sir[2] = b[p];
+
+                rinsum += sir[0];
+                ginsum += sir[1];
+                binsum += sir[2];
+
+                rsum += rinsum;
+                gsum += ginsum;
+                bsum += binsum;
+
+                stackpointer = (stackpointer + 1) % div;
+                sir = stack[stackpointer];
+
+                routsum += sir[0];
+                goutsum += sir[1];
+                boutsum += sir[2];
+
+                rinsum -= sir[0];
+                ginsum -= sir[1];
+                binsum -= sir[2];
+
+                yi += w;
             }
         }
-        
-        inputBitmap.recycle(); 
 
-        return outputBitmap;
+        bitmap.setPixels(pix, 0, w, 0, 0, w, h);
+        return bitmap;
     }
 
     public static Bitmap getLockscreenWallpaper(Context context) {
         WallpaperManager wallpaperManager = WallpaperManager.getInstance(context);
-        try {
-            ParcelFileDescriptor pfd = wallpaperManager.getWallpaperFile(WallpaperManager.FLAG_LOCK);
+        try (ParcelFileDescriptor pfd = wallpaperManager.getWallpaperFile(WallpaperManager.FLAG_LOCK)) {
             if (pfd != null) {
                 FileDescriptor fd = pfd.getFileDescriptor();
                 BitmapFactory.Options options = new BitmapFactory.Options();
                 options.inSampleSize = 2;
-                Bitmap wallpaperBitmap = BitmapFactory.decodeFileDescriptor(fd, null, options);
-                pfd.close();
-                return wallpaperBitmap;
+                return BitmapFactory.decodeFileDescriptor(fd, null, options);
             }
         } catch (Exception e) {
             //ntd
@@ -93,7 +270,7 @@ public class BlurUtils {
             Drawable wallpaperDrawable = wallpaperManager.getDrawable();
             if (wallpaperDrawable instanceof BitmapDrawable) {
                 return ((BitmapDrawable) wallpaperDrawable).getBitmap();
-            } else {
+            } else if (wallpaperDrawable != null) {
                 int width = wallpaperDrawable.getIntrinsicWidth();
                 int height = wallpaperDrawable.getIntrinsicHeight();
                 Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);

@@ -43,6 +43,8 @@ import androidx.annotation.Nullable;
 
 import com.android.packageinstaller.v2.ui.InstallLaunch;
 
+import org.avium.packageinstaller.InstallSourceFileUtil;
+
 import java.util.Arrays;
 
 /**
@@ -68,14 +70,24 @@ public class InstallStart extends Activity {
             return;
         }
 
+        final Intent incomingIntent = getIntent();
+        if (incomingIntent != null) {
+            InstallSourceFileUtil.stripUntrustedExtras(incomingIntent);
+        }
+
         if (PackageUtil.isVersionTwoEnabled(this)) {
-            Intent piaV2 = new Intent(getIntent());
+            Intent piaV2 = new Intent(incomingIntent);
+            InstallSourceFileUtil.stripUntrustedExtras(piaV2);
+            InstallSourceFileUtil.putOriginalPackageUri(piaV2, piaV2.getData());
             piaV2.putExtra(InstallLaunch.EXTRA_CALLING_PKG_NAME, getLaunchedFromPackage());
             piaV2.putExtra(InstallLaunch.EXTRA_CALLING_PKG_UID, getLaunchedFromUid());
             piaV2.setClass(this, InstallLaunch.class);
             int flags = Intent.FLAG_ACTIVITY_FORWARD_RESULT;
             if ((piaV2.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
                 flags = flags | Intent.FLAG_GRANT_READ_URI_PERMISSION;
+            }
+            if ((piaV2.getFlags() & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0) {
+                flags = flags | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
             }
 
             piaV2.setFlags(flags);
@@ -230,6 +242,9 @@ public class InstallStart extends Activity {
         Intent nextActivity = new Intent(intent);
         nextActivity.setFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT
                 | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        if ((intent.getFlags() & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0) {
+            nextActivity.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        }
 
         // The the installation source as the nextActivity thinks this activity is the source, hence
         // set the originating UID and sourceInfo explicitly
@@ -272,6 +287,8 @@ public class InstallStart extends Activity {
 
         android.util.Log.d(TAG, "nextActivity = " + nextActivity);
         if (nextActivity != null) {
+            InstallSourceFileUtil.stripUntrustedExtras(nextActivity);
+            InstallSourceFileUtil.putOriginalPackageUri(nextActivity, intent.getData());
             try {
                 startActivity(nextActivity);
             } catch (SecurityException e) {

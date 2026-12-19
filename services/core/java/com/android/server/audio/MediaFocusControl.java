@@ -545,9 +545,7 @@ public class MediaFocusControl implements PlayerFocusEnforcer {
 
                 mFocusStack.pop();
                 // is there a new focus owner?
-                if (!mFocusStack.isEmpty()) {
-                    mFocusStack.peek().handleFocusGain(AudioManager.AUDIOFOCUS_GAIN);
-                }
+                notifyTopOfAudioFocusStack();
             } else {
                 // focus loss if for another entry that's not at the top of the stack,
                 // just remove it from the stack and make it lose focus
@@ -643,7 +641,11 @@ public class MediaFocusControl implements PlayerFocusEnforcer {
                 }
             } else {
                 for (FocusRequester multifr : mMultiAudioFocusList) {
-                    if (isLockedFocusOwner(multifr)) {
+                    // Ordinary multi-focus owners live outside the focus stack. Restore them
+                    // once all transient owners have left, including after binder death.
+                    if ((mFocusStack.empty()
+                            && multifr.toAudioFocusInfo().isLossReceivedTransient())
+                            || isLockedFocusOwner(multifr)) {
                         multifr.handleFocusGain(AudioManager.AUDIOFOCUS_GAIN);
                     }
                 }
@@ -1607,7 +1609,7 @@ public class MediaFocusControl implements PlayerFocusEnforcer {
                     boolean needAdd = true;
                     if (!mMultiAudioFocusList.isEmpty()) {
                         for (FocusRequester multifr : mMultiAudioFocusList) {
-                            if (multifr.getClientUid() == Binder.getCallingUid()) {
+                            if (multifr.getClientUid() == uid) {
                                 needAdd = false;
                                 break;
                             }
@@ -1825,20 +1827,51 @@ public class MediaFocusControl implements PlayerFocusEnforcer {
     }
 
     public void updateMultiAudioFocus(boolean enabled) {
-        Slog.d(TAG, "updateMultiAudioFocus( " + enabled + " )");
         synchronized (mAudioFocusLock) {
-            mMultiAudioFocusEnabled = enabled;
-            if (!mFocusStack.isEmpty()) {
-                FocusRequester fr = mFocusStack.peek();
-                fr.handleFocusLoss(AudioManager.AUDIOFOCUS_LOSS, null, false);
+            if (mMultiAudioFocusEnabled == enabled) {
+                return;
             }
-            if (!enabled) {
-                if (!mMultiAudioFocusList.isEmpty()) {
-                    for (FocusRequester multifr : mMultiAudioFocusList) {
-                        multifr.handleFocusLoss(AudioManager.AUDIOFOCUS_LOSS, null, false);
+            Slog.d(TAG, "updateMultiAudioFocus( " + enabled + " )");
+            mMultiAudioFocusEnabled = enabled;
+            if (enabled) {
+                if (!mFocusStack.isEmpty()) {
+                    Iterator<FocusRequester> stackIterator = mFocusStack.iterator();
+                    while (stackIterator.hasNext()) {
+                        FocusRequester fr = stackIterator.next();
+                        if (fr.getGainRequest() == AudioManager.AUDIOFOCUS_GAIN
+                                && !isLockedFocusOwner(fr)) {
+                            stackIterator.remove();
+                            boolean alreadyPresent = false;
+                            for (FocusRequester multifr : mMultiAudioFocusList) {
+                                if (multifr.getClientUid() == fr.getClientUid()) {
+                                    alreadyPresent = true;
+                                    break;
+                                }
+                            }
+                            if (!alreadyPresent) {
+                                mMultiAudioFocusList.add(fr);
+                            } else {
+                                fr.handleFocusLoss(AudioManager.AUDIOFOCUS_LOSS, null, false);
+                                fr.release();
+                            }
+                        }
                     }
-                    mMultiAudioFocusList.clear();
                 }
+            } else if (!mMultiAudioFocusList.isEmpty()) {
+                final int lastIndex = mMultiAudioFocusList.size() - 1;
+                for (int i = 0; i < lastIndex; i++) {
+                    FocusRequester multifr = mMultiAudioFocusList.get(i);
+                    multifr.handleFocusLoss(AudioManager.AUDIOFOCUS_LOSS, null, false);
+                    multifr.release();
+                }
+                FocusRequester lastFr = mMultiAudioFocusList.get(lastIndex);
+                if (mFocusStack.isEmpty()) {
+                    mFocusStack.push(lastFr);
+                } else {
+                    lastFr.handleFocusLoss(AudioManager.AUDIOFOCUS_LOSS, null, false);
+                    lastFr.release();
+                }
+                mMultiAudioFocusList.clear();
             }
         }
     }

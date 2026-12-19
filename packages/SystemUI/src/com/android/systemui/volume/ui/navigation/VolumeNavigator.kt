@@ -18,7 +18,9 @@ package com.android.systemui.volume.ui.navigation
 
 import android.app.Dialog
 import android.content.Intent
+import android.os.UserHandle
 import android.provider.Settings
+import android.util.Log
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -100,7 +102,33 @@ constructor(
                 )
             VolumePanelRoute.SYSTEM_UI_VOLUME_PANEL ->
                 volumePanelDialogManager.create(aboveStatusBar = true, view = null)
+            VolumePanelRoute.APP_VOLUME_PANEL -> showAppVolumePanel()
         }
+    }
+
+    private fun showAppVolumePanel() {
+        val serviceIntent =
+            Intent(Settings.Panel.ACTION_APP_VOLUME)
+                .setClassName(
+                    "com.android.settings",
+                    "com.android.settings.media.AppVolumePanelService",
+                )
+        try {
+            if (
+                dialogFactory.applicationContext.startServiceAsUser(
+                    serviceIntent,
+                    UserHandle.CURRENT,
+                ) != null
+            ) {
+                return
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to start AppVolumePanelService, falling back to activity", e)
+        }
+        activityStarter.startActivity(
+            /* intent= */ Intent(Settings.Panel.ACTION_APP_VOLUME),
+            /* dismissShade= */ true,
+        )
     }
 
     private fun showNewVolumePanel() {
@@ -130,5 +158,9 @@ constructor(
             theme = R.style.Theme_SystemUI_BottomSheet_VolumePanel,
             containerColorProvider = { MaterialTheme.colorScheme.surface },
         )
+    }
+
+    private companion object {
+        const val TAG = "VolumeNavigator"
     }
 }

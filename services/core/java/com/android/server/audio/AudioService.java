@@ -1330,6 +1330,7 @@ public class AudioService extends IAudioService.Stub
 
     // The main default MediaFocusControl. Associated to the null focus environment token.
     private final MediaFocusControl mMediaFocusControl;
+    private final AppVolumeKeyController mAppVolumeKeyController;
 
     // Lock for synchronizing access to the focus environments map
     private final Object mFocusEnvironmentsLock = new Object();
@@ -1843,6 +1844,9 @@ public class AudioService extends IAudioService.Stub
         mPlaybackMonitor.registerPlaybackCallback(mPlaybackActivityMonitor, true);
 
         mMediaFocusControl = new MediaFocusControl(mPlaybackMonitor, isMultiFocus());
+        mAppVolumeKeyController = new AppVolumeKeyController(
+                mContext, mSettings, mPlaybackMonitor);
+        mAppVolumeKeyController.refreshSettings(mContentResolver);
 
         readAndSetLowRamDevice();
 
@@ -1903,7 +1907,7 @@ public class AudioService extends IAudioService.Stub
                 audioFocusDesktop() && mContext.getResources().getBoolean(
                         com.android.internal.R.bool.config_multi_audio_focus_enabled_default);
         return mSettings.getSystemIntForUser(cr, Settings.System.MULTI_AUDIO_FOCUS_ENABLED,
-                multiAudioFocusEnabledDefault ? 1 : 0, cr.getUserId()) != 0;
+                multiAudioFocusEnabledDefault ? 1 : 0, UserHandle.USER_CURRENT) != 0;
     }
 
     private void initVolumeStreamStates() {
@@ -3700,6 +3704,13 @@ public class AudioService extends IAudioService.Stub
 
         updateMasterBalance(cr);
 
+        if (mMediaFocusControl != null) {
+            mMediaFocusControl.updateMultiAudioFocus(isMultiFocus());
+        }
+        if (mAppVolumeKeyController != null) {
+            mAppVolumeKeyController.refreshSettings(cr);
+        }
+
         // Each stream will read its own persisted settings
 
         // Broadcast the sticky intents
@@ -4554,6 +4565,22 @@ public class AudioService extends IAudioService.Stub
         // validate calling package and app op
         if (!checkNoteAppOp(
                 STREAM_VOLUME_OPS[streamTypeAlias], currentUid, callingPackage, attributionTag)) {
+            return;
+        }
+
+        final int restrictionUserId = UserHandle.getUserId(currentUid);
+        final boolean disallowAdjustVolume = mUserManagerInternal != null
+                && mUserManagerInternal.getUserRestriction(
+                        restrictionUserId, UserManager.DISALLOW_ADJUST_VOLUME);
+        final boolean disallowUnmuteDevice = mUserManagerInternal != null
+                && mUserManagerInternal.getUserRestriction(
+                        restrictionUserId, UserManager.DISALLOW_UNMUTE_DEVICE);
+        final boolean isUnmuteOrRaise = direction == AudioManager.ADJUST_RAISE
+                || direction == AudioManager.ADJUST_UNMUTE
+                || direction == AudioManager.ADJUST_TOGGLE_MUTE;
+        if (!disallowAdjustVolume && !(disallowUnmuteDevice && isUnmuteOrRaise)
+                && mAppVolumeKeyController.maybeAdjustAppVolumeForKey(
+                        streamTypeAlias, direction, flags, uid, pid, mVolumeController)) {
             return;
         }
 
@@ -6457,6 +6484,21 @@ public class AudioService extends IAudioService.Stub
         }
 
         return true;
+    }
+
+    @Override
+    @android.annotation.EnforcePermission(MODIFY_AUDIO_ROUTING)
+    public void setVolumeControlApp(@Nullable String packageName) {
+        super.setVolumeControlApp_enforcePermission();
+        mAppVolumeKeyController.setVolumeControlApp(packageName);
+    }
+
+    @Override
+    @Nullable
+    @android.annotation.EnforcePermission(MODIFY_AUDIO_ROUTING)
+    public String getVolumeControlApp() {
+        super.getVolumeControlApp_enforcePermission();
+        return mAppVolumeKeyController.getVolumeControlApp();
     }
 
     /** @see AudioManager#forceVolumeControlStream(int) */
@@ -12628,6 +12670,8 @@ public class AudioService extends IAudioService.Stub
                     Settings.System.MASTER_MONO), false, this, UserHandle.USER_ALL);
             mContentResolver.registerContentObserver(Settings.System.getUriFor(
                     Settings.System.MASTER_BALANCE), false, this, UserHandle.USER_ALL);
+            mContentResolver.registerContentObserver(Settings.System.getUriFor(
+                    Settings.System.MULTI_AUDIO_FOCUS_ENABLED), false, this, UserHandle.USER_ALL);
 
             mEncodedSurroundMode = mSettings.getGlobalInt(
                     mContentResolver, Settings.Global.ENCODED_SURROUND_OUTPUT,
@@ -12641,12 +12685,12 @@ public class AudioService extends IAudioService.Stub
 
             mContentResolver.registerContentObserver(Settings.Secure.getUriFor(
                     Settings.Secure.VOICE_INTERACTION_SERVICE), false, this);
-
             if (mShowNotificationSoundPreference) {
                 mContentResolver.registerContentObserver(Settings.System.getUriFor(
                         Settings.System.NOTIFICATION_SOUND_ENABLED),
                         false, this, UserHandle.USER_ALL);
             }
+            mAppVolumeKeyController.registerSettingsObserver(mContentResolver, this);
         }
 
         @Override
@@ -12667,6 +12711,9 @@ public class AudioService extends IAudioService.Stub
                 readDockAudioSettings(mContentResolver);
                 updateMasterMono(mContentResolver);
                 updateMasterBalance(mContentResolver);
+                if (mMediaFocusControl != null) {
+                    mMediaFocusControl.updateMultiAudioFocus(isMultiFocus());
+                }
                 if (mShowNotificationSoundPreference) {
                     boolean enabled = mSettings.getSystemIntForUser(mContentResolver,
                             Settings.System.NOTIFICATION_SOUND_ENABLED,
@@ -12676,6 +12723,7 @@ public class AudioService extends IAudioService.Stub
                             "NotificationSoundSetting");
                 }
             }
+            mAppVolumeKeyController.refreshSettings(mContentResolver);
 
             synchronized (mSurroundLock) {
                 updateEncodedSurroundOutput();
@@ -15330,6 +15378,9 @@ public class AudioService extends IAudioService.Stub
         }
 
         mVolumeController.setVisible(visible);
+        if (!visible) {
+            mAppVolumeKeyController.onVolumeControllerHidden();
+        }
         if (DEBUG_VOL) Slog.d(TAG, "Volume controller visible: " + visible);
     }
 
@@ -17538,7 +17589,7 @@ public class AudioService extends IAudioService.Stub
             if (mafEnabled != enabled) {
                 final ContentResolver cr = mContext.getContentResolver();
                 mSettings.putSystemIntForUser(cr, Settings.System.MULTI_AUDIO_FOCUS_ENABLED,
-                        enabled ? 1 : 0, cr.getUserId());
+                        enabled ? 1 : 0, UserHandle.USER_CURRENT);
 
                 mMediaFocusControl.updateMultiAudioFocus(enabled);
                 if (!enabled) {

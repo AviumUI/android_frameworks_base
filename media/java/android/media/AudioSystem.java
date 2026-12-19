@@ -2593,6 +2593,15 @@ public class AudioSystem
     @RequiresPermission(android.Manifest.permission.MODIFY_AUDIO_SETTINGS)
     public static native int setMasterBalance(float balance);
 
+    @Hide
+    public static native int setAppVolume(@NonNull String packageName, float volume);
+
+    @Hide
+    public static native int setAppMute(@NonNull String packageName, boolean mute);
+
+    @Hide
+    public static native int listAppVolumes(ArrayList<AppVolume> volumes);
+
     // helpers for android.media.AudioManager.getProperty(), see description there for meaning
 
     @Hide

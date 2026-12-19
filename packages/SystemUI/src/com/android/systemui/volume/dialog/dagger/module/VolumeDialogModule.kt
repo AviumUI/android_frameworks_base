@@ -17,6 +17,7 @@
 package com.android.systemui.volume.dialog.dagger.module
 
 import com.android.systemui.volume.dialog.appvolume.ui.binder.VolumeDialogAppVolumeButtonViewBinder
+import com.android.systemui.volume.dialog.appvolume.ui.binder.VolumeDialogAppVolumeDrawerViewBinder
 import com.android.systemui.volume.dialog.captions.ui.binder.VolumeDialogCaptionsButtonViewBinder
 import com.android.systemui.volume.dialog.dagger.scope.VolumeDialog
 import com.android.systemui.volume.dialog.ringer.data.repository.VolumeDialogRingerFeedbackRepository
@@ -49,6 +50,7 @@ interface VolumeDialogModule {
             settingsButtonViewBinder: VolumeDialogSettingsButtonViewBinder,
             captionsButtonViewBinder: VolumeDialogCaptionsButtonViewBinder,
             appVolumeButtonViewBinder: VolumeDialogAppVolumeButtonViewBinder,
+            appVolumeDrawerViewBinder: VolumeDialogAppVolumeDrawerViewBinder,
         ): List<ViewBinder> =
             listOf(
                 slidersViewBinder,
@@ -56,6 +58,7 @@ interface VolumeDialogModule {
                 settingsButtonViewBinder,
                 captionsButtonViewBinder,
                 appVolumeButtonViewBinder,
+                appVolumeDrawerViewBinder,
             )
     }
 }

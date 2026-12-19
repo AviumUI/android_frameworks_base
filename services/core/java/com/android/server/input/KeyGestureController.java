@@ -325,11 +325,9 @@ public final class KeyGestureController {
         mSettingsObserver = new SettingsObserver(mHandler);
         mAppLaunchShortcutManager = new AppLaunchShortcutManager(mContext);
         mInputGestureManager = new InputGestureManager(mContext);
-        mSwipeToScreenshot = new SwipeToScreenshotListener(mContext, () -> 
+        mSwipeToScreenshot = new SwipeToScreenshotListener(mContext, () ->
             mHandler.sendMessage(mHandler.obtainMessage(MSG_SCREENSHOT_SHORTCUT,
-                    new TakeScreenshotData(SCREENSHOT_KEY_OTHER,
-                            WindowManager.TAKE_SCREENSHOT_FULLSCREEN,
-                            DEFAULT_DISPLAY)))
+                    SCREENSHOT_KEY_OTHER, DEFAULT_DISPLAY))
         );
         mAccessibilityShortcutController = injector.getAccessibilityShortcutController(mContext,
                 mHandler);

@@ -249,7 +249,7 @@ constructor(
                 if (ActivityTransitionAnimator.shellMigrationEnabled()) {
                     val controllerWithCookie = addCookieIfNeeded(controller)
                     activityTransitionAnimator.startPendingIntentWithAnimation(
-                        controller,
+                        controllerWithCookie,
                         applicationScope,
                         animate = animate,
                         showOverLockscreen = actuallyShowOverLockscreen,

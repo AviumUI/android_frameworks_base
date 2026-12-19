@@ -492,7 +492,7 @@ public class DozeParameters implements
             KeyguardTransitionInteractor transitionInteractor,
             SecureSettings secureSettings,
             Optional<MinModeManager> minModeManager) {
-        this(context, handler, resources, ambientDisplayConfiguration, alwaysOnDisplayPolicy,
+        this(context, handler, null, resources, ambientDisplayConfiguration, alwaysOnDisplayPolicy,
                 powerManager, batteryController, tunerService, dumpManager,
                 screenOffAnimationController, sysUiUnfoldComponent,
                 unlockedScreenOffAnimationController, keyguardUpdateMonitor,

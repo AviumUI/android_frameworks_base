@@ -205,7 +205,7 @@ public class ClipboardService extends SystemService {
      * Ext add
      * Add exthmuseful allow to read clipboard
      */
-    private static final String EXTHM_USEFUL_PACKAGE = "org.avium.exthmuseful";
+    private static final String EXTHM_USEFUL_PACKAGE = "org.avium.aviumuseful";
 
     // Avium: secure clipboard update broadcast
     private static final String ACTION_CLIPBOARD_LISTEN = "org.avium.CLIPBOARD_LISTEN";

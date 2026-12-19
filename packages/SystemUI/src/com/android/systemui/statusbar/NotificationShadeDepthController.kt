@@ -356,6 +356,13 @@ constructor(
     private fun getPushbackScale(isHomeFocused: Boolean): Float =
         if (isHomeFocused) PUSHBACK_SCALE_FOR_LAUNCHER else PUSHBACK_SCALE_FOR_APP
 
+    private var hasAppliedBlurFrame = false
+    private var lastAppliedOpaque = false
+    private var lastAppliedBlurScale = 1.0f
+    private var lastAppliedZoomOut = -1f
+    private var lastAppliedViewRootImpl: android.view.ViewRootImpl? = null
+    private var lastAppliedSurfaceLayerId = -1
+
     /** Callback that updates the window blur value and is called only once per frame. */
     @VisibleForTesting
     val updateBlurCallback = Choreographer.FrameCallback {
@@ -363,21 +370,54 @@ constructor(
         val (blur, zoomOutFromShadeRadius) = computeBlurAndZoomOut()
         val opaque = shouldBlurBeOpaque
         val blurScale = zoomOutAsScale(zoomOutFromShadeRadius)
+        val viewRootImpl = root.viewRootImpl
+        val surfaceControl = viewRootImpl?.surfaceControl
+        val isSurfaceValid = surfaceControl != null && surfaceControl.isValid
+        val surfaceLayerId = if (isSurfaceValid) surfaceControl.layerId else -1
+        if (
+            isSurfaceValid &&
+                hasAppliedBlurFrame &&
+                lastAppliedViewRootImpl === viewRootImpl &&
+                lastAppliedSurfaceLayerId == surfaceLayerId &&
+                lastAppliedBlur == blur &&
+                lastAppliedOpaque == opaque &&
+                kotlin.math.abs(lastAppliedBlurScale - blurScale) < 0.0005f &&
+                kotlin.math.abs(lastAppliedZoomOut - zoomOutFromShadeRadius) < 0.0005f
+        ) {
+            return@FrameCallback
+        }
+        if (isSurfaceValid) {
+            hasAppliedBlurFrame = true
+            lastAppliedViewRootImpl = viewRootImpl
+            lastAppliedSurfaceLayerId = surfaceLayerId
+            lastAppliedOpaque = opaque
+            lastAppliedBlurScale = blurScale
+            lastAppliedZoomOut = zoomOutFromShadeRadius
+        } else {
+            hasAppliedBlurFrame = false
+            lastAppliedViewRootImpl = null
+            lastAppliedSurfaceLayerId = -1
+        }
         TrackTracer.instantForGroup("shade", "shade_blur_radius", blur)
-        blurUtils.applyBlur(root.viewRootImpl, blur, opaque, blurScale)
+        blurUtils.applyBlur(viewRootImpl, blur, opaque, blurScale)
         onBlurApplied(blur, zoomOutFromShadeRadius)
     }
 
     private fun onBlurApplied(appliedBlurRadius: Int, zoomOutFromShadeRadius: Float) {
+        val blurChanged = lastAppliedBlur != appliedBlurRadius
         lastAppliedBlur = appliedBlurRadius
         onZoomOutChanged(zoomOutFromShadeRadius)
-        listeners.forEach { it.onBlurRadiusChanged(appliedBlurRadius) }
+        if (blurChanged) {
+            listeners.forEach { it.onBlurRadiusChanged(appliedBlurRadius) }
+        }
         notificationShadeWindowController.setBackgroundBlurRadius(appliedBlurRadius)
     }
 
     private fun onZoomOutChanged(zoomOutFromShadeRadius: Float) {
         TrackTracer.instantForGroup("shade", "zoom_out", zoomOutFromShadeRadius)
-        Log.v(TAG, "onZoomOutChanged $zoomOutFromShadeRadius")
+        if (Log.isLoggable(TAG, Log.VERBOSE)) {
+            Log.v(TAG, "onZoomOutChanged $zoomOutFromShadeRadius")
+        }
         keyguardInteractor.setZoomOut(zoomOutFromShadeRadius)
     }
 

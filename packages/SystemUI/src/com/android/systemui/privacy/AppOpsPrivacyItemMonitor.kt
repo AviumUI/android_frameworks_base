@@ -25,11 +25,14 @@ import android.content.Context
 import android.content.PermissionChecker
 import android.content.pm.PackageManager
 import android.content.pm.UserInfo
+import android.database.ContentObserver
 import android.os.UserHandle
+import android.provider.Settings
 import com.android.internal.annotations.GuardedBy
 import com.android.internal.annotations.VisibleForTesting
 import com.android.internal.logging.UiEvent
 import com.android.internal.logging.UiEventLogger
+import com.android.internal.util.PrivacyIndicatorUtils
 import com.android.systemui.appops.AppOpItem
 import com.android.systemui.appops.AppOpsController
 import com.android.systemui.dagger.SysUISingleton
@@ -79,18 +82,25 @@ constructor(
                 AppOpsManager.OP_RECEIVE_EXPLICIT_USER_INTERACTION_AUDIO,
                 AppOpsManager.OP_RECEIVE_SANDBOX_TRIGGER_AUDIO,
             )
-        val OPS_LOCATION = intArrayOf(AppOpsManager.OP_FINE_LOCATION)
+        val OPS_LOCATION = intArrayOf(
+            AppOpsManager.OP_FINE_LOCATION,
+            AppOpsManager.OP_COARSE_LOCATION,
+            AppOpsManager.OP_MONITOR_HIGH_POWER_LOCATION,
+        )
         val OPS = OPS_MIC_CAMERA + OPS_LOCATION
         val USER_INDEPENDENT_OPS =
             intArrayOf(AppOpsManager.OP_PHONE_CALL_CAMERA, AppOpsManager.OP_PHONE_CALL_MICROPHONE)
     }
 
     private val lock = Any()
+    private val observerLock = Any()
 
     @GuardedBy("lock") private var callback: PrivacyItemMonitor.Callback? = null
     @GuardedBy("lock") private var micCameraAvailable = privacyConfig.micCameraAvailable
     @GuardedBy("lock") private var locationAvailable = privacyConfig.locationAvailable
     @GuardedBy("lock") private var listening = false
+    @Volatile private var systemAppsObserverRegistered = false
+    @Volatile private var showSystemApps = false
 
     // Various state needed for logging
 
@@ -136,6 +146,11 @@ constructor(
                     if (code in OPS_LOCATION && !locationAvailable) {
                         return
                     }
+                    // Hide incoming chip from sense caller package unless explicitly enabled.
+                    if (packageName == "co.aospa.sense" && code !in OPS_LOCATION &&
+                        !showSystemApps) {
+                        return
+                    }
                     if (
                         userTracker.userProfiles.any { it.id == UserHandle.getUserId(uid) } ||
                             code in USER_INDEPENDENT_OPS
@@ -162,6 +177,7 @@ constructor(
     internal val userTrackerCallback =
         object : UserTracker.Callback {
             override fun onUserChanged(newUser: Int, userContext: Context) {
+                showSystemApps = PrivacyIndicatorUtils.showSystemApps(context)
                 onCurrentProfilesChanged()
             }
 
@@ -169,6 +185,15 @@ constructor(
                 onCurrentProfilesChanged()
             }
         }
+
+    private val systemAppsObserver = object : ContentObserver(null) {
+        override fun onChange(selfChange: Boolean) {
+            bgExecutor.execute {
+                showSystemApps = PrivacyIndicatorUtils.showSystemApps(context)
+                dispatchOnPrivacyItemsChanged()
+            }
+        }
+    }
 
     private val configCallback =
         object : PrivacyConfig.Callback {
@@ -234,6 +259,36 @@ constructor(
             appOpsController.removeCallback(OPS, appOpsCallback)
             userTracker.removeCallback(userTrackerCallback)
         }
+        bgExecutor.execute { updateSystemAppsObserver() }
+    }
+
+    private fun updateSystemAppsObserver() {
+        synchronized(observerLock) {
+            val shouldListen = synchronized(lock) { listening }
+            if (shouldListen == systemAppsObserverRegistered) {
+                return
+            }
+            if (shouldListen) {
+                context.contentResolver.registerContentObserver(
+                    Settings.System.getUriFor(PrivacyIndicatorUtils.SHOW_SYSTEM_APPS),
+                    false,
+                    systemAppsObserver,
+                    UserHandle.USER_ALL,
+                )
+                systemAppsObserverRegistered = true
+                showSystemApps = PrivacyIndicatorUtils.showSystemApps(context)
+            } else {
+                context.contentResolver.unregisterContentObserver(systemAppsObserver)
+                systemAppsObserverRegistered = false
+            }
+        }
+    }
+
+    override fun isPrivacyItemExcluded(item: PrivacyItem): Boolean {
+        if (item.privacyType == PrivacyType.TYPE_MEDIA_PROJECTION) return false
+        return !PrivacyIndicatorUtils.shouldShowApplication(
+            context, item.application.packageName, item.application.uid, showSystemApps
+        )
     }
 
     override fun getActivePrivacyItems(): List<PrivacyItem> {
@@ -243,17 +298,23 @@ constructor(
         // TODO(b/419834493): Consider refactoring this into a Flow that could be configured to run
         // on a bg context.
         Assert.isNotMainThread()
+        val showSys = if (systemAppsObserverRegistered) {
+            showSystemApps
+        } else {
+            PrivacyIndicatorUtils.showSystemApps(context).also { showSystemApps = it }
+        }
+        val (micCamEnabled, locEnabled) = synchronized(lock) {
+            micCameraAvailable to locationAvailable
+        }
         val items =
-            synchronized(lock) {
-                    activeAppOps
-                        .filter {
-                            currentUserProfiles.any { user ->
-                                user.id == UserHandle.getUserId(it.uid)
-                            } || it.code in USER_INDEPENDENT_OPS
-                        }
-                        .filter { shouldDisplayLocationOp(it) }
-                        .mapNotNull { toPrivacyItemLocked(it) }
+            activeAppOps
+                .filter {
+                    currentUserProfiles.any { user ->
+                        user.id == UserHandle.getUserId(it.uid)
+                    } || it.code in USER_INDEPENDENT_OPS
                 }
+                .filter { shouldDisplayLocationOp(it) }
+                .mapNotNull { toPrivacyItem(it, micCamEnabled, locEnabled, showSys) }
                 .distinct()
 
         if (locationAvailable) {
@@ -268,12 +329,17 @@ constructor(
                     .filter {
                         currentUserProfiles.any { user -> user.id == UserHandle.getUserId(it.uid) }
                     }
-                    .filter { item -> item.code == AppOpsManager.OP_FINE_LOCATION }
+                    .filter { item ->
+                        item.code == AppOpsManager.OP_FINE_LOCATION ||
+                            item.code == AppOpsManager.OP_COARSE_LOCATION
+                    }
                     .distinct()
             val locationOpBySystem = locationOp.any { item -> isSystemApp(item) }
             val locationOpByBackground = locationOp.any { item -> isBackgroundApp(item.uid) }
             synchronized(lock) {
-                lastLocationIndicator = items.any { it.privacyType == PrivacyType.TYPE_LOCATION }
+                lastLocationIndicator = locationOp.any {
+                    !it.isDisabled && !isSystemApp(it) && !isBackgroundApp(it.uid)
+                }
                 lastLocationIndicatorWithSystem = lastLocationIndicator || locationOpBySystem
                 lastLocationIndicatorWithBackround = lastLocationIndicator || locationOpByBackground
                 lastLocationIndicatorWithSystemAndBackround =
@@ -363,27 +429,47 @@ constructor(
         }
     }
 
-    @GuardedBy("lock")
-    private fun privacyItemForAppOpEnabledLocked(code: Int): Boolean {
+    private fun privacyItemForAppOpEnabled(
+        code: Int,
+        micCamEnabled: Boolean,
+        locEnabled: Boolean,
+    ): Boolean {
         if (code in OPS_LOCATION) {
-            return locationAvailable
+            return locEnabled
         } else if (code in OPS_MIC_CAMERA) {
-            return micCameraAvailable
+            return micCamEnabled
         } else {
             return false
         }
     }
 
-    @GuardedBy("lock")
-    private fun toPrivacyItemLocked(appOpItem: AppOpItem): PrivacyItem? {
-        if (!privacyItemForAppOpEnabledLocked(appOpItem.code)) {
+    private fun toPrivacyItem(
+        appOpItem: AppOpItem,
+        micCamEnabled: Boolean,
+        locEnabled: Boolean,
+        showSys: Boolean,
+    ): PrivacyItem? {
+        if (!privacyItemForAppOpEnabled(appOpItem.code, micCamEnabled, locEnabled)) {
+            return null
+        }
+        if (
+            appOpItem.code !in USER_INDEPENDENT_OPS &&
+                !PrivacyIndicatorUtils.shouldShowApplication(
+                    context,
+                    appOpItem.packageName,
+                    appOpItem.uid,
+                    showSys,
+                )
+        ) {
             return null
         }
         val type: PrivacyType =
             when (appOpItem.code) {
                 AppOpsManager.OP_PHONE_CALL_CAMERA,
                 AppOpsManager.OP_CAMERA -> PrivacyType.TYPE_CAMERA
-                AppOpsManager.OP_FINE_LOCATION -> PrivacyType.TYPE_LOCATION
+                AppOpsManager.OP_FINE_LOCATION,
+                AppOpsManager.OP_COARSE_LOCATION,
+                AppOpsManager.OP_MONITOR_HIGH_POWER_LOCATION -> PrivacyType.TYPE_LOCATION
                 AppOpsManager.OP_PHONE_CALL_MICROPHONE,
                 AppOpsManager.OP_RECEIVE_AMBIENT_TRIGGER_AUDIO,
                 AppOpsManager.OP_RECEIVE_EXPLICIT_USER_INTERACTION_AUDIO,
@@ -391,6 +477,11 @@ constructor(
                 AppOpsManager.OP_RECORD_AUDIO -> PrivacyType.TYPE_MICROPHONE
                 else -> return null
             }
+        // Hide incoming chip from sense caller package
+        if (appOpItem.packageName == "co.aospa.sense" && appOpItem.code !in OPS_LOCATION &&
+            !showSys) {
+            return null
+        }
         val app = PrivacyApplication(appOpItem.packageName, appOpItem.uid)
         return PrivacyItem(type, app, appOpItem.timeStartedElapsed, appOpItem.isDisabled)
     }
@@ -409,7 +500,7 @@ constructor(
     }
 
     /**
-     * Only display the location privacy item if a non-system, foreground client accessed location
+     * Track location access categories for logging without suppressing the privacy indicator
      *
      * This method has the side effects of updating [hasSystemLocationAccess],
      * [hasBackgroundLocationAccess], [hasNonSystemForegroundLocationAccess], and
@@ -424,7 +515,8 @@ constructor(
             return true
         }
 
-        if (item.code == AppOpsManager.OP_FINE_LOCATION) {
+        if (item.code == AppOpsManager.OP_FINE_LOCATION ||
+            item.code == AppOpsManager.OP_COARSE_LOCATION) {
             val isSystem = isSystemApp(item)
             val isBackground = isBackgroundApp(item.uid)
             if (isSystem) {
@@ -437,7 +529,9 @@ constructor(
             if (result) {
                 synchronized(lock) { hasNonSystemForegroundLocationAccess = true }
             }
-            return result
+            // Current-profile location access remains visible even for background/system
+            // clients. The status icon independently indicates precise/high-power use.
+            return true
         }
         if (item.code == AppOpsManager.OP_MONITOR_HIGH_POWER_LOCATION) {
             synchronized(lock) { hasHighPowerLocationAccess = true }
@@ -469,8 +563,16 @@ constructor(
             return true
         }
 
-        val permission = AppOpsManager.opToPermission(code)
-        val permissionFlags: Int = packageManager.getPermissionFlags(permission, packageName, user)
+        // Monitor ops have no permission of their own. Normalize here so both the
+        // active-state callback and the AppOpItem snapshot path use the same mapping.
+        val permissionOp = if (code == AppOpsManager.OP_MONITOR_HIGH_POWER_LOCATION) {
+            AppOpsManager.OP_FINE_LOCATION
+        } else code
+        // Unknown permissionless ops must never reach PermissionChecker. Treat them
+        // as non-system for logging; this does not suppress the privacy indicator.
+        val permission = AppOpsManager.opToPermission(permissionOp) ?: return false
+        val permissionFlags: Int =
+            packageManager.getPermissionFlags(permission, packageName, user)
         val isSystem =
             if (
                 PermissionChecker.checkPermissionForPreflight(
@@ -505,7 +607,7 @@ constructor(
     @WorkerThread
     @RequiresPermission(PACKAGE_USAGE_STATS)
     private fun getUidImportance(uid: Int): Int {
-        for (processInfo in activityManager.runningAppProcesses) {
+        for (processInfo in activityManager.runningAppProcesses.orEmpty()) {
             if (processInfo.uid == uid) {
                 return processInfo.importance
             }

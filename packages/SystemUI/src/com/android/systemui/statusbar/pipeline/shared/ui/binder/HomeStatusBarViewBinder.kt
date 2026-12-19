@@ -18,6 +18,11 @@ package com.android.systemui.statusbar.pipeline.shared.ui.binder
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.os.UserHandle
+import android.provider.Settings
 import android.view.View
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
@@ -26,6 +31,7 @@ import com.android.systemui.clock.ClockModernization
 import com.android.systemui.display.dagger.PerDisplaySingleton
 import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.res.R
+import com.android.systemui.statusbar.phone.ui.StatusBarIconController
 import com.android.systemui.statusbar.chips.mediaprojection.domain.model.MediaProjectionStopDialogModel
 import com.android.systemui.statusbar.events.shared.model.SystemEventAnimationState
 import com.android.systemui.statusbar.events.shared.model.SystemEventAnimationState.AnimatingIn
@@ -36,6 +42,7 @@ import com.android.systemui.statusbar.pipeline.shared.ui.model.VisibilityModel
 import com.android.systemui.statusbar.pipeline.shared.ui.viewmodel.HomeStatusBarViewModel
 import com.android.systemui.utils.lifecycle.repeatOnLifecycle
 import javax.inject.Inject
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 
 /**
@@ -84,8 +91,44 @@ class HomeStatusBarViewBinderImpl @Inject constructor() : HomeStatusBarViewBinde
         clockView.hideInitially()
         legacyNotificationIcons?.hideInitially()
 
+        val batteryView = view.findViewById<View>(R.id.battery_composable_view)
+
         view.repeatWhenAttached {
             repeatOnLifecycle(Lifecycle.State.CREATED) {
+                if (batteryView != null) {
+                    launch {
+                        val ctx = view.context
+                        val resolver = ctx.contentResolver
+                        val updateBattery = {
+                            val hideList = StatusBarIconController.getIconHideList(
+                                ctx,
+                                Settings.Secure.getStringForUser(
+                                    resolver,
+                                    StatusBarIconController.ICON_HIDE_LIST,
+                                    UserHandle.USER_CURRENT,
+                                ),
+                            )
+                            batteryView.isVisible = !hideList.contains("battery")
+                        }
+                        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                            override fun onChange(selfChange: Boolean) {
+                                updateBattery()
+                            }
+                        }
+                        resolver.registerContentObserver(
+                            Settings.Secure.getUriFor(StatusBarIconController.ICON_HIDE_LIST),
+                            false,
+                            observer,
+                            UserHandle.USER_ALL,
+                        )
+                        updateBattery()
+                        try {
+                            awaitCancellation()
+                        } finally {
+                            resolver.unregisterContentObserver(observer)
+                        }
+                    }
+                }
                 val lightsOutView: View = view.requireViewById(R.id.notification_lights_out)
                 launch {
                     viewModel.areNotificationsLightsOut.collect { show ->

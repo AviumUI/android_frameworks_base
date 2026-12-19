@@ -130,7 +130,10 @@ constructor(
     }
 
     private fun showUnlockRippleInternal(biometricSourceType: BiometricSourceType) {
-        val keyguardNotShowing = !keyguardStateController.isShowing
+        val keyguardNotShowing =
+            !keyguardStateController.isShowing &&
+                !keyguardStateController.isKeyguardGoingAway &&
+                !keyguardStateController.isKeyguardFadingAway
         val unlockNotAllowed =
             !keyguardUpdateMonitor.isUnlockingWithBiometricAllowed(biometricSourceType)
         if (keyguardNotShowing || unlockNotAllowed) {
@@ -156,21 +159,20 @@ constructor(
                 showUnlockedRipple()
             }
         } else if (biometricSourceType == BiometricSourceType.FACE) {
-            faceSensorLocation?.let {
-                mView.setSensorLocation(it)
-                circleReveal =
-                    CircleReveal(
-                        it.x,
-                        it.y,
-                        0,
-                        Math.max(
-                            Math.max(it.x, displayMetrics.widthPixels - it.x),
-                            Math.max(it.y, displayMetrics.heightPixels - it.y),
-                        ),
-                    )
-                logger.showingUnlockRippleAt(it.x, it.y, "Face unlock ripple")
-                showUnlockedRipple()
-            }
+            val location = faceSensorLocation ?: Point(displayMetrics.widthPixels / 2, 0)
+            mView.setSensorLocation(location)
+            circleReveal =
+                CircleReveal(
+                    location.x,
+                    location.y,
+                    0,
+                    Math.max(
+                        Math.max(location.x, displayMetrics.widthPixels - location.x),
+                        Math.max(location.y, displayMetrics.heightPixels - location.y),
+                    ),
+                )
+            logger.showingUnlockRippleAt(location.x, location.y, "Face unlock ripple")
+            showUnlockedRipple()
         }
     }
 

@@ -129,7 +129,7 @@ constructor(
                     Settings.Secure.getIntForUser(
                         resolver,
                         Settings.Secure.SHOW_MEDIA_SQUIGGLE_ANIMATION,
-                        0,
+                        1,
                         UserHandle.USER_CURRENT,
                     ) != 0
                 }
@@ -148,7 +148,7 @@ constructor(
                 trySend(readValue())
                 awaitClose { resolver.unregisterContentObserver(observer) }
             }
-            .hydratedStateOf(initialValue = false)
+            .hydratedStateOf(initialValue = true)
 
     val isTouchExplorationEnabled: Boolean by
         interactor.isTouchExplorationEnabled.hydratedStateOf(initialValue = false)

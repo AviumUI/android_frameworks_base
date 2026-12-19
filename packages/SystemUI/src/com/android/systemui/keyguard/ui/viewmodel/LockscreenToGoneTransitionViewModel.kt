@@ -17,6 +17,7 @@
 package com.android.systemui.keyguard.ui.viewmodel
 
 import android.util.MathUtils
+import com.android.app.animation.Interpolators.EMPHASIZED_ACCELERATE
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.keyguard.domain.interactor.FromLockscreenTransitionInteractor
 import com.android.systemui.keyguard.shared.model.Edge
@@ -118,6 +119,30 @@ constructor(
         )
     }
 
+    fun lockscreenTranslationY(translatePx: Int): Flow<Float> {
+        var leaveShadeOpen = false
+        return transitionAnimation.sharedFlow(
+            duration = 200.milliseconds,
+            onStart = { leaveShadeOpen = statusBarStateController.leaveOpenOnKeyguardHide() },
+            onStep = { if (leaveShadeOpen) 0f else it * translatePx },
+            onFinish = { 0f },
+            onCancel = { 0f },
+            interpolator = EMPHASIZED_ACCELERATE,
+        )
+    }
+
+    val lockscreenScale: Flow<Float> = run {
+        var leaveShadeOpen = false
+        transitionAnimation.sharedFlow(
+            duration = 200.milliseconds,
+            onStart = { leaveShadeOpen = statusBarStateController.leaveOpenOnKeyguardHide() },
+            onStep = { if (leaveShadeOpen) 1f else MathUtils.lerp(1f, LOCKSCREEN_EXIT_SCALE, it) },
+            onFinish = { 1f },
+            onCancel = { 1f },
+            interpolator = EMPHASIZED_ACCELERATE,
+        )
+    }
+
     override val deviceEntryParentViewAlpha: Flow<Float> =
         transitionAnimation.sharedFlowWithShade(
             duration = 600.milliseconds,
@@ -125,4 +150,8 @@ constructor(
             onCancel = { 0f },
             onFinish = { 0f },
         )
+
+    companion object {
+        const val LOCKSCREEN_EXIT_SCALE = 0.96f
+    }
 }

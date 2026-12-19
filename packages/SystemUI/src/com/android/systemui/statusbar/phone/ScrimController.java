@@ -1132,8 +1132,10 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
                         ScrimState.SHADE_LOCKED);
                 behindAlpha = MathUtils.lerp(behindAlpha, shadeResult.second,
                         mTransitionToFullShadeProgress);
-                behindTint = ColorUtils.blendARGB(behindTint, shadeResult.first,
-                        mTransitionToFullShadeProgress);
+                behindTint = behindTint == Color.TRANSPARENT
+                        ? shadeResult.first
+                        : ColorUtils.blendARGB(behindTint, shadeResult.first,
+                                mTransitionToFullShadeProgress);
             } else if (mState == ScrimState.GLANCEABLE_HUB && mTransitionToFullShadeProgress == 0.0f
                     && mBouncerHiddenFraction == KeyguardBouncerConstants.EXPANSION_HIDDEN) {
                 // Behind scrim should not be visible when idle on the glanceable hub and neither
@@ -1149,8 +1151,14 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
             } else {
                 mBehindAlpha = behindAlpha;
                 if (mState == ScrimState.KEYGUARD && mTransitionToFullShadeProgress > 0.0f) {
-                    mNotificationsAlpha = MathUtils
-                            .saturate(mTransitionToLockScreenFullShadeNotificationsProgress);
+                    float notifProgress = MathUtils.saturate(
+                            mTransitionToLockScreenFullShadeNotificationsProgress);
+                    if (Flags.notificationShadeBlur()) {
+                        mNotificationsAlpha = ScrimState.SHADE_LOCKED.getNotifAlpha()
+                                * notifProgress;
+                    } else {
+                        mNotificationsAlpha = notifProgress;
+                    }
                 } else if (mState == ScrimState.SHADE_LOCKED) {
                     // going from KEYGUARD to SHADE_LOCKED state
                     if (Flags.notificationShadeBlur()) {

@@ -34,6 +34,8 @@ import static android.view.WindowManager.LayoutParams.TYPE_DOCK_DIVIDER;
 import static android.view.WindowManager.LayoutParams.TYPE_DRAG;
 import static android.view.WindowManager.LayoutParams.TYPE_INPUT_CONSUMER;
 import static android.view.WindowManager.LayoutParams.TYPE_INPUT_METHOD;
+import static android.view.WindowManager.LayoutParams.TYPE_MINI_WINDOW_DIMMER;
+import static android.view.WindowManager.LayoutParams.TYPE_PINNED_WINDOW_DISMISS_HINT;
 import static android.view.WindowManager.LayoutParams.TYPE_INPUT_METHOD_DIALOG;
 import static android.view.WindowManager.LayoutParams.TYPE_KEYGUARD_DIALOG;
 import static android.view.WindowManager.LayoutParams.TYPE_MAGNIFICATION_OVERLAY;
@@ -90,6 +92,7 @@ import android.view.Display;
 import android.view.IDisplayFoldListener;
 import android.view.KeyEvent;
 import android.view.KeyboardShortcutGroup;
+import android.view.MotionEvent;
 import android.view.WindowManager;
 import android.view.WindowManagerGlobal;
 import android.view.WindowManagerPolicyConstants.PointerEventListener;
@@ -161,6 +164,14 @@ public interface WindowManagerPolicy {
     int FINISH_LAYOUT_REDO_ANIM = 0x0008;
     /** Layer for the screen off animation */
     int COLOR_FADE_LAYER = 0x40000001;
+
+    //Ext add
+    int SYSTEM_GESTURE_NONE = 0x01;
+    int SYSTEM_GESTURE_DOWN = 0x02;
+    int SYSTEM_GESTURE_MOVE = 0x04;
+    int SYSTEM_GESTURE_MOVE_TRIGGERED = 0x08;
+    int SYSTEM_GESTURE_RESET = 0x10;
+    int SYSTEM_GESTURE_CANCELED = 0x20;
 
     /**
      * Register shortcuts for window manager to dispatch.
@@ -549,6 +560,8 @@ public interface WindowManagerPolicy {
             case TYPE_DOCK_DIVIDER:
             case TYPE_QS_DIALOG:
             case TYPE_PHONE:
+            case TYPE_MINI_WINDOW_DIMMER:
+            case TYPE_PINNED_WINDOW_DISMISS_HINT:
                 return  3;
             case TYPE_SEARCH_BAR:
                 return  4;
@@ -1261,4 +1274,11 @@ public interface WindowManagerPolicy {
      * @param singleKeyRule The rule to inject.
      */
     void addSingleKeyRule(@NonNull SingleKeyGestureDetector.SingleKeyRule singleKeyRule);
+
+    //Ext add
+    default void notifySystemGestureState(boolean down) {}
+
+    default int interceptMotionBeforeQueueing(MotionEvent event) {
+        return SYSTEM_GESTURE_NONE;
+    }
 }

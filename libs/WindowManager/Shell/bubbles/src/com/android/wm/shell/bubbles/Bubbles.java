@@ -125,6 +125,11 @@ public interface Bubbles {
     void expandStackAndSelectBubble(Bubble bubble);
 
     /**
+     * Launches or expands an app bubble for the given intent and user via AOSP BubbleController.
+     */
+    default void showAppBubble(Intent intent, UserHandle user) {}
+
+    /**
      * This method has different behavior depending on:
      *    - if a notes bubble exists
      *    - if a notes bubble is expanded

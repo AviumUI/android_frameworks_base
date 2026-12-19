@@ -337,6 +337,11 @@ class Session extends IWindowSession.Stub implements IBinder.DeathRecipient {
     }
 
     @Override
+    public void getPopUpViewTouchOffset(IWindow window, float[] offsets) {
+        PopUpViewManagerInternal.get().getPopUpViewTouchOffset(this, window, offsets);
+    }
+
+    @Override
     public void finishDrawing(IWindow window,
             @Nullable SurfaceControl.Transaction postDrawTransaction, int seqId) {
         if (DEBUG) Slog.v(TAG_WM, "IWindow finishDrawing called for " + window);

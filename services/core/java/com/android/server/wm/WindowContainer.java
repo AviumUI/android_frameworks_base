@@ -255,6 +255,9 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
     protected final Rect mTmpRect = new Rect();
     final Rect mTmpPrevBounds = new Rect();
 
+    /** Opaque per-container state slot owned by the {@code com.avium.popupview} APEX. */
+    @Nullable Object mPopUpState;
+
     private MagnificationSpec mLastMagnificationSpec;
 
     private boolean mIsFocusable = true;
@@ -624,6 +627,7 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
         if (mOverlayHost != null) {
             mOverlayHost.dispatchConfigurationChanged(getConfiguration());
         }
+        PopUpViewManagerInternal.get().onTaskConfigurationChanged(this);
     }
 
     void reparent(WindowContainer newParent, int position) {
@@ -1604,7 +1608,8 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
                 // the task can be updated to portrait first so the configuration can be
                 // computed in a consistent environment.
                 && (inMultiWindowMode()
-                        || !handlesOrientationChangeFromDescendant(requestedOrientation))) {
+                        || !handlesOrientationChangeFromDescendant(requestedOrientation))
+                && !PopUpViewManagerInternal.get().setOrientationForPopUp(this, parent)) {
             // Resolve the requested orientation.
             onConfigurationChanged(parent.getConfiguration());
         }

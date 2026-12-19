@@ -4667,6 +4667,11 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
                 newFocus, getDisplayId(), Debug.getCallers(4));
         final Task oldTask = mFocusedApp != null ? mFocusedApp.getTask() : null;
         final Task newTask = newFocus != null ? newFocus.getTask() : null;
+        PopUpViewManagerInternal.get().onTopAppFocusChanged(newFocus, newTask);
+        if (PopUpViewManagerInternal.get().shouldSkipAppFocusChanged(newTask)) {
+            return false;
+        }
+        PopUpViewManagerInternal.get().onAppFocusChanged(mFocusedApp, newTask);
         mFocusedApp = newFocus;
         if (oldTask != newTask) {
             if (oldTask != null) oldTask.onAppFocusChanged(false);
@@ -6365,6 +6370,9 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
      * @return Whether this windowing mode is supported.
      */
     boolean isWindowingModeSupported(@WindowConfiguration.WindowingMode int windowingMode) {
+        if (WindowConfiguration.isPopUpWindowMode(windowingMode)) {
+            return true;
+        }
         if (mDwpcHelper != null && !mDwpcHelper.isWindowingModeSupported(windowingMode)) {
             return false;
         }
@@ -6788,7 +6796,8 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
                 && (windowingMode == WINDOWING_MODE_FULLSCREEN
                 || windowingMode == WINDOWING_MODE_FREEFORM
                 || windowingMode == WINDOWING_MODE_PINNED
-                || windowingMode == WINDOWING_MODE_MULTI_WINDOW);
+                || windowingMode == WINDOWING_MODE_MULTI_WINDOW
+                || WindowConfiguration.isPopUpWindowMode(windowingMode));
     }
 
     @Nullable

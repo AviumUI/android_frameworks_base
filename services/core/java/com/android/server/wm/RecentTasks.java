@@ -1587,6 +1587,9 @@ class RecentTasks {
 
         // Ignore certain windowing modes
         switch (task.getWindowingMode()) {
+            case android.app.WindowConfiguration.WINDOWING_MODE_PINNED_WINDOW_EXT:
+            case android.app.WindowConfiguration.WINDOWING_MODE_MINI_WINDOW_EXT:
+                return false;
             case WINDOWING_MODE_PINNED:
                 if (enablePipOnAnyAppSwitch()
                         && task.getTaskInfo().lastParentTaskIdBeforePip == INVALID_TASK_ID) {

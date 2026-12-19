@@ -56,6 +56,7 @@ data class InstallUserActionRequired(
     val verificationInfo: PackageInstaller.DeveloperVerificationUserConfirmationInfo? = null,
     val registeredAppStoreInfo: PackageInstaller.RegisteredAppStoreInfo? = null,
     val isInstallingRegisteredAppStore: Boolean = false,
+    val canDeleteSourcePackage: Boolean = false,
 ) : InstallStage(STAGE_USER_ACTION_REQUIRED) {
 
     val appIcon: Drawable?

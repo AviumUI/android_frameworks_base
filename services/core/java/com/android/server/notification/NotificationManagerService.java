@@ -17097,9 +17097,13 @@ public class NotificationManagerService extends SystemService {
     }
     //Ext add
     private void observeShieldedSettings() {
-        Settings.Global.putString(getContext().getContentResolver(),
-                Settings.Global.AVIUM_HIDE_SYSAPP_NOTIFS,
-                getContext().getResources().getString(R.string.config_avium_hide_sysapp_notifs_default));
+        if (Settings.Global.getString(getContext().getContentResolver(),
+                Settings.Global.AVIUM_HIDE_SYSAPP_NOTIFS) == null) {
+            Settings.Global.putString(getContext().getContentResolver(),
+                    Settings.Global.AVIUM_HIDE_SYSAPP_NOTIFS,
+                    getContext().getResources().getString(
+                            R.string.config_avium_hide_sysapp_notifs_default));
+        }
         ContentObserver observer = new ContentObserver(getContext().getMainThreadHandler()) {
             @Override
             public void onChange(boolean selfChange) {

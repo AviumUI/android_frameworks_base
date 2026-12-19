@@ -27,6 +27,7 @@ import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.IPackageManager;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageInfoList;
 import android.content.pm.PackageManager;
 import android.content.pm.ParceledListSlice;
 import android.content.pm.UserInfo;
@@ -47,6 +48,7 @@ import java.lang.Integer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.List;
 
 public final class GmsManagerService extends SystemService {
@@ -65,7 +67,7 @@ public final class GmsManagerService extends SystemService {
 
     private static final String TAG = "GmsManagerService";
 
-    private static HashMap<Integer, Boolean> sCachedSettings = new HashMap<>();
+    private static ConcurrentHashMap<Integer, Boolean> sCachedSettings = new ConcurrentHashMap<>();
 
     private final Context mContext;
     private final IPackageManager mPM;
@@ -88,6 +90,24 @@ public final class GmsManagerService extends SystemService {
 
         return !enabled.booleanValue() &&
                 Arrays.stream(GMS_PACKAGES).anyMatch(packageName::equals);
+    }
+
+    public static PackageInfoList recreatePackageList(
+                            int userId, PackageInfoList list) {
+        Boolean enabled = sCachedSettings.get(userId);
+        if (enabled == null || enabled.booleanValue())
+            return list;
+
+        List<PackageInfo> oldList = list.getList();
+        ArrayList<PackageInfo> newList = new ArrayList<>();
+        for (PackageInfo info : oldList) {
+            if (info.packageName != null &&
+                    Arrays.stream(GMS_PACKAGES).anyMatch(info.packageName::equals))
+                continue;
+            newList.add(info);
+        }
+
+        return new PackageInfoList(newList);
     }
 
     public static ParceledListSlice<PackageInfo> recreatePackageList(

@@ -16,6 +16,7 @@ import static org.avium.hardware.SensorBlockManager.SHAKE_SENSORS_BLOCK_FIRST_SC
 import static org.avium.hardware.SensorBlockManager.isShakeSensorsConfigValid;
 import static org.avium.os.DebugConstants.DEBUG_SENSOR;
 
+import android.Manifest;
 import android.app.ActivityManager;
 import android.app.ActivityManager.RunningTaskInfo;
 import android.app.TaskStackListener;
@@ -29,7 +30,9 @@ import android.net.Uri;
 import android.os.Binder;
 import android.os.Handler;
 import android.os.Message;
+import android.os.Process;
 import android.os.SystemClock;
+import android.os.SystemProperties;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.text.TextUtils;
@@ -313,7 +316,8 @@ public class SensorBlockController extends SystemService {
     }
 
     boolean shouldBlockShakeSensorsNow(String packageName) {
-        if (TextUtils.isEmpty(packageName)) {
+        if (TextUtils.isEmpty(packageName)
+                || !SystemProperties.getBoolean("persist.avium.disablesensor", false)) {
             return false;
         }
         final int config;
@@ -369,6 +373,12 @@ public class SensorBlockController extends SystemService {
 
         @Override
         public void setShakeSensorsConfigForPackage(String packageName, int config) {
+            final int callingUid = Binder.getCallingUid();
+            if (callingUid != Process.SYSTEM_UID && callingUid != Process.ROOT_UID) {
+                getContext().enforceCallingOrSelfPermission(
+                        Manifest.permission.WRITE_SECURE_SETTINGS,
+                        "setShakeSensorsConfigForPackage requires WRITE_SECURE_SETTINGS");
+            }
             SensorBlockController.this.setShakeSensorsConfigForPackage(packageName, config);
         }
 

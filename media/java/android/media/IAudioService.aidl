@@ -897,4 +897,10 @@ interface IAudioService {
     @EnforcePermission("MODIFY_PHONE_STATE")
     @JavaPassthrough(annotation="@android.annotation.RequiresPermission(android.Manifest.permission.MODIFY_PHONE_STATE)")
     int getModeSessionSupport();
+
+    @EnforcePermission("MODIFY_AUDIO_ROUTING")
+    oneway void setVolumeControlApp(in @nullable String packageName);
+
+    @EnforcePermission("MODIFY_AUDIO_ROUTING")
+    @nullable String getVolumeControlApp();
 }

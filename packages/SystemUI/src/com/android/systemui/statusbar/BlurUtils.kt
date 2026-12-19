@@ -62,6 +62,10 @@ constructor(
         }
 
     private var lastAppliedBlur = 0
+    private var lastAppliedOpaque = false
+    private var lastAppliedScale = 1.0f
+    private var hasAppliedBlurState = false
+    private var lastAppliedSurfaceControl: SurfaceControl? = null
     private var lastTargetViewRootImpl: ViewRootImpl? = null
     private var _transactionApplier = SyncRtSurfaceTransactionApplier(null)
     @VisibleForTesting
@@ -141,10 +145,24 @@ constructor(
         if (viewRootImpl == null || !viewRootImpl.surfaceControl.isValid) {
             return
         }
+        val surfaceControl = viewRootImpl.surfaceControl
+        val willApplyBlur = shouldBlur(radius)
+        val effectiveRadius = if (willApplyBlur) radius else lastAppliedBlur
+        val scaleUnchanged =
+            !shouldScaleWithTransaction() || kotlin.math.abs(lastAppliedScale - scale) < 0.0005f
+        if (
+            hasAppliedBlurState &&
+                lastAppliedSurfaceControl === surfaceControl &&
+                lastAppliedBlur == effectiveRadius &&
+                lastAppliedOpaque == opaque &&
+                scaleUnchanged
+        ) {
+            return
+        }
         updateTransactionApplier(viewRootImpl)
         val builder =
-            SyncRtSurfaceTransactionApplier.SurfaceParams.Builder(viewRootImpl.surfaceControl)
-        if (shouldBlur(radius)) {
+            SyncRtSurfaceTransactionApplier.SurfaceParams.Builder(surfaceControl)
+        if (willApplyBlur) {
             builder.withBackgroundBlurRadius(radius)
             if (shouldScaleWithTransaction()) {
                 builder.withBackgroundBlurScale(scale)
@@ -167,6 +185,10 @@ constructor(
             }
             lastAppliedBlur = radius
         }
+        lastAppliedOpaque = opaque
+        lastAppliedScale = scale
+        lastAppliedSurfaceControl = surfaceControl
+        hasAppliedBlurState = true
         builder.withOpaque(opaque)
         transactionApplier.scheduleApply(builder.build())
     }

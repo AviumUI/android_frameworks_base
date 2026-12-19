@@ -70,6 +70,10 @@ object WindowRootViewBinder {
 
                     launchTraced("WindowBlur") {
                         var wasUpdateScheduledForThisFrame = false
+                        var hasAppliedOnce = false
+                        var lastAppliedBlurRadius = 0
+                        var lastAppliedBlurScale = 1.0f
+                        var lastAppliedSurfaceOpaqueness = false
                         var lastScheduledBlurRadius = 0
                         var lastScheduledBlurScale = 1.0f
                         var lastScheduleSurfaceOpaqueness = false
@@ -79,10 +83,15 @@ object WindowRootViewBinder {
                             wasUpdateScheduledForThisFrame = false
                             val blurRadiusToApply = lastScheduledBlurRadius
                             val blurScaleToApply = lastScheduledBlurScale
+                            val opaqueToApply = lastScheduleSurfaceOpaqueness
+                            hasAppliedOnce = true
+                            lastAppliedBlurRadius = blurRadiusToApply
+                            lastAppliedBlurScale = blurScaleToApply
+                            lastAppliedSurfaceOpaqueness = opaqueToApply
                             blurUtils.applyBlur(
                                 view.rootView?.viewRootImpl,
                                 blurRadiusToApply,
-                                lastScheduleSurfaceOpaqueness,
+                                opaqueToApply,
                                 blurScaleToApply,
                             )
                             TrackTracer.instantForGroup(
@@ -92,7 +101,7 @@ object WindowRootViewBinder {
                             )
                             viewModel.onBlurApplied(
                                 blurRadiusToApply,
-                                lastScheduleSurfaceOpaqueness,
+                                opaqueToApply,
                             )
                         }
 
@@ -121,12 +130,21 @@ object WindowRootViewBinder {
                                     lastScheduleSurfaceOpaqueness = isOpaque
                                     return@collect
                                 }
+                                if (
+                                    hasAppliedOnce &&
+                                        lastAppliedBlurRadius == newBlurRadius &&
+                                        lastAppliedSurfaceOpaqueness == isOpaque &&
+                                        kotlin.math.abs(lastAppliedBlurScale - newBlurScale) < 0.0005f
+                                ) {
+                                    return@collect
+                                }
                                 TrackTracer.instantForGroup(
                                     "windowBlur",
                                     "preparedBlurRadius",
                                     blurRadius,
                                 )
                                 lastScheduledBlurRadius = newBlurRadius
+                                lastScheduledBlurScale = newBlurScale
                                 lastScheduleSurfaceOpaqueness = isOpaque
                                 wasUpdateScheduledForThisFrame = true
                                 blurUtils.prepareBlur(lastScheduledBlurRadius)

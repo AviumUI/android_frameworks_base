@@ -153,7 +153,12 @@ import android.view.WindowInsets.Type.InsetsType;
 import android.view.WindowLayout;
 import android.view.WindowManager;
 import android.view.WindowManager.LayoutParams;
+import android.os.SystemClock;
+import android.content.pm.ApplicationInfo;
+import android.database.ContentObserver;
+import android.provider.Settings;
 import android.view.WindowManagerGlobal;
+import android.widget.Toast;
 import android.view.accessibility.AccessibilityManager;
 import android.window.ClientWindowFrames;
 import android.window.DesktopExperienceFlags;
@@ -307,6 +312,13 @@ public class DisplayPolicy {
     private volatile WindowState mNotificationShade;
     private WindowState mNavigationBar = null;
     private boolean mHasBottomNavigationBar = true;
+    private static final String KEY_UNLOCKED_SMART_MISTOUCH =
+            "avium_unlocked_smart_mistouch";
+    private static final long FULLSCREEN_MISTOUCH_CONFIRM_MS = 2500L;
+    private long mFullscreenBarSwipeConfirmUntilMs = 0L;
+    private volatile boolean mUnlockedSmartMistouchEnabled = false;
+    private final ContentObserver mUnlockedSmartMistouchObserver;
+    private Toast mFullscreenBarsHintToast = null;
 
     private final ArraySet<WindowState> mInsetsSourceWindowsExceptIme = new ArraySet<>();
 
@@ -545,6 +557,9 @@ public class DisplayPolicy {
                         @Override
                         public void onSwipeFromTop() {
                             synchronized (mLock) {
+                                if (shouldGuardFullscreenBarSwipe()) {
+                                    return;
+                                }
                                 if (com.android.window.flags.Flags
                                         .enableSwipeDownToShowFullscreenHeader()
                                         && mDisplayContent.mRemoteInsetsControlTarget != null) {
@@ -558,6 +573,9 @@ public class DisplayPolicy {
                         @Override
                         public void onSwipeFromBottom() {
                             synchronized (mLock) {
+                                if (shouldGuardFullscreenBarSwipe()) {
+                                    return;
+                                }
                                 requestTransientBars(mBottomGestureHost,
                                         getControllableInsets(mBottomGestureHost).bottom > 0);
                             }
@@ -775,6 +793,29 @@ public class DisplayPolicy {
         mForceShowNavBarSettingsObserver.setOnChangeRunnable(this::updateForceShowNavBarSettings);
         mForceShowNavigationBarEnabled = mForceShowNavBarSettingsObserver.isEnabled();
         mHandler.post(mForceShowNavBarSettingsObserver::register);
+
+        mUnlockedSmartMistouchObserver = new ContentObserver(mHandler) {
+            @Override
+            public void onChange(boolean selfChange) {
+                updateUnlockedSmartMistouchSetting();
+            }
+        };
+        mHandler.post(() -> {
+            mContext.getContentResolver().registerContentObserver(
+                    Settings.Secure.getUriFor(KEY_UNLOCKED_SMART_MISTOUCH),
+                    false,
+                    mUnlockedSmartMistouchObserver,
+                    UserHandle.USER_ALL);
+            updateUnlockedSmartMistouchSetting();
+        });
+    }
+
+    private void updateUnlockedSmartMistouchSetting() {
+        mUnlockedSmartMistouchEnabled = Settings.Secure.getIntForUser(
+                mContext.getContentResolver(),
+                KEY_UNLOCKED_SMART_MISTOUCH,
+                0,
+                UserHandle.USER_CURRENT) == 1;
     }
 
     private void updateForceShowNavBarSettings() {
@@ -839,6 +880,59 @@ public class DisplayPolicy {
 
     public int getDockMode() {
         return mDockMode;
+    }
+
+    private boolean isFocusedAppGame() {
+        final WindowState win = mFocusedWindow != null
+                ? mFocusedWindow : mTopFullscreenOpaqueWindowState;
+        if (win == null || win.mActivityRecord == null || win.mActivityRecord.info == null) {
+            return false;
+        }
+        final ApplicationInfo info = win.mActivityRecord.info.applicationInfo;
+        if (info == null) {
+            return false;
+        }
+        return info.category == ApplicationInfo.CATEGORY_GAME
+                || (info.flags & ApplicationInfo.FLAG_IS_GAME) != 0;
+    }
+
+    private boolean shouldGuardFullscreenBarSwipe() {
+        if (!mUnlockedSmartMistouchEnabled) {
+            return false;
+        }
+        // Only guard true fullscreen immersive apps where both status bar and nav bar are hidden.
+        final boolean statusBarHidden = mStatusBar == null || !mStatusBar.isVisible();
+        final boolean navBarHidden = mNavigationBar == null || !mNavigationBar.isVisible();
+        if (!statusBarHidden || !navBarHidden) {
+            return false;
+        }
+        final boolean isLandscape = mDisplayContent.getConfiguration().orientation
+                == Configuration.ORIENTATION_LANDSCAPE;
+        if (!isLandscape && !isFocusedAppGame()) {
+            return false;
+        }
+        if (mDisplayContent.getInsetsPolicy().isTransient(WindowInsets.Type.statusBars())
+                || mDisplayContent.getInsetsPolicy().isTransient(
+                        WindowInsets.Type.navigationBars())) {
+            return false;
+        }
+        final long now = SystemClock.elapsedRealtime();
+        if (now <= mFullscreenBarSwipeConfirmUntilMs) {
+            mFullscreenBarSwipeConfirmUntilMs = 0L;
+            return false;
+        }
+        mFullscreenBarSwipeConfirmUntilMs = now + FULLSCREEN_MISTOUCH_CONFIRM_MS;
+        UiThread.getHandler().post(() -> {
+            if (mFullscreenBarsHintToast != null) {
+                mFullscreenBarsHintToast.cancel();
+            }
+            mFullscreenBarsHintToast = Toast.makeText(
+                    mUiContext,
+                    R.string.avium_fullscreen_bars_mistouch_hint,
+                    Toast.LENGTH_SHORT);
+            mFullscreenBarsHintToast.show();
+        });
+        return true;
     }
 
     public boolean hasNavigationBar() {
@@ -1976,6 +2070,7 @@ public class DisplayPolicy {
     public void switchUser() {
         updateCurrentUserResources();
         updateForceShowNavBarSettings();
+        mHandler.post(this::updateUnlockedSmartMistouchSetting);
     }
 
     /**
@@ -2820,12 +2915,23 @@ public class DisplayPolicy {
                 return;
             }
         }
+        final int rotation = mDisplayContent.getRotation();
+        final boolean isPortrait =
+                rotation == Surface.ROTATION_0 || rotation == Surface.ROTATION_180;
+        final boolean hasMiniWindow = PopUpViewManagerInternal.get().hasMiniWindow();
+        if (hasMiniWindow && !isPortrait) {
+            final Object dimWinObj = PopUpViewManagerInternal.get().getDimWinState();
+            if (dimWinObj instanceof WindowState) {
+                winCandidate = (WindowState) dimWinObj;
+            }
+        }
         final WindowState win = winCandidate;
         mSystemUiControllingWindow = win;
 
         final int displayId = getDisplayId();
         final int disableFlags = win != null ? win.getDisableFlags() : 0;
-        final int opaqueAppearance = updateSystemBarsLw(win, disableFlags);
+        final int opaqueAppearance = updateSystemBarsLw(
+                win, disableFlags, hasMiniWindow && isPortrait);
         if (!mRelaunchingSystemBarColorApps.isEmpty()) {
             // The appearance of system bars might change while relaunching apps. We don't report
             // the intermediate state to system UI. Otherwise, it might trigger redundant effects.
@@ -2944,7 +3050,8 @@ public class DisplayPolicy {
         return appearance;
     }
 
-    private int updateSystemBarsLw(@Nullable WindowState win, int disableFlags) {
+    private int updateSystemBarsLw(@Nullable WindowState win, int disableFlags,
+            boolean inPortPopUpView) {
         final TaskDisplayArea defaultTaskDisplayArea = mDisplayContent.getDefaultTaskDisplayArea();
         // TODO(b/407898759): Migrate to have WM Shell to override the insets visibility based on
         // top focused Task.
@@ -2970,7 +3077,8 @@ public class DisplayPolicy {
                 win,
                 mShowingPermanentInsetsTypes,
                 mHidingPermanentInsetsTypes,
-                showSystemBarsByLegacyPolicy);
+                showSystemBarsByLegacyPolicy,
+                inPortPopUpView);
 
         final boolean topAppHidesStatusBar = topAppHidesSystemBar(Type.statusBars());
         if (getStatusBar() != null) {
@@ -3529,6 +3637,8 @@ public class DisplayPolicy {
         mDisplayContent.mTransitionController.unregisterLegacyListener(mAppTransitionListener);
         mHandler.post(mGestureNavigationSettingsObserver::unregister);
         mHandler.post(mForceShowNavBarSettingsObserver::unregister);
+        mHandler.post(() -> mContext.getContentResolver().unregisterContentObserver(
+                mUnlockedSmartMistouchObserver));
         if (mService.mPointerLocationEnabled) {
             setPointerLocationEnabled(false);
         }
@@ -3587,5 +3697,13 @@ public class DisplayPolicy {
         mDisplayUiMode = uiModeManagerInternal != null
                 ? uiModeManagerInternal.getDisplayUiMode(getDisplayId())
                 : (Configuration.UI_MODE_TYPE_UNDEFINED | Configuration.UI_MODE_NIGHT_UNDEFINED);
+    }
+
+    int getLeftGestureInset() {
+        return mLeftGestureInset;
+    }
+
+    int getRightGestureInset() {
+        return mRightGestureInset;
     }
 }

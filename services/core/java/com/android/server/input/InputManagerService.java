@@ -152,6 +152,7 @@ import android.view.WindowManagerPolicyConstants;
 import android.view.WindowManagerPolicyConstants.PolicyFlag;
 import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodSubtype;
+import android.view.MotionEvent;
 
 import com.android.internal.R;
 import com.android.internal.annotations.GuardedBy;
@@ -922,6 +923,8 @@ public class InputManagerService extends IInputManager.Stub
     private InputChannel createSpyWindowGestureMonitor(IBinder monitorToken, String name,
             SurfaceControl sc, int displayId, int pid, int uid) {
         final InputChannel channel = createInputChannel(name);
+        // Avoid gesture monitors being disposed during parceling.
+        channel.setServerRetained(true);
 
         try {
             monitorToken.linkToDeath(() -> removeSpyWindowGestureMonitor(channel.getToken()), 0);
@@ -3857,6 +3860,11 @@ public class InputManagerService extends IInputManager.Stub
          */
         void notifyConfigurationChanged();
 
+        //Ext add
+        void notifySystemGestureState(boolean down); 
+
+        int interceptMotionBeforeQueueing(MotionEvent event);
+
         /**
          * This callback is invoked when the pointer location changes.
          */
@@ -5066,5 +5074,17 @@ public class InputManagerService extends IInputManager.Stub
         default void systemRunning() {}
         default void onShutdown() {}
         default void dump(PrintWriter pw) {}
+    }
+
+    //Ext add
+    @SuppressWarnings("unused")
+    private void notifySystemGestureState(boolean down) { 
+        mWindowManagerCallbacks.notifySystemGestureState(down);
+    }
+
+    // Native callback.
+    @SuppressWarnings("unused")
+    private int interceptMotionBeforeQueueing(MotionEvent event) { 
+        return mWindowManagerCallbacks.interceptMotionBeforeQueueing(event);
     }
 }

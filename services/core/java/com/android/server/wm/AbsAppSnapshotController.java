@@ -192,6 +192,9 @@ abstract class AbsAppSnapshotController<TYPE extends WindowContainer<?>,
             return null;
         }
         final SnapshotSupplier supplier = captureSnapshot(source, allowAppTheme);
+        if (supplier == null) {
+            return null;
+        }
         supplier.setConsumer(t -> {
             synchronized (mService.mGlobalLock) {
                 if (!source.isAttached()) {
@@ -207,6 +210,9 @@ abstract class AbsAppSnapshotController<TYPE extends WindowContainer<?>,
     }
 
     int getSnapshotMode(TYPE source) {
+        if (source.getWindowConfiguration().isPopUpWindowMode()) {
+            return SNAPSHOT_MODE_NONE;
+        }
         final int type = source.getActivityType();
         if (type == ACTIVITY_TYPE_RECENTS || type == ACTIVITY_TYPE_DREAM) {
             return SNAPSHOT_MODE_NONE;

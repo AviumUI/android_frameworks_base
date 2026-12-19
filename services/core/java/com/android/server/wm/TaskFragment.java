@@ -1293,7 +1293,7 @@ class TaskFragment extends WindowContainer<WindowContainer> {
     ActivityRecord topRunningActivity(boolean focusableOnly) {
         // Split into 2 to avoid object creation due to variable capture.
         if (focusableOnly) {
-            return getActivity((r) -> r.canBeTopRunning() && r.isFocusable());
+            return getActivity((r) -> r.canBeTopRunning() && r.isFocusableOrPopUpView());
         }
         return getActivity(ActivityRecord::canBeTopRunning);
     }
@@ -1329,6 +1329,12 @@ class TaskFragment extends WindowContainer<WindowContainer> {
     boolean isTopActivityFocusable() {
         final ActivityRecord r = topRunningActivity();
         return r != null ? r.isFocusable()
+                : (isFocusable() && getWindowConfiguration().canReceiveKeys());
+    }
+
+    boolean isTopActivityFocusableOrPinWindow() {
+        final ActivityRecord r = topRunningActivity();
+        return r != null ? r.isFocusableOrPopUpView()
                 : (isFocusable() && getWindowConfiguration().canReceiveKeys());
     }
 
@@ -1742,12 +1748,16 @@ class TaskFragment extends WindowContainer<WindowContainer> {
      */
     boolean canBeResumed(@Nullable ActivityRecord starting) {
         // No need to resume activity in TaskFragment that is not visible.
-        return isTopActivityFocusable()
+        return isTopActivityFocusableOrPinWindow()
                 && getVisibility(starting) == TASK_FRAGMENT_VISIBILITY_VISIBLE;
     }
 
     boolean isFocusableAndVisible() {
         return isTopActivityFocusable() && shouldBeVisible(null /* starting */);
+    }
+
+    boolean isFocusableAndVisibleOrPinWindow() {
+        return isTopActivityFocusableOrPinWindow() && shouldBeVisible(null /* starting */);
     }
 
     final boolean startPausing(boolean uiSleeping, ActivityRecord resuming, String reason) {
@@ -1831,7 +1841,8 @@ class TaskFragment extends WindowContainer<WindowContainer> {
         boolean pauseImmediately = false;
         final boolean shouldAutoPip = shouldAutoPip(resuming, pausing, userLeaving);
         final boolean lastResumedCanPip = pausing.checkEnterPictureInPictureState(
-                "shouldAutoPipWhilePausing", userLeaving);
+                "shouldAutoPipWhilePausing", userLeaving)
+                && !"PopUpWindowController.moveActivityTaskToBackInner".equals(reason);
         if (!shouldAutoPip && !lastResumedCanPip && resuming != null) {
             // If the flag RESUME_WHILE_PAUSING is set, then continue to schedule the previous
             // activity to be paused.
@@ -2286,6 +2297,10 @@ class TaskFragment extends WindowContainer<WindowContainer> {
         }
         final Task task = getTask();
         if (task == null) {
+            return false;
+        }
+        if (task.getWindowConfiguration().isPopUpWindowMode()
+                && !ActivityInfo.isResizeableMode(task.mResizeMode)) {
             return false;
         }
         if (!task.isResizeable() && !tda.supportsNonResizableMultiWindow()) {

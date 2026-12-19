@@ -40,7 +40,9 @@ import static android.view.WindowManager.TRANSIT_CHANGE;
 import static android.view.WindowManager.TRANSIT_CLOSE;
 import static android.view.WindowManager.TRANSIT_FLAG_AOD_APPEARING;
 import static android.view.WindowManager.TRANSIT_FLAG_IS_RECENTS;
+import static android.view.WindowManager.TRANSIT_FLAG_KEYGUARD_GOING_AWAY;
 import static android.view.WindowManager.TRANSIT_FLAG_KEYGUARD_LOCKED;
+import static android.view.WindowManager.TRANSIT_FLAG_MOVE_TASK_TO_BACK;
 import static android.view.WindowManager.TRANSIT_OPEN;
 import static android.view.WindowManager.TRANSIT_TO_BACK;
 import static android.view.WindowManager.TRANSIT_TO_FRONT;
@@ -1365,11 +1367,30 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             if (target.getParent() == null) continue;
             final SurfaceControl targetLeash = getLeashSurface(target, null /* t */);
             final SurfaceControl origParent = getOrigParentSurface(target);
+            if ((mTargets.get(i).mFlags & ChangeInfo.FLAG_CHANGE_SHOULD_SKIP_TRANSITIONS) != 0) {
+                if (mTargets.get(i).mIsKeyguardGoingAway) {
+                    t.reparent(targetLeash, origParent);
+                    t.setLayer(targetLeash, target.getLastLayer());
+                }
+                continue;
+            }
             // Ensure surfaceControls are re-parented back into the hierarchy.
             t.reparent(targetLeash, origParent);
             t.setLayer(targetLeash, target.getLastLayer());
-            t.setCornerRadius(targetLeash, 0);
             t.setShadowRadius(targetLeash, 0);
+            final Task popUpTask = target.asTask();
+            if (popUpTask != null && popUpTask.isRootTask()
+                    && popUpTask.getWindowConfiguration().isPopUpWindowMode()) {
+                final TransitionInfo.Change change = popUpTask.mRemoteToken != null
+                        ? info.getChange(popUpTask.mRemoteToken.toWindowContainerToken()) : null;
+                final int changeMode = change != null ? change.getMode() : TRANSIT_CHANGE;
+                if (PopUpViewManagerInternal.get().applyPopUpSurfaceGeometryForTransition(
+                        popUpTask, mTargets.get(i).mWindowingMode, changeMode,
+                        t, targetLeash)) {
+                    continue;
+                }
+            }
+            t.setCornerRadius(targetLeash, 0);
             t.setAlpha(targetLeash, 1);
             // For config-at-end, the end-transform will be reset after the config is actually
             // applied in the client (since the transform depends on config). The other properties
@@ -3744,7 +3765,16 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             }
             change.setMode(info.getTransitMode(target));
             change.setStartAbsBounds(info.mAbsoluteBounds);
+            if ((flags & TRANSIT_FLAG_KEYGUARD_GOING_AWAY) != 0) {
+                info.mIsKeyguardGoingAway = true;
+            }
+            if ((flags & TRANSIT_FLAG_MOVE_TASK_TO_BACK) != 0) {
+                info.mIsMoveTaskToBack = true;
+            }
             change.setFlags(info.getChangeFlags(target));
+            if (info.mPopUpViewFlags != 0) {
+                change.setPopUpViewFlags(info.mPopUpViewFlags);
+            }
             change.setDisplayId(info.mDisplayId, getDisplayId(target));
 
             // Add FLAGS_IS_OCCLUDED to preventing from visible-translucent change which belows
@@ -3908,8 +3938,41 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                 change.setSnapshot(info.mSnapshot, info.mSnapshotLuma);
             }
 
-            out.addChange(change);
+            final PopUpViewManagerInternal.TransitionData popUpData =
+                    PopUpViewManagerInternal.get().getPopUpViewTransitionData(target);
+            if (popUpData != null) {
+                change.setPopUpViewInfo(
+                        popUpData.startPos,
+                        popUpData.endPos,
+                        popUpData.startScale,
+                        popUpData.endScale,
+                        popUpData.startCornerRadius,
+                        popUpData.endCornerRadius,
+                        popUpData.appBounds,
+                        popUpData.windowCrop,
+                        popUpData.startDragBounds);
+            }
+
+            if ((info.mFlags & ChangeInfo.FLAG_CHANGE_SHOULD_SKIP_TRANSITIONS) != 0) {
+                if (info.mIsKeyguardGoingAway) {
+                    startT.reparent(getLeashSurface(target, null), out.getRootLeash());
+                    startT.setLayer(getLeashSurface(target, null), Integer.MAX_VALUE);
+                }
+            } else {
+                out.addChange(change);
+            }
         }
+        final ArrayList<Object> popUpContainers = new ArrayList<>(count);
+        final int[] popUpRotations = new int[count];
+        final ArrayList<Object> popUpChangeInfos = new ArrayList<>(count);
+        for (int i = 0; i < count; ++i) {
+            final ChangeInfo ci = sortedTargets.get(i);
+            popUpContainers.add(ci.mContainer);
+            popUpRotations[i] = ci.mRotation;
+            popUpChangeInfos.add(ci);
+        }
+        PopUpViewManagerInternal.get().onCalculateTransitionInfo(
+                popUpContainers, popUpRotations, popUpChangeInfos, out);
         return out;
     }
 
@@ -4480,6 +4543,9 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
          */
         private static final int FLAG_CHANGE_FOCUS = 0x200;
 
+        /** Whether this change should skip transitions (Pop-Up View). */
+        static final int FLAG_CHANGE_SHOULD_SKIP_TRANSITIONS = 0x400;
+
         @IntDef(prefix = { "FLAG_" }, value = {
                 FLAG_NONE,
                 FLAG_SEAMLESS_ROTATION,
@@ -4491,7 +4557,8 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                 FLAG_CHANGE_CONFIG_AT_END,
                 FLAG_BACK_GESTURE_ANIMATION,
                 FLAG_BELOW_BACK_GESTURE_ANIMATION,
-                FLAG_CHANGE_FOCUS
+                FLAG_CHANGE_FOCUS,
+                FLAG_CHANGE_SHOULD_SKIP_TRANSITIONS
         })
         @Retention(RetentionPolicy.SOURCE)
         @interface ChangeInfoFlag {}
@@ -4535,6 +4602,10 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
         /** Snapshot surface and luma, if relevant. */
         SurfaceControl mSnapshot;
         float mSnapshotLuma;
+
+        boolean mIsKeyguardGoingAway;
+        boolean mIsMoveTaskToBack;
+        int mPopUpViewFlags;
 
         ChangeInfo(@NonNull WindowContainer origState) {
             mContainer = origState;
@@ -4617,7 +4688,8 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                 return TRANSIT_TO_FRONT;
             }
             final boolean nowVisible = wc.isVisibleRequested();
-            if (nowVisible == mVisible && nowVisible) {
+            if ((nowVisible == mVisible && nowVisible)
+                    || PopUpViewManagerInternal.get().isLaunchPopUpViewFromRecents()) {
                 return TRANSIT_CHANGE;
             }
             if (isInvisibleClose()) {
@@ -4743,7 +4815,20 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             if (isInvisibleClose()) {
                 flags |= FLAG_INVISIBLE;
             }
-            return flags;
+            final PopUpViewManagerInternal.ChangeFlagsResult popUpResult =
+                    new PopUpViewManagerInternal.ChangeFlagsResult();
+            PopUpViewManagerInternal.get().computeChangeFlags(
+                    mWindowingMode,
+                    wc.getWindowingMode(),
+                    mIsKeyguardGoingAway,
+                    mIsMoveTaskToBack,
+                    flags,
+                    popUpResult);
+            mPopUpViewFlags = popUpResult.popUpFlags;
+            if (popUpResult.shouldSkipTransition) {
+                mFlags |= FLAG_CHANGE_SHOULD_SKIP_TRANSITIONS;
+            }
+            return popUpResult.flags;
         }
 
         /** Whether the container fills its parent Task bounds before and after the transition. */

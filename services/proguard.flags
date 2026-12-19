@@ -149,3 +149,9 @@
 
 # Preserve trusttoken JNI APIs. These APIs include symbols references from JNI.
 -keep class com.google.android.security.trusttoken.** { *; }
+
+# Preserve Avium Pop-Up View APEX <-> services.jar bidirectional SPI
+-keep class com.android.server.wm.PopUpViewWmBridge { *; }
+-keep class com.android.server.wm.PopUpViewWmBridgeImpl { *; }
+-keep class com.android.server.wm.PopUpViewManagerInternal { *; }
+-keep class com.android.server.wm.PopUpViewManagerInternal$* { *; }

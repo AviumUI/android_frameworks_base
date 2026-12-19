@@ -423,6 +423,11 @@ class ActivityClientController extends IActivityClientController.Stub {
                     // Not root activity.
                     return false;
                 }
+                if (task.getWindowConfiguration().isPopUpWindowMode()) {
+                    PopUpViewManagerInternal.get().moveActivityTaskToBack(
+                            task, PopUpViewManagerInternal.MOVE_TO_BACK_NON_USER);
+                    return true;
+                }
                 final ActivityRecord r = ActivityRecord.isInRootTaskLocked(token);
                 if (r != null && mService.mWindowOrganizerController.mTaskOrganizerController
                         .handleInterceptBackPressedOnTaskRoot(r,

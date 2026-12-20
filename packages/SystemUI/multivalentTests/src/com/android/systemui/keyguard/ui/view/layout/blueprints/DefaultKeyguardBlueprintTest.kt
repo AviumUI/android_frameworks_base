@@ -112,15 +112,15 @@ class DefaultKeyguardBlueprintTest : SysuiTestCase() {
     }
 
     @Test
-    fun customClock_keepsNativeNotificationsAndAod() {
+    fun customClock_replacesNativeClockAndAodNotificationSections() {
         customEnabled.value = true
         assertThat(underTest.sections).containsAtLeast(
-            defaultNSSLSection, aodPromotedNotificationSection,
+            defaultNSSLSection,
             defaultStatusBarViewSection, customClockSection, notificationIconsSection,
         )
         assertThat(underTest.sections).containsNoneOf(
             clockSection, smartspaceSection, keyguardSliceViewSection,
-            aodNotificationIconsSection,
+            aodNotificationIconsSection, aodPromotedNotificationSection,
         )
     }
 
@@ -141,6 +141,7 @@ class DefaultKeyguardBlueprintTest : SysuiTestCase() {
         verify(smartspaceSection).addViews(layout)
         verify(keyguardSliceViewSection).addViews(layout)
         verify(aodNotificationIconsSection).addViews(layout)
+        verify(aodPromotedNotificationSection).addViews(layout)
         verify(defaultNSSLSection, never()).removeViews(layout)
         verify(defaultNSSLSection, never()).addViews(layout)
         assertThat(underTest.sections).doesNotContain(customClockSection)

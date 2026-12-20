@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "84ef9d34_dd6cec83",
+        "filename": "services/core/java/com/android/server/pm/ComputerEngine.java",
+        "patchSetId": 1
+      },
+      "lineNbr": 633,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T10:38:16Z",
+      "side": 1,
+      "message": "策略与日志绕过漏洞：queryIntentActivitiesInternal() 在处理 selector 时会执行 `originalIntent \u003d intent; intent \u003d intent.getSelector();` 并按 selector 进行组件解析。此处增加 `originalIntent \u003d\u003d null` 判断后，第三方应用（即使已被设为 MODE_DENY）只需构造 `outer.setSelector(new Intent(ACTION_MAIN).addCategory(CATEGORY_LAUNCHER))` 即可完整枚举所有桌面应用并完全跳过 filterLauncherActivities() 与日志记录。请移除 `originalIntent \u003d\u003d null` 条件（合法的 `Intent.makeMainSelectorActivity(ACTION_MAIN, CATEGORY_APP_BROWSER)` 等查询在解包 selector 后不含 CATEGORY_LAUNCHER/CATEGORY_LEANBACK_LAUNCHER，已被 isBroadLauncherQuery(intent) 自动排除）。",
+      "revId": "5c78c96a5edc25bc9aca0b24272e1490ff06e688",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "a159ff04_869059c9",
+        "filename": "services/core/java/org/avium/server/applist/AppListAccessController.java",
+        "patchSetId": 1
+      },
+      "lineNbr": 992,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T10:38:16Z",
+      "side": 1,
+      "message": "跨 Profile 用户归属错误（同样存在于第 879/920/955 行的其余三个 filter*Internal 方法）：此处用目标 `userId` 作为 `effectiveUserId` 传入 `resolveCallerForAppList()`、`getPolicyForCaller()` 和 `recordAccessAttempt()`。当 User 0 的第三方应用（尤其是第三方默认桌面通过 `LauncherApps.getActivityList(null, profileUser)` 查询 Work/Clone/Private Space）跨 Profile 查询时：1) `getDefaultHomeActivity(profileUserId)` 在子 Profile 下无法命中 User 0 的默认桌面，导致第三方默认桌面被错误过滤且在 UI 中无法配置放行（User 0 视其为 core-exempt，子 Profile 未安装该包）；2) 调用方在 User 0 配置的 MODE_DENY/MODE_ALLOW_ALL 规则会被忽略；3) 访问日志被错误归档到目标 Profile。应拆分为 `callerUserId \u003d UserHandle.getUserId(callingUid)`（用于 `resolveCallerForAppList`/`getPolicyForCaller`/`recordAccessAttempt`）与 `targetUserId \u003d userId \u003e\u003d 0 ? userId : callerUserId`（用于 `getEssentialSystemPackages`）。",
+      "revId": "5c78c96a5edc25bc9aca0b24272e1490ff06e688",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

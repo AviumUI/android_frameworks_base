@@ -350,7 +350,9 @@ import com.android.modules.utils.ravenwood.RavenwoodHelper;
 import java.util.Map;
 import java.util.Objects;
 
+import org.avium.app.AppListAccessManager;
 import org.avium.app.ClipboardAccessManager;
+import org.avium.app.IAppListAccessService;
 import org.avium.app.IClipboardAccessService;
 import org.avium.content.ContextExt;
 import org.avium.hardware.ISensorBlockService;
@@ -900,6 +902,17 @@ public final class SystemServiceRegistry {
                 IClipboardAccessService service =
                         IClipboardAccessService.Stub.asInterface(binder);
                 return new ClipboardAccessManager(ctx.getOuterContext(), service);
+            }});
+
+        registerService(ContextExt.APPLIST_ACCESS_MANAGER_SERVICE, AppListAccessManager.class,
+                new CachedServiceFetcher<AppListAccessManager>() {
+            @Override
+            public AppListAccessManager createService(ContextImpl ctx) {
+                IBinder binder = ServiceManager.getService(
+                        ContextExt.APPLIST_ACCESS_MANAGER_SERVICE);
+                IAppListAccessService service =
+                        IAppListAccessService.Stub.asInterface(binder);
+                return new AppListAccessManager(ctx.getOuterContext(), service);
             }});
 
         registerService(Context.STATUS_BAR_SERVICE, StatusBarManager.class,

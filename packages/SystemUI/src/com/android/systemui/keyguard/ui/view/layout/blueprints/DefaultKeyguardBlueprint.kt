@@ -103,7 +103,8 @@ constructor(
             return if (customLockscreenRepository.isEnabled.value) {
                 allSections.filterNot {
                     it is ClockSection || it is SmartspaceSection ||
-                        it is KeyguardSliceViewSection || it is AodNotificationIconsSection
+                        it is KeyguardSliceViewSection || it is AodNotificationIconsSection ||
+                        it is AodPromotedNotificationSection
                 } + customClockSection + notificationIconsSection
             } else {
                 allSections

@@ -164,6 +164,8 @@ import com.android.server.wm.ActivityTaskManagerInternal;
 
 import ink.kaleidoscope.server.GmsManagerService;
 
+import org.avium.server.applist.AppListAccessHook;
+
 import libcore.util.EmptyArray;
 
 import java.io.BufferedOutputStream;
@@ -625,9 +627,15 @@ public class ComputerEngine implements Computer {
             SaferIntentUtils.enforceIntentFilterMatching(args, list);
         }
 
-        return skipPostResolution ? list : applyPostResolutionFilter(
+        List<ResolveInfo> result = skipPostResolution ? list : applyPostResolutionFilter(
                 list, instantAppPkgName, allowDynamicSplits, filterCallingUid,
                 resolveForStart, userId, intent);
+        if (!resolveForStart && originalIntent == null && comp == null && pkgName == null
+                && AppListAccessHook.isBroadLauncherQuery(intent)) {
+            result = AppListAccessHook.filterLauncherActivities(
+                    result, filterCallingUid, userId);
+        }
+        return result;
     }
 
     @NonNull
@@ -1779,8 +1787,10 @@ public class ComputerEngine implements Computer {
         enforceCrossUserPermission(callingUid, userId, false /* requireFullPermission */,
                 false /* checkShell */, "get installed packages");
 
-        return GmsManagerService.recreatePackageList(userId,
-                getInstalledPackagesBody(flags, userId, callingUid));
+        final ParceledListSlice<PackageInfo> gmsFiltered =
+                GmsManagerService.recreatePackageList(userId,
+                        getInstalledPackagesBody(flags, userId, callingUid));
+        return AppListAccessHook.filterInstalledPackages(gmsFiltered, callingUid, userId);
     }
 
     protected ParceledListSlice<PackageInfo> getInstalledPackagesBody(long flags, int userId,
@@ -4620,7 +4630,8 @@ public class ComputerEngine implements Computer {
             @UserIdInt int userId) {
         if (!mUserManager.exists(userId)) return ParceledListSlice.emptyList();
         flags = updateFlagsForPackage(flags, userId);
-        enforceCrossUserPermission(Binder.getCallingUid(), userId, true /* requireFullPermission */,
+        final int callingUid = Binder.getCallingUid();
+        enforceCrossUserPermission(callingUid, userId, true /* requireFullPermission */,
                 false /* checkShell */, "get packages holding permissions");
         final boolean listUninstalled =
                 (flags & (MATCH_KNOWN_PACKAGES | MATCH_ARCHIVED_PACKAGES)) != 0;
@@ -4634,7 +4645,9 @@ public class ComputerEngine implements Computer {
             addPackageHoldingPermissions(list, ps, permissions, tmpBools, flags, userId);
         }
 
-        return new ParceledListSlice<>(list);
+        final List<PackageInfo> filtered =
+                AppListAccessHook.filterPackagesHoldingPermissions(list, callingUid, userId);
+        return new ParceledListSlice<>(filtered);
     }
 
     private void addPackageHoldingPermissions(ArrayList<PackageInfo> list, PackageStateInternal ps,
@@ -4767,7 +4780,9 @@ public class ComputerEngine implements Computer {
             }
         }
 
-        return GmsManagerService.recreateApplicationList(userId, list);
+        final List<ApplicationInfo> gmsFiltered =
+                GmsManagerService.recreateApplicationList(userId, list);
+        return AppListAccessHook.filterInstalledApplications(gmsFiltered, callingUid, userId);
     }
 
     @Nullable

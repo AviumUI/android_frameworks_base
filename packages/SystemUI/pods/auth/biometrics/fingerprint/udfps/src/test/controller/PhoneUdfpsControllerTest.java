@@ -75,6 +75,7 @@ import com.android.systemui.biometrics.ui.viewmodel.DeviceEntryUdfpsTouchOverlay
 import com.android.systemui.biometrics.ui.viewmodel.PromptUdfpsTouchOverlayViewModel;
 import com.android.systemui.bouncer.domain.interactor.AlternateBouncerInteractor;
 import com.android.systemui.bouncer.domain.interactor.PrimaryBouncerInteractor;
+import com.android.systemui.brightness.domain.interactor.BrightnessMirrorShowingInteractor;
 import com.android.systemui.camera.CameraGestureHelper;
 import com.android.systemui.deviceentry.domain.interactor.DeviceEntryFaceAuthInteractor;
 import com.android.systemui.dump.DumpManager;
@@ -295,6 +296,7 @@ public class PhoneUdfpsControllerTest extends SysuiTestCase {
                         mPromptUdfpsTouchOverlayViewModel,
                         mUdfpsOverlayInteractor,
                         mPowerInteractor,
+                        () -> mock(BrightnessMirrorShowingInteractor.class),
                         mock(CoroutineScope.class),
                         UserActivityNotifierKosmosKt.getUserActivityNotifier(mKosmos),
                         mWakefulnessLifecycle,

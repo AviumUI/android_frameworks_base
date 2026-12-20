@@ -10,4 +10,7 @@
 
     <!-- Fullscreen gesture mistouch -->
     <java-symbol type="string" name="avium_fullscreen_bars_mistouch_hint" />
+
+    <!-- Biometrics -->
+    <java-symbol type="bool" name="config_cleanupUnusedFingerprints" />
 </resources>

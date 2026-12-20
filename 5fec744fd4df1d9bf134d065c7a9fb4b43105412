@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "4be7d0c9_0c6b1148",
+        "filename": "packages/SystemUI/src/com/android/systemui/navigationbar/gestural/EdgeBackGestureHandler.java",
+        "patchSetId": 4
+      },
+      "lineNbr": 778,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T13:47:44Z",
+      "side": 1,
+      "message": "`SystemProperties.addChangeCallback()` 将回调注册到进程全局静态列表且 Android 未提供反注册 API；`EdgeBackGestureHandler` 并非 `@SysUISingleton`（按显示器创建/销毁），此处 lambda 捕获 `this` 会永久泄漏已 detached 的 `EdgeBackGestureHandler` 实例并持续向其投递 `updateIsEnabledInner()`。此外 `SystemProperties` 回调在后台线程触发，而 `mLastSidebarMasterEnabled` 为非 `volatile` 字段存在可见性竞态。建议将唯一的 `SystemProperties.addChangeCallback` 移至 `@SysUISingleton` 的 `SmartSidebarManager` 中，并提供可反注册的监听器接口，由 `EdgeBackGestureHandler` 在 `onNavBarAttached()` / `onNavBarDetached()` 中成对订阅和退订。",
+      "revId": "5fec744fd4df1d9bf134d065c7a9fb4b43105412",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

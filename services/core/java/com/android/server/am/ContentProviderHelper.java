@@ -114,6 +114,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.avium.server.applist.AppListAccessHook;
+
 import java.util.Objects;
 
 /**
@@ -186,6 +188,9 @@ public class ContentProviderHelper {
     private ContentProviderHolder getContentProviderImpl(IApplicationThread caller, String name,
             IBinder token, int callingUid, int callingPid, String callingPackage, String callingTag,
             boolean stable, int userId) {
+        if (AppListAccessHook.shouldHideLineageAuthority(name, callingUid)) {
+            return null;
+        }
         ContentProviderRecord cpr = null;
         ContentProviderConnection conn = null;
         ProviderInfo cpi = null;

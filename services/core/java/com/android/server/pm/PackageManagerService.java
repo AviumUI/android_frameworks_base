@@ -222,6 +222,7 @@ import com.android.server.EventLogTags;
 import com.android.server.FgThread;
 import com.android.server.LocalManagerRegistry;
 import com.android.server.LocalServices;
+import org.avium.server.applist.AppListAccessHook;
 import com.android.server.LockGuard;
 import com.android.server.ServiceThread;
 import com.android.server.StorageManagerInternal;
@@ -3158,6 +3159,9 @@ public class PackageManagerService implements PackageSender, TestUtilityService 
 
     public boolean hasSystemFeature(String name, int version) {
         // allow instant applications
+        if (AppListAccessHook.shouldHideLineageFeature(name, Binder.getCallingUid())) {
+            return false;
+        }
         final FeatureInfo feat = mAvailableFeatures.get(name);
         if (feat == null) {
             return false;
@@ -6151,9 +6155,20 @@ public class PackageManagerService implements PackageSender, TestUtilityService 
         @Override
         public @NonNull ParceledListSlice<FeatureInfo> getSystemAvailableFeatures() {
             // allow instant applications
+            final boolean hideLineage =
+                    AppListAccessHook.shouldHideLineageFromUid(Binder.getCallingUid());
             ArrayList<FeatureInfo> res;
             res = new ArrayList<>(mAvailableFeatures.size() + 1);
-            res.addAll(mAvailableFeatures.values());
+            if (hideLineage) {
+                for (FeatureInfo feat : mAvailableFeatures.values()) {
+                    if (feat != null && AppListAccessHook.isHiddenLineageFeature(feat.name)) {
+                        continue;
+                    }
+                    res.add(feat);
+                }
+            } else {
+                res.addAll(mAvailableFeatures.values());
+            }
             final FeatureInfo fi = new FeatureInfo();
             fi.reqGlEsVersion = SystemProperties.getInt("ro.opengles.version",
                     FeatureInfo.GL_ES_VERSION_UNDEFINED);

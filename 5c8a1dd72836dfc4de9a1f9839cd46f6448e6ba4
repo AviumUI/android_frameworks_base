@@ -1,0 +1,89 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "f4741ac5_8f7ee6d5",
+        "filename": "core/res/res/values/avium_symbols.xml",
+        "patchSetId": 5
+      },
+      "lineNbr": 12,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T11:44:25Z",
+      "side": 1,
+      "message": "ps5 仍未修复：此处声明了 `java-symbol avium_fullscreen_bars_mistouch_hint`，但对应 `\u003cstring\u003e` 定义在后续提交 `#500554` 才新增，导致本提交单独编译 `framework-res` 失败。",
+      "revId": "5c8a1dd72836dfc4de9a1f9839cd46f6448e6ba4",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "787b5a76_12123d9b",
+        "filename": "packages/SystemUI/res/xml/status_bar_prefs.xml",
+        "patchSetId": 5
+      },
+      "lineNbr": 32,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T11:44:25Z",
+      "side": 1,
+      "message": "ps5 仍未修复：引用的 `@drawable/ic_statusbar_firewall` 直到后续提交 `#500433` 才新增，导致本提交单独编译 AAPT2 失败。",
+      "revId": "5c8a1dd72836dfc4de9a1f9839cd46f6448e6ba4",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "75f9c086_886706bc",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarPolicy.java",
+        "patchSetId": 5
+      },
+      "lineNbr": 192,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T11:44:25Z",
+      "side": 1,
+      "message": "ps5 仍未修复（纯 rebase）：构造函数首位新增 `Context` 参数，但 `multivalentTests/.../PhoneStatusBarPolicyTest.kt:408` 仍按旧签名传参，导致栈顶 SystemUITests 编译失败。请同步更新测试构造调用。",
+      "revId": "5c8a1dd72836dfc4de9a1f9839cd46f6448e6ba4",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "266650bb_b3e707ac",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarPolicy.java",
+        "patchSetId": 5
+      },
+      "lineNbr": 270,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T11:44:25Z",
+      "side": 1,
+      "message": "ps5 仍未修复：`com.android.internal.R.string.status_bar_firewall` 字符串定义直到后续提交 `#500433` 才合入 `core/res`，导致本提交单独编译失败。",
+      "revId": "5c8a1dd72836dfc4de9a1f9839cd46f6448e6ba4",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "0b13ba88_a9cec17e",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarPolicy.java",
+        "patchSetId": 5
+      },
+      "lineNbr": 382,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T11:44:25Z",
+      "side": 1,
+      "message": "ps5 仍未修复：此处及 L800 引用的 `R.drawable.stat_sys_firewall` 在后续提交 `#500433` 才新增，导致本提交单独编译 SystemUI 失败。",
+      "revId": "5c8a1dd72836dfc4de9a1f9839cd46f6448e6ba4",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

@@ -11,6 +11,7 @@ import com.android.server.SystemServiceManager;
 import com.android.server.utils.TimingsTraceAndSlog;
 
 import ink.kaleidoscope.server.GmsManagerService;
+import org.avium.server.applist.AppListAccessController;
 import org.avium.server.clipboard.ClipboardAccessController;
 import org.avium.server.sensors.SensorBlockController;
 
@@ -30,6 +31,10 @@ public final class AviumSystemServer {
 
         t.traceBegin("StartClipboardAccessController");
         serviceManager.startService(ClipboardAccessController.class);
+        t.traceEnd();
+
+        t.traceBegin("StartAppListAccessController");
+        serviceManager.startService(AppListAccessController.class);
         t.traceEnd();
     }
 }

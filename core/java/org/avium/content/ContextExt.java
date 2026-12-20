@@ -31,4 +31,15 @@ public class ContextExt {
      * @see org.avium.app.ClipboardAccessManager
      */
     public static final String CLIPBOARD_ACCESS_MANAGER_SERVICE = "avium_clipboard_access";
+
+    /**
+     * Use with {@link #getSystemService} to retrieve an
+     * {@link org.avium.app.AppListAccessManager} for managing per-app installed app-list
+     * access control, access logs, and LineageOS infrastructure hiding.
+     *
+     * @hide
+     * @see #getSystemService
+     * @see org.avium.app.AppListAccessManager
+     */
+    public static final String APPLIST_ACCESS_MANAGER_SERVICE = "avium_applist_access";
 }

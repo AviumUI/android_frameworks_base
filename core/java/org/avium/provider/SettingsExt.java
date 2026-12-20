@@ -47,5 +47,27 @@ public class SettingsExt {
          */
         public static final String AVIUM_CLIPBOARD_LOGGING_ENABLED =
                 "avium_clipboard_logging_enabled";
+
+        /**
+         * Per-user JSON map of app-list access control policies.
+         * @hide
+         */
+        public static final String AVIUM_APPLIST_RULES =
+                "avium_applist_rules";
+
+        /**
+         * Per-user flag (1/0) controlling whether bulk app-list read attempts are logged.
+         * @hide
+         */
+        public static final String AVIUM_APPLIST_LOGGING_ENABLED =
+                "avium_applist_logging_enabled";
+
+        /**
+         * System-user flag (1/0) controlling whether LineageOS infrastructure is hidden
+         * from third-party apps.
+         * @hide
+         */
+        public static final String AVIUM_LINEAGE_HIDE_ENABLED =
+                "avium_lineage_hide_enabled";
     }
 }

@@ -3904,6 +3904,7 @@ public class ComputerEngine implements Computer {
                         || mContext.checkCallingOrSelfPermission(
                         Manifest.permission.ACCESS_SHARED_LIBRARIES) == PERMISSION_GRANTED;
 
+        final boolean hideLineage = AppListAccessHook.shouldHideLineageFromUid(callingUid);
         final WatchedArrayMap<String, WatchedLongSparseArray<SharedLibraryInfo>> sharedLibraries =
                 getSharedLibraries();
         List<SharedLibraryInfo> result = null;
@@ -3917,6 +3918,10 @@ public class ComputerEngine implements Computer {
             final int versionCount = versionedLib.size();
             for (int j = 0; j < versionCount; j++) {
                 SharedLibraryInfo libInfo = versionedLib.valueAt(j);
+                if (hideLineage && AppListAccessHook.isHiddenLineageSharedLibrary(
+                        libInfo.getName())) {
+                    continue;
+                }
                 if (!canSeeStaticAndSdkLibraries && (libInfo.isStatic() || libInfo.isSdk())) {
                     break;
                 }
@@ -4196,6 +4201,8 @@ public class ComputerEngine implements Computer {
     @Override
     public ArrayMap<String, String> getSystemSharedLibraryNamesAndPaths() {
         // allow instant applications
+        final boolean hideLineage =
+                AppListAccessHook.shouldHideLineageFromUid(Binder.getCallingUid());
         final WatchedArrayMap<String, WatchedLongSparseArray<SharedLibraryInfo>> sharedLibraries =
                 getSharedLibraries();
         final ArrayMap<String, String> libs = new ArrayMap<>();
@@ -4208,6 +4215,10 @@ public class ComputerEngine implements Computer {
             final int versionCount = versionedLib.size();
             for (int j = 0; j < versionCount; j++) {
                 SharedLibraryInfo libraryInfo = versionedLib.valueAt(j);
+                if (hideLineage && AppListAccessHook.isHiddenLineageSharedLibrary(
+                        libraryInfo.getName())) {
+                    continue;
+                }
                 if (!libraryInfo.isStatic()) {
                     libs.put(libraryInfo.getName(), libraryInfo.getPath());
                     break;

@@ -23,9 +23,13 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
@@ -37,7 +41,9 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.android.internal.policy.SystemBarUtils
 import com.android.compose.animation.scene.ElementContentScope
 import com.android.systemui.Flags
 import com.android.systemui.customization.clocks.R as clocksR
@@ -85,6 +91,35 @@ constructor(
             val isCustomLockscreenEnabled: Boolean by
                 customLockscreenRepository.isEnabled.collectAsStateWithLifecycle()
             if (isCustomLockscreenEnabled) {
+                val customClockBottomPx: Int by
+                    customLockscreenRepository.customClockBottomPx.collectAsStateWithLifecycle()
+                val density = LocalDensity.current
+                val appContext = this@ClockRegionElementProvider.context
+                val screenHeightPx = appContext.resources.displayMetrics.heightPixels
+                val statusBarHeightPx =
+                    maxOf(
+                        WindowInsets.statusBars.getTop(density),
+                        SystemBarUtils.getStatusBarHeight(appContext),
+                    )
+                val minBottomPx =
+                    statusBarHeightPx +
+                        with(density) {
+                            (dimensionResource(R.dimen.keyguard_clock_top_margin) +
+                                    dimensionResource(clocksR.dimen.small_clock_height) +
+                                    dimensionResource(clocksR.dimen.date_weather_view_height))
+                                .roundToPx()
+                        }
+                val fallbackBottomPx = (screenHeightPx * 0.36f).toInt()
+                val maxBottomPx = (screenHeightPx * 0.48f).toInt().coerceAtLeast(minBottomPx)
+                val targetBottomPx =
+                    (if (customClockBottomPx > 0) customClockBottomPx else fallbackBottomPx)
+                        .coerceIn(minBottomPx, maxBottomPx)
+                val gapPx = with(density) { 16.dp.roundToPx() }
+                val spacerHeightDp =
+                    with(density) {
+                        (targetBottomPx + gapPx - statusBarHeightPx).coerceAtLeast(0).toDp()
+                    }
+                Spacer(modifier = Modifier.fillMaxWidth().height(spacerHeightDp))
                 return
             }
             val shouldDateWeatherBeBelowSmallClock: Boolean by

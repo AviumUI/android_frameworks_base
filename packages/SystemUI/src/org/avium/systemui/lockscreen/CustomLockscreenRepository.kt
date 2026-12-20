@@ -53,6 +53,16 @@ constructor(
     private val _settingsVersion = MutableStateFlow(0L)
     /** Emits after a complete configuration or foreground user changes. */
     val settingsVersion = _settingsVersion.asStateFlow()
+    private val _customClockBottomPx = MutableStateFlow(0)
+    /** Bottom Y coordinate (in container pixels) of the upper custom lockscreen clock. */
+    val customClockBottomPx = _customClockBottomPx.asStateFlow()
+
+    fun setCustomClockBottomPx(bottomPx: Int) {
+        val clamped = bottomPx.coerceAtLeast(0)
+        if (_customClockBottomPx.value != clamped) {
+            _customClockBottomPx.value = clamped
+        }
+    }
     private var lastConfig: String? = null
     private var lastUser = -1
 
@@ -75,6 +85,7 @@ constructor(
         val enabled = CustomLockscreenSettings.isEnabled()
         mainExecutor.execute {
             _isEnabled.value = enabled
+            _customClockBottomPx.value = 0
             _settingsVersion.value += 1L
             DepthWallpaperSetup.onSettingsChanged(context)
             // The AOD style controller still uses an internal invalidation broadcast.
@@ -100,6 +111,7 @@ constructor(
                             val enabled = CustomLockscreenSettings.isEnabled()
                             mainExecutor.execute {
                                 _isEnabled.value = enabled
+                                _customClockBottomPx.value = 0
                                 DepthWallpaperSetup.onSettingsChanged(context)
                                 _settingsVersion.value += 1L
                             }

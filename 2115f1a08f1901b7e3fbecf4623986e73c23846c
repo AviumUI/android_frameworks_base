@@ -1,0 +1,89 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "ea3075b3_65c017eb",
+        "filename": "core/res/res/values/avium_symbols.xml",
+        "patchSetId": 4
+      },
+      "lineNbr": 12,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T11:41:25Z",
+      "side": 1,
+      "message": "ps4 仍未修复：此处声明了 java-symbol avium_fullscreen_bars_mistouch_hint，但对应 \u003cstring\u003e 定义在后续提交 #500554 中才新增，导致本提交单独编译 framework-res 失败；建议将该声明移至 #500554。",
+      "revId": "2115f1a08f1901b7e3fbecf4623986e73c23846c",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "9e81f07e_a2573043",
+        "filename": "packages/SystemUI/res/xml/status_bar_prefs.xml",
+        "patchSetId": 4
+      },
+      "lineNbr": 32,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T11:41:25Z",
+      "side": 1,
+      "message": "ps4 仍未修复：引用的 @drawable/ic_statusbar_firewall 直到后续提交 #500433 才新增，导致本提交单独编译 AAPT2 资源链接失败。",
+      "revId": "2115f1a08f1901b7e3fbecf4623986e73c23846c",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "068e1584_7fd05eae",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarPolicy.java",
+        "patchSetId": 4
+      },
+      "lineNbr": 192,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T11:41:25Z",
+      "side": 1,
+      "message": "ps4 仍未修复：构造函数首位新增了 Context 参数，但 PhoneStatusBarPolicyTest.kt（本提交及后续 #500433 栈顶均未同步更新构造调用）仍按旧签名传参，导致 SystemUITests 编译失败。请同步更新测试构造调用。",
+      "revId": "2115f1a08f1901b7e3fbecf4623986e73c23846c",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "95b96a39_0fbd856b",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarPolicy.java",
+        "patchSetId": 4
+      },
+      "lineNbr": 270,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T11:41:25Z",
+      "side": 1,
+      "message": "ps4 仍未修复：com.android.internal.R.string.status_bar_firewall 的字符串定义直到后续提交 #500433 才合入 core/res，导致本提交单独编译失败。",
+      "revId": "2115f1a08f1901b7e3fbecf4623986e73c23846c",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "952ff7a7_0868f021",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarPolicy.java",
+        "patchSetId": 4
+      },
+      "lineNbr": 382,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T11:41:25Z",
+      "side": 1,
+      "message": "ps4 仍未修复：此处及 L800 引用的 R.drawable.stat_sys_firewall 在后续提交 #500433 才新增，导致本提交单独编译 SystemUI 失败；请将防火墙状态栏图标资源随本提交移入，或将防火墙状态栏逻辑合并至 #500433。",
+      "revId": "2115f1a08f1901b7e3fbecf4623986e73c23846c",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

@@ -50,6 +50,7 @@ import com.android.systemui.biometrics.ui.view.UdfpsTouchOverlay
 import com.android.systemui.biometrics.ui.viewmodel.DefaultUdfpsTouchOverlayViewModel
 import com.android.systemui.biometrics.ui.viewmodel.DeviceEntryUdfpsTouchOverlayViewModel
 import com.android.systemui.biometrics.ui.viewmodel.PromptUdfpsTouchOverlayViewModel
+import com.android.systemui.brightness.domain.interactor.BrightnessMirrorShowingInteractor
 import com.android.systemui.flags.DisableSceneContainer
 import com.android.systemui.keyguard.data.repository.FakeKeyguardTransitionRepository
 import com.android.systemui.keyguard.data.repository.fakeKeyguardTransitionRepository
@@ -66,6 +67,7 @@ import com.android.systemui.power.shared.model.WakefulnessState
 import com.android.systemui.res.R
 import com.android.systemui.scene.domain.interactor.LegacySceneInteractor
 import com.android.systemui.scene.domain.interactor.sceneInteractor
+import com.android.systemui.shade.domain.interactor.ShadeInteractor
 import com.android.systemui.statusbar.policy.KeyguardStateController
 import com.android.systemui.testKosmos
 import com.google.common.truth.Truth.assertThat
@@ -115,7 +117,9 @@ class UdfpsControllerOverlayTest(flags: FlagsParameterization) : SysuiTestCase()
     @Mock private lateinit var promptUdfpsTouchOverlayViewModel: PromptUdfpsTouchOverlayViewModel
     @Mock private lateinit var keyguardTransitionRepository: FakeKeyguardTransitionRepository
     private lateinit var keyguardTransitionInteractor: KeyguardTransitionInteractor
+    @Mock private lateinit var shadeInteractor: ShadeInteractor
     @Mock private lateinit var udfpsOverlayInteractor: UdfpsOverlayInteractor
+    @Mock private lateinit var brightnessMirrorShowingInteractor: BrightnessMirrorShowingInteractor
     private lateinit var powerRepository: FakePowerRepository
     private lateinit var powerInteractor: PowerInteractor
     private lateinit var testScope: TestScope
@@ -153,6 +157,7 @@ class UdfpsControllerOverlayTest(flags: FlagsParameterization) : SysuiTestCase()
     private fun withReason(@RequestReason reason: Int, block: () -> Unit = {}) {
         controllerOverlay =
             UdfpsControllerOverlay(
+                context,
                 inflater,
                 windowManager,
                 accessibilityManager,
@@ -167,8 +172,10 @@ class UdfpsControllerOverlayTest(flags: FlagsParameterization) : SysuiTestCase()
                 { deviceEntryUdfpsTouchOverlayViewModel },
                 { defaultUdfpsTouchOverlayViewModel },
                 { promptUdfpsTouchOverlayViewModel },
+                shadeInteractor,
                 udfpsOverlayInteractor,
                 powerInteractor,
+                brightnessMirrorShowingInteractor,
                 testScope,
                 { sceneInteractor },
                 udfpsUiHandler,

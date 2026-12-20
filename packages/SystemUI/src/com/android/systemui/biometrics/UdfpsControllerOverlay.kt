@@ -18,6 +18,7 @@ package com.android.systemui.biometrics
 
 import android.annotation.SuppressLint
 import android.annotation.UiThread
+import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.hardware.biometrics.BiometricRequestConstants.REASON_AUTH_BP
@@ -53,6 +54,7 @@ import com.android.systemui.biometrics.ui.view.UdfpsTouchOverlay
 import com.android.systemui.biometrics.ui.viewmodel.DefaultUdfpsTouchOverlayViewModel
 import com.android.systemui.biometrics.ui.viewmodel.DeviceEntryUdfpsTouchOverlayViewModel
 import com.android.systemui.biometrics.ui.viewmodel.PromptUdfpsTouchOverlayViewModel
+import com.android.systemui.brightness.domain.interactor.BrightnessMirrorShowingInteractor
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor
@@ -62,6 +64,7 @@ import com.android.systemui.res.R
 import com.android.systemui.scene.domain.interactor.LegacySceneInteractor
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.shared.model.Scenes
+import com.android.systemui.shade.domain.interactor.ShadeInteractor
 import com.android.systemui.statusbar.policy.KeyguardStateController
 import dagger.Lazy
 import java.io.Closeable
@@ -82,6 +85,7 @@ private const val TAG = "UdfpsControllerOverlay"
 @UiThread
 class UdfpsControllerOverlay
 constructor(
+    private val context: Context,
     private val inflater: LayoutInflater,
     private val windowManager: WindowManager,
     private val accessibilityManager: AccessibilityManager,
@@ -96,8 +100,10 @@ constructor(
     private val deviceEntryUdfpsTouchOverlayViewModel: Lazy<DeviceEntryUdfpsTouchOverlayViewModel>,
     private val defaultUdfpsTouchOverlayViewModel: Lazy<DefaultUdfpsTouchOverlayViewModel>,
     private val promptUdfpsTouchOverlayViewModel: Lazy<PromptUdfpsTouchOverlayViewModel>,
+    private val shadeInteractor: ShadeInteractor,
     private val udfpsOverlayInteractor: UdfpsOverlayInteractor,
     private val powerInteractor: PowerInteractor,
+    private val brightnessMirrorShowingInteractor: BrightnessMirrorShowingInteractor,
     @Application private val scope: CoroutineScope,
     sceneInteractor: Lazy<LegacySceneInteractor>,
     // TODO: b/505275270 - Use this handler to move UDFPS window ops off the main thread.
@@ -146,6 +152,22 @@ constructor(
 
     private var overlayTouchListener: TouchExplorationStateChangeListener? = null
     private var overlayAttachStateListener: OnAttachStateChangeListener? = null
+
+    private val useFrameworkDimming =
+        context.resources.getBoolean(R.bool.config_udfpsFrameworkDimming)
+
+    private val udfpsHelper: UdfpsHelper? =
+        if (useFrameworkDimming) {
+            UdfpsHelper(
+                context,
+                windowManager,
+                shadeInteractor,
+                requestReason,
+                brightnessMirrorShowingInteractor,
+            )
+        } else {
+            null
+        }
 
     private val coreLayoutParams =
         WindowManager.LayoutParams(
@@ -283,6 +305,13 @@ constructor(
     }
 
     private fun addViewNowOrLater(view: View, animation: UdfpsAnimationViewController<*>?) {
+        udfpsHelper?.let { helper ->
+            if (Looper.myLooper() == mainHandler.looper) {
+                helper.addDimLayer()
+            } else {
+                mainHandler.post { helper.addDimLayer() }
+            }
+        }
         addViewRunnable =
             kotlinx.coroutines.Runnable {
                 addViewTraceCloseable = udfpsTracer.traceAsyncBegin("addView")
@@ -350,6 +379,15 @@ constructor(
         }
         udfpsOverlayInteractor.stopHandlingTouches()
         udfpsDisplayModeProvider.disable(null)
+        if (wasShowing) {
+            udfpsHelper?.let { helper ->
+                if (Looper.myLooper() == mainHandler.looper) {
+                    helper.removeDimLayer()
+                } else {
+                    mainHandler.post { helper.removeDimLayer() }
+                }
+            }
+        }
         val touchListenerToRemove = overlayTouchListener
         getTouchOverlay()?.let { view ->
             if (UdfpsDedicatedWindowThread.isEnabled) {

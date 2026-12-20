@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "e7b0b7aa_e408e636",
+        "filename": "packages/SystemUI/src/com/android/systemui/smartsidebar/SmartSidebarManager.java",
+        "patchSetId": 6
+      },
+      "lineNbr": 157,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T13:47:44Z",
+      "side": 1,
+      "message": "Android 中 `onServiceDisconnected()` 仅表示对端进程短暂断开，原 `ServiceConnection` 绑定仍然存活（系统会自动重连，不同于 `onBindingDied()`）。此处将 `mBound`/`mBinding` 置为 `false` 后在 3 秒后经 `mRebindRunnable` 再次调用 `bindServiceAsUser()`，且未先调用 `unbind()`，会导致 AMS 侧重复绑定与连接泄漏。建议要么像 `onBindingDied()` 一样先执行 `unbind()` 再延迟重绑，要么仅在 `onBindingDied()` 触发手动重绑。",
+      "revId": "dfccdb139572b2a53a1525459b0b01c40aa7fc30",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "e79d54c8_201c90c5",
+        "filename": "packages/SystemUI/src/com/android/systemui/smartsidebar/SmartSidebarManager.java",
+        "patchSetId": 6
+      },
+      "lineNbr": 195,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T13:47:44Z",
+      "side": 1,
+      "message": "仅判断 `WINDOWING_MODE_FULLSCREEN` 未过滤 `taskInfo.getActivityType() \u003d\u003d WindowConfiguration.ACTIVITY_TYPE_STANDARD`：桌面（`ACTIVITY_TYPE_HOME`）与最近任务（`ACTIVITY_TYPE_RECENTS`）同样是 `WINDOWING_MODE_FULLSCREEN`，回到桌面会将 `mTopTaskId` 设为桌面 Launcher 的 taskId，随后在桌面拖出侧边栏应用请求分屏会把桌面作为另一半分屏目标导致分屏失败或异常；同时未覆写 `onTaskRemoved(int taskId)` 在目标任务关闭时重置 `mTopTaskId`。建议仅记录 `ACTIVITY_TYPE_STANDARD` 的全屏任务，并在进入 Home/Recents 或 `onTaskRemoved` 命中时将 `mTopTaskId` 重置为 `INVALID_TASK_ID`。",
+      "revId": "dfccdb139572b2a53a1525459b0b01c40aa7fc30",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

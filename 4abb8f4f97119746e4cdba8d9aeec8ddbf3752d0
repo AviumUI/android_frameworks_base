@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "a9932be0_634ed043",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/policy/BurnInProtectionController.kt",
+        "patchSetId": 5
+      },
+      "lineNbr": 57,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T11:44:26Z",
+      "side": 1,
+      "message": "ps5 仍未修复（纯 rebase）：此处及 L60 引用的 `R.bool.config_statusBarBurnInProtection` 与 `R.integer.config_statusBarBurnInProtectionShiftInterval` 仍仅在后续提交 `#500411` 的 `packages/SystemUI/res/values/avium_config.xml` 中定义，导致本提交单独编译 SystemUI 失败。请将这两项资源定义前移至本提交。",
+      "revId": "4abb8f4f97119746e4cdba8d9aeec8ddbf3752d0",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

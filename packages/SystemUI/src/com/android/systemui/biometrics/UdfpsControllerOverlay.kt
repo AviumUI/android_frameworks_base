@@ -219,6 +219,7 @@ constructor(
                             as UdfpsTouchOverlay)
                         .apply {
                             setUdfpsDisplayModeProvider(udfpsDisplayModeProvider)
+                            setHandlers(mainHandler, udfpsUiHandler)
                             // This view overlaps the sensor area
                             // prevent it from being selectable during a11y
                             sensorRect = sensorBounds

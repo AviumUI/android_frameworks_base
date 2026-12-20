@@ -1,0 +1,89 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "3a164cfb_b19a81b7",
+        "filename": "core/res/res/values/avium_symbols.xml",
+        "patchSetId": 3
+      },
+      "lineNbr": 12,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T10:38:15Z",
+      "side": 1,
+      "message": "此处声明了 java-symbol avium_fullscreen_bars_mistouch_hint，但对应 \u003cstring\u003e 定义在子提交 #500554 的 core/res/res/values/avium_strings.xml 中才新增，导致本提交单独编译 framework-res 失败；建议将该 java-symbol 移至 #500554。",
+      "revId": "1c86e3fcb56e71164416531a7dbbd3de163aac46",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "38d8b459_8857eaa7",
+        "filename": "packages/SystemUI/res/xml/status_bar_prefs.xml",
+        "patchSetId": 3
+      },
+      "lineNbr": 32,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T10:38:15Z",
+      "side": 1,
+      "message": "引用的 @drawable/ic_statusbar_firewall 直到后续提交 #500433 才新增，导致本提交单独编译 AAPT2 资源链接失败。",
+      "revId": "1c86e3fcb56e71164416531a7dbbd3de163aac46",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "123f4464_6800d501",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarPolicy.java",
+        "patchSetId": 3
+      },
+      "lineNbr": 192,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T10:38:15Z",
+      "side": 1,
+      "message": "构造函数首位新增了 Context 参数，但 PhoneStatusBarPolicyTest.kt（本提交与后续 #500554/#500433 栈顶均未更新其构造调用）仍按旧签名传参，会导致 SystemUITests 在栈顶编译失败。请同步更新测试构造调用。",
+      "revId": "1c86e3fcb56e71164416531a7dbbd3de163aac46",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "1c1fcbd2_71ef49a1",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarPolicy.java",
+        "patchSetId": 3
+      },
+      "lineNbr": 270,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T10:38:15Z",
+      "side": 1,
+      "message": "com.android.internal.R.string.status_bar_firewall 的字符串定义直到后续提交 #500433 才合入 core/res，导致本提交单独编译失败（仅 #500403 声明了 java-symbol）。",
+      "revId": "1c86e3fcb56e71164416531a7dbbd3de163aac46",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "ffd2df3d_b8526da3",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarPolicy.java",
+        "patchSetId": 3
+      },
+      "lineNbr": 382,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T10:38:15Z",
+      "side": 1,
+      "message": "此处及 L800 引用的 R.drawable.stat_sys_firewall 在后续提交 #500433 才新增，导致本提交单独编译 SystemUI 失败；请将防火墙状态栏图标资源随本提交一并移入，或将防火墙状态栏逻辑合并至 #500433。",
+      "revId": "1c86e3fcb56e71164416531a7dbbd3de163aac46",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

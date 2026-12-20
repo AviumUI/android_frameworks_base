@@ -1,0 +1,89 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "74f38224_90c50491",
+        "filename": "packages/SystemUI/src/org/avium/systemui/bubbles/AviumBubbleLaunchController.kt",
+        "patchSetId": 3
+      },
+      "lineNbr": 39,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T10:38:15Z",
+      "side": 1,
+      "message": "AviumBubbleLaunchController 实现了 CoreStartable 并带有 @Inject constructor，但其 Dagger CoreStartable 绑定（AviumSystemUIModule.kt）直到不同 topic 的后续提交 #500411 才添加；若单独合入 topic:avium-17.2-popup-view，start() 不会被调用、org.avium.LAUNCH_BUBBLE 广播接收器亦不会注册。建议将对应绑定前移至本提交。",
+      "revId": "d434d960eb6c01ab4016cb9a8447859ba863376d",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "bc626408_e24dcf84",
+        "filename": "services/core/java/com/android/server/input/InputManagerService.java",
+        "patchSetId": 3
+      },
+      "lineNbr": 3864,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T10:38:15Z",
+      "side": 1,
+      "message": "在 WindowManagerCallbacks 接口中新增了两个非 default 的抽象方法 notifySystemGestureState(boolean) 与 interceptMotionBeforeQueueing(MotionEvent)，但本提交未同步实现于 InputManagerCallback.java，会导致编译失败。若不属于本提交，请连同 L5080-5089 一并剥离（或改为 default 方法）。",
+      "revId": "d434d960eb6c01ab4016cb9a8447859ba863376d",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "d6f453cc_62125f90",
+        "filename": "services/core/java/com/android/server/wm/ActivityStarter.java",
+        "patchSetId": 3
+      },
+      "lineNbr": 1491,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T10:38:15Z",
+      "side": 1,
+      "message": "此处混入了无关提交的改动：向 mInterceptor.setStates() 传入了第 11 个参数并调用 ActivityStartInterceptor.isIntentResolverActivity()，同时在 L1512 读取 mInterceptor.mAbort，但本提交未修改 ActivityStartInterceptor.java（父提交 24b0d47e4260 为 10 参签名），会导致编译失败。请移除这两处无关 hunk。",
+      "revId": "d434d960eb6c01ab4016cb9a8447859ba863376d",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "27af5401_72362566",
+        "filename": "services/core/java/com/android/server/wm/ActivityTaskManagerService.java",
+        "patchSetId": 3
+      },
+      "lineNbr": 4867,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T10:38:15Z",
+      "side": 1,
+      "message": "此处混入了无关的 @Override public int getLastResumedActivityUid()，但本提交未修改 IActivityTaskManager.aidl（父提交 24b0d47e4260 亦无此 AIDL 方法），会导致 @Override 编译报错。请移除此方法。",
+      "revId": "d434d960eb6c01ab4016cb9a8447859ba863376d",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "1056c041_ad8fb1cb",
+        "filename": "services/core/java/com/android/server/wm/DisplayPolicy.java",
+        "patchSetId": 3
+      },
+      "lineNbr": 931,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T10:38:15Z",
+      "side": 1,
+      "message": "此处及 L315-321、L560-578、L796-819、L885-936、L2073、L3640-3641 混入了与 Pop-Up View 无关的 avium_unlocked_smart_mistouch 逻辑，且引用了本提交未定义的 R.string.avium_fullscreen_bars_mistouch_hint，会导致编译失败。请剥离这些无关改动。",
+      "revId": "d434d960eb6c01ab4016cb9a8447859ba863376d",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

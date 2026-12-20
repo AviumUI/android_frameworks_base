@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "20e9bf04_6c414b0d",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/policy/BurnInProtectionController.kt",
+        "patchSetId": 3
+      },
+      "lineNbr": 57,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T10:38:15Z",
+      "side": 1,
+      "message": "此处及 L60 引用了 R.bool.config_statusBarBurnInProtection 与 R.integer.config_statusBarBurnInProtectionShiftInterval，但定义它们的 packages/SystemUI/res/values/avium_config.xml 直到同栈后续提交 #500411 才添加，导致本提交单独编译 SystemUI 失败。请将这两个资源定义前移至本提交。",
+      "revId": "6ffd135bcfd94fa866c2c06457d47becb651029f",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

@@ -18,10 +18,13 @@ package com.android.systemui.biometrics.ui.view
 import android.content.Context
 import android.graphics.Rect
 import android.graphics.RectF
+import android.os.Handler
+import android.os.Looper
 import android.util.AttributeSet
 import android.view.Surface
 import android.widget.FrameLayout
 import com.android.systemui.auth.biometrics.fingerprint.udfps.UdfpsDisplayModeProvider
+import com.android.systemui.biometrics.UdfpsDedicatedWindowThread
 import com.android.systemui.biometrics.UdfpsSurfaceView
 import com.android.systemui.res.R
 
@@ -32,12 +35,15 @@ import com.android.systemui.res.R
 class UdfpsTouchOverlay(context: Context, attrs: AttributeSet?) : FrameLayout(context, attrs) {
     private var ghbmView: UdfpsSurfaceView? = null
     private var udfpsDisplayMode: UdfpsDisplayModeProvider? = null
+    private var mainHandler: Handler? = null
+    private var udfpsUiHandler: Handler? = null
 
     // sensorRect may be bigger than the sensor. True sensor dimensions are defined in
     // overlayParams.sensorBounds
     var sensorRect = Rect()
 
     /** True after the call to [configureDisplay] and before the call to [unconfigureDisplay]. */
+    @Volatile
     var isDisplayConfigured: Boolean = false
         private set
 
@@ -49,31 +55,72 @@ class UdfpsTouchOverlay(context: Context, attrs: AttributeSet?) : FrameLayout(co
         udfpsDisplayMode = udfpsDisplayModeProvider
     }
 
+    fun setHandlers(mainHandler: Handler, udfpsUiHandler: Handler) {
+        this.mainHandler = mainHandler
+        this.udfpsUiHandler = udfpsUiHandler
+    }
+
+    private fun runOnViewThread(block: () -> Unit) {
+        val handler = udfpsUiHandler
+        if (
+            UdfpsDedicatedWindowThread.isEnabled &&
+                handler != null &&
+                Looper.myLooper() != handler.looper
+        ) {
+            handler.post(block)
+        } else {
+            block()
+        }
+    }
+
+    private fun runOnMainThread(block: () -> Unit) {
+        val handler = mainHandler
+        if (handler != null && Looper.myLooper() != handler.looper) {
+            handler.post(block)
+        } else {
+            block()
+        }
+    }
+
     fun configureDisplay(onDisplayConfigured: Runnable) {
         isDisplayConfigured = true
         val gView = ghbmView
         if (gView != null) {
-            gView.setGhbmIlluminationListener(this::doIlluminate)
-            gView.visibility = VISIBLE
-            gView.startGhbmIllumination(onDisplayConfigured)
+            runOnViewThread {
+                if (!isDisplayConfigured) return@runOnViewThread
+                gView.setGhbmIlluminationListener(this::doIlluminate)
+                gView.visibility = VISIBLE
+                gView.startGhbmIllumination(onDisplayConfigured)
+            }
         } else {
             doIlluminate(null /* surface */, onDisplayConfigured)
         }
     }
 
     private fun doIlluminate(surface: Surface?, onDisplayConfigured: Runnable?) {
-        udfpsDisplayMode?.enable {
-            onDisplayConfigured?.run()
-            ghbmView?.drawIlluminationDot(RectF(sensorRect))
+        runOnMainThread {
+            if (!isDisplayConfigured) return@runOnMainThread
+            val finish = Runnable {
+                onDisplayConfigured?.run()
+                ghbmView?.drawIlluminationDot(RectF(sensorRect))
+            }
+            val dm = udfpsDisplayMode
+            if (dm != null) {
+                dm.enable(finish)
+            } else {
+                finish.run()
+            }
         }
     }
 
     fun unconfigureDisplay() {
         isDisplayConfigured = false
-        ghbmView?.let { view ->
-            view.setGhbmIlluminationListener(null)
-            view.visibility = INVISIBLE
+        runOnViewThread {
+            ghbmView?.let { view ->
+                view.setGhbmIlluminationListener(null)
+                view.visibility = INVISIBLE
+            }
         }
-        udfpsDisplayMode?.disable(null /* onDisabled */)
+        runOnMainThread { udfpsDisplayMode?.disable(null /* onDisabled */) }
     }
 }

@@ -45,10 +45,12 @@ constructor(
 
         if (currentRequest != null) {
             logger.e(TAG, "enable | already requested")
+            onEnabled?.run()
             return
         }
         if (authController.udfpsRefreshRateCallback == null) {
             logger.e(TAG, "enable | mDisplayManagerCallback is null")
+            onEnabled?.run()
             return
         }
 

@@ -18,6 +18,7 @@ package com.android.systemui.biometrics;
 
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
@@ -104,9 +105,18 @@ public class UdfpsDisplayModeTest extends SysuiTestCase {
         // Second request to enable the UDFPS mode, while it's still enabled.
         mHbmController.enable(mOnEnabled);
 
-        // Should ignore the second request.
+        // Should not re-request refresh rate, but must still invoke the onEnabled callback.
         verifyNoMoreInteractions(mDisplayCallback);
-        verifyNoMoreInteractions(mOnEnabled);
+        verify(mOnEnabled, times(2)).run();
+    }
+
+    @Test
+    public void invokesCallbackWhenDisplayCallbackIsNull() {
+        when(mAuthController.getUdfpsRefreshRateCallback()).thenReturn(null);
+
+        mHbmController.enable(mOnEnabled);
+
+        verify(mOnEnabled).run();
     }
 
     @Test

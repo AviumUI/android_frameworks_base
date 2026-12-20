@@ -18,6 +18,7 @@ package com.android.systemui.keyguard.ui.composable
 
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import androidx.annotation.VisibleForTesting
 import androidx.compose.animation.core.Animatable
@@ -188,14 +189,28 @@ class LockscreenContent(
                 } else {
                     remember { mutableStateOf(false) }
                 }
+            var customClockContainer by remember { mutableStateOf<FrameLayout?>(null) }
             LaunchedEffect(customLockscreenEnabled, customLockscreenVersion, hasNotifications) {
                 if (customLockscreenEnabled) {
                     customLockscreenClockManager.onNotificationStateChanged(hasNotifications)
+                    customClockContainer?.let { container ->
+                        container.post {
+                            customLockscreenRepository.setCustomClockBottomPx(
+                                measureUpperCustomClockBottomPx(container)
+                            )
+                        }
+                    }
+                } else {
+                    customLockscreenRepository.setCustomClockBottomPx(0)
                 }
             }
             if (customLockscreenEnabled) {
                 DisposableEffect(Unit) {
-                    onDispose { customLockscreenClockManager.onDestroy() }
+                    onDispose {
+                        customClockContainer = null
+                        customLockscreenRepository.setCustomClockBottomPx(0)
+                        customLockscreenClockManager.onDestroy()
+                    }
                 }
                 key(customLockscreenVersion) {
                     AndroidView(
@@ -216,6 +231,32 @@ class LockscreenContent(
                                         ),
                                     )
                                 }
+                                val updateClockBounds = {
+                                    customLockscreenRepository.setCustomClockBottomPx(
+                                        measureUpperCustomClockBottomPx(this)
+                                    )
+                                }
+                                val layoutListener =
+                                    ViewTreeObserver.OnGlobalLayoutListener { updateClockBounds() }
+                                addOnAttachStateChangeListener(
+                                    object : View.OnAttachStateChangeListener {
+                                        override fun onViewAttachedToWindow(v: View) {
+                                            v.viewTreeObserver.addOnGlobalLayoutListener(
+                                                layoutListener
+                                            )
+                                            v.post { updateClockBounds() }
+                                        }
+
+                                        override fun onViewDetachedFromWindow(v: View) {
+                                            if (v.viewTreeObserver.isAlive) {
+                                                v.viewTreeObserver.removeOnGlobalLayoutListener(
+                                                    layoutListener
+                                                )
+                                            }
+                                        }
+                                    }
+                                )
+                                customClockContainer = this
                             }
                         },
                         modifier =
@@ -282,4 +323,38 @@ private class KeyguardTransitionAnimationCallbackImpl(
             else -> null
         }
     }
+}
+
+private fun measureUpperCustomClockBottomPx(root: ViewGroup): Int {
+    val containerHeight = root.height
+    if (containerHeight <= 0) return 0
+    val maxLeafHeight = (containerHeight * 0.6f).toInt()
+    val maxUpperTop = (containerHeight * 0.55f).toInt()
+    val maxUpperBottom = (containerHeight * 0.72f).toInt()
+    var maxBottom = 0
+
+    fun walk(view: View, offsetY: Float) {
+        if (view.visibility != View.VISIBLE) return
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                val child = view.getChildAt(i)
+                walk(child, offsetY + child.top + child.translationY)
+            }
+            return
+        }
+        val width = view.width
+        val height = view.height
+        if (width <= 0 || height <= 0 || height >= maxLeafHeight) return
+        val top = offsetY.toInt()
+        val bottom = (offsetY + height).toInt()
+        if (top < maxUpperTop && bottom <= maxUpperBottom && bottom > maxBottom) {
+            maxBottom = bottom
+        }
+    }
+
+    for (i in 0 until root.childCount) {
+        val child = root.getChildAt(i)
+        walk(child, child.top + child.translationY)
+    }
+    return maxBottom
 }

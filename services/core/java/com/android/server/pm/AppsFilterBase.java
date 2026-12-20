@@ -50,6 +50,8 @@ import com.android.server.utils.WatchedArraySet;
 import com.android.server.utils.WatchedSparseBooleanMatrix;
 import com.android.server.utils.WatchedSparseSetArray;
 
+import org.avium.server.applist.AppListAccessHook;
+
 import java.io.PrintWriter;
 import java.util.Arrays;
 import java.util.Objects;
@@ -336,8 +338,14 @@ public abstract class AppsFilterBase implements AppsFilterSnapshot {
         try {
             int callingAppId = UserHandle.getAppId(callingUid);
             if (callingAppId < Process.FIRST_APPLICATION_UID
-                    || targetPkgSetting.getAppId() < Process.FIRST_APPLICATION_UID
                     || callingAppId == targetPkgSetting.getAppId()) {
+                return false;
+            }
+            if (AppListAccessHook.shouldHideLineageInfraInAppsFilter(
+                    callingUid, callingSetting, targetPkgSetting)) {
+                return true;
+            }
+            if (targetPkgSetting.getAppId() < Process.FIRST_APPLICATION_UID) {
                 return false;
             } else if (Process.isSdkSandboxUid(callingAppId)) {
                 final int targetAppId = targetPkgSetting.getAppId();

@@ -1,0 +1,72 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "0f9b6d39_aee3d9f9",
+        "filename": "packages/SystemUI/src/com/android/systemui/privacy/AppOpsPrivacyItemMonitor.kt",
+        "patchSetId": 3
+      },
+      "lineNbr": 35,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T10:38:15Z",
+      "side": 1,
+      "message": "本提交（`#500401`）引入了对 `com.android.internal.util.PrivacyIndicatorUtils` 的导入与多处调用，但该类直到栈中后续提交 `#500411` 才新增，导致本提交无法独立通过编译（属于 squash 混入错误，且提交说明提及的 `UdfpsControllerOverlay.kt` 接线反而被放进了 `#500411`）。请将该文件中的隐私指示器改动拆回 `#500411`。",
+      "revId": "20e825b4c60a35bc8f452f5579228ad78f3c0985",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "5444dd19_f7c36835",
+        "filename": "packages/SystemUI/src/com/android/systemui/privacy/AppOpsPrivacyItemMonitor.kt",
+        "patchSetId": 3
+      },
+      "lineNbr": 287,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T10:38:15Z",
+      "side": 1,
+      "message": "`override fun isPrivacyItemExcluded(item: PrivacyItem)` 覆写的接口方法在当前提交的 `PrivacyItemMonitor` 中尚未定义（同样在后续提交 `#500411` 才新增），会导致 Kotlin 编译报错 `overrides nothing`。请移回 `#500411`。",
+      "revId": "20e825b4c60a35bc8f452f5579228ad78f3c0985",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "66884d7b_f886397e",
+        "filename": "services/core/java/com/android/server/biometrics/sensors/face/sense/BiometricTestSessionImpl.java",
+        "patchSetId": 3
+      },
+      "lineNbr": 149,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T10:38:15Z",
+      "side": 1,
+      "message": "`scheduleEnroll()` 的末位参数 `FaceEnrollOptions` 传入了 `null`，与 `SenseProvider.scheduleEnroll()` 中无判空的 `options.getEnrollReason()` 配合会直接引发 `system_server` NPE 崩溃，应改为传入 `new FaceEnrollOptions.Builder().build()`。",
+      "revId": "20e825b4c60a35bc8f452f5579228ad78f3c0985",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "ada28cc6_7686f52c",
+        "filename": "services/core/java/com/android/server/biometrics/sensors/face/sense/SenseProvider.java",
+        "patchSetId": 3
+      },
+      "lineNbr": 588,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T10:38:15Z",
+      "side": 1,
+      "message": "此处直接调用 `options.getEnrollReason()`，但 `BiometricTestSessionImpl.startEnroll()` 传入的 `options` 为 `null`，会在 `mHandler`（`system_server` 主线程）触发未捕获 `NullPointerException`。建议此处判空兜底（如 `options !\u003d null ? options.getEnrollReason() : FaceEnrollOptions.ENROLL_REASON_UNKNOWN`）并同步修正调用方。",
+      "revId": "20e825b4c60a35bc8f452f5579228ad78f3c0985",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

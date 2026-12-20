@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "120e524b_61cabc92",
+        "filename": "packages/SystemUI/src/com/android/systemui/navigationbar/gestural/EdgeBackGestureHandler.java",
+        "patchSetId": 9
+      },
+      "lineNbr": 720,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T13:47:44Z",
+      "side": 1,
+      "message": "`EdgeBackGestureHandler` 不是 `@SysUISingleton`（由 `Factory.create()` 按显示器创建并在 `onNavBarDetached()` / `updateIsEnabledInner()` 中停用）。此处以局部变量注册的 `ContentObserver` 持有外部类 `EdgeBackGestureHandler.this` 的隐式强引用且从未调用 `unregisterContentObserver()`，外接显示器热插拔或实例重建时会永久泄漏 `EdgeBackGestureHandler` 并持续对已卸载实例回调 `updateSmartSidebarHoldDelay()`。请将其保存为成员变量，参照同文件的 `mGestureNavigationSettingsObserver` 在 `updateIsEnabledInner()` 中随启用/停用成对注册与注销。",
+      "revId": "7c4adea9b6a13f07519462bac1fa343251abb537",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

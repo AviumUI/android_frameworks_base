@@ -1,0 +1,72 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "c1a302b8_b241ad0c",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/BlurUtils.kt",
+        "patchSetId": 3
+      },
+      "lineNbr": 155,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T10:38:16Z",
+      "side": 1,
+      "message": "AOSP 中 `ViewRootImpl.mSurfaceControl` 为 `final` 对象，窗口隐藏/显示 relayout 重建 native surface 时会原地 `release()` 并 `copyFrom()` 替换底层句柄，Java 引用 `lastAppliedSurfaceControl \u003d\u003d\u003d surfaceControl` 依然为 `true`；且第 145 行 `!viewRootImpl.surfaceControl.isValid` 返回时未重置 `hasAppliedBlurState`，导致新 surface 创建后（SurfaceFlinger 默认 blur\u003d0/opaque\u003dfalse）若参数与之前相同会被错误跳过。建议在 `!isValid` 时重置缓存，并用 `surfaceControl.layerId`（而非对象引用）标识底层 surface。",
+      "revId": "16816951bb841d6ac6d47dad84f38e974ede3b2f",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "744ca074_8fe0d7ba",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/NotificationShadeDepthController.kt",
+        "patchSetId": 3
+      },
+      "lineNbr": 382,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T10:38:16Z",
+      "side": 1,
+      "message": "当 `viewRootImpl \u003d\u003d null || !viewRootImpl.surfaceControl.isValid` 时，`blurUtils.applyBlur()` 会直接 return 而未向 SurfaceFlinger 提交任何事务，但此处仍设置了 `hasAppliedBlurFrame \u003d true`、`lastAppliedViewRootImpl \u003d viewRootImpl` 及各项缓存值。待同一 `ViewRootImpl` 的 surface 变为 valid 后，若 `(blur, opaque, blurScale, zoomOut)` 未变，第 380 行会直接早退导致模糊与不透明状态永久漏设。建议仅在 `viewRootImpl?.surfaceControl?.isValid \u003d\u003d true` 时更新缓存，并把 `surfaceControl.layerId` 纳入比较（或无效时清缓存）。",
+      "revId": "16816951bb841d6ac6d47dad84f38e974ede3b2f",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "ca433e43_71383ddc",
+        "filename": "packages/SystemUI/src/com/android/systemui/window/ui/WindowRootViewBinder.kt",
+        "patchSetId": 3
+      },
+      "lineNbr": 87,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T10:38:16Z",
+      "side": 1,
+      "message": "与 `NotificationShadeDepthController` 类似，此处在 `view.rootView?.viewRootImpl` 为空或 `!surfaceControl.isValid`（`blurUtils.applyBlur()` 实际未生效）时依然设置了 `hasAppliedOnce \u003d true` 和 `lastApplied*`，会导致 surface 就绪或重建后相同值的后续发射在第 139 行被过滤掉。建议先检查 `viewRootImpl?.surfaceControl?.isValid \u003d\u003d true` 并校验 `layerId` 再更新已应用缓存。",
+      "revId": "16816951bb841d6ac6d47dad84f38e974ede3b2f",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "00a21a25_937374f1",
+        "filename": "packages/SystemUI/src/org/avium/systemui/lockscreen/util/GlassClockManager.java",
+        "patchSetId": 3
+      },
+      "lineNbr": 123,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-20T10:38:16Z",
+      "side": 1,
+      "message": "当纯黑/暗色静态壁纸连续空采达到 `mEmptyCaptureRetries \u003e\u003d MAX_EMPTY_CAPTURE_RETRIES` 时，由于从未成功进入有内容的分支，`mLastCapturedBounds` 仍为空 `Rect`，因此 `currentBounds.equals(mLastCapturedBounds)` 恒为 `false`，且下方 `nextDelay` 仍走 `STATIC_WALLPAPER_SETTLE_INTERVAL_MS`（200ms），导致 `MAX_EMPTY_CAPTURE_RETRIES` 退避/停止逻辑形同虚设。建议在达到空采上限后直接按 `STATIC_WALLPAPER_RECHECK_INTERVAL_MS` 退避并记录当前 bounds（或单独比较上次空采 bounds）。",
+      "revId": "16816951bb841d6ac6d47dad84f38e974ede3b2f",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}

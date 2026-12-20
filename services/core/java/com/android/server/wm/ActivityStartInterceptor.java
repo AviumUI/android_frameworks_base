@@ -322,6 +322,8 @@ class ActivityStartInterceptor {
             "avium_app_launch_interception_enabled";
     private static final String APPROVAL_RULES_MIRROR_SETTING =
             "avium_app_launch_rules_v2";
+    private static final String APPROVAL_LOGGING_ENABLED_SETTING =
+            "avium_app_launch_logging_enabled";
     private static final android.net.Uri LAUNCH_GRANT_PROVIDER_URI =
             android.net.Uri.parse("content://org.avium.permission.launchgrants");
     private static final String DECISION_ALLOW = "allow";
@@ -540,6 +542,47 @@ class ActivityStartInterceptor {
             return false;
         }
         return allSaved;
+    }
+
+    private void logAutoLaunchDecisionAsync(
+            int owner,
+            String callerPackage,
+            int callerUserId,
+            String targetPackage,
+            int targetUserId,
+            String decision,
+            @Nullable String action) {
+        final long timestamp = System.currentTimeMillis();
+        final Context serviceContext = mServiceContext;
+        com.android.internal.os.BackgroundThread.getHandler().post(() -> {
+            final long token = android.os.Binder.clearCallingIdentity();
+            try {
+                if (android.provider.Settings.Secure.getIntForUser(
+                        serviceContext.getContentResolver(),
+                        APPROVAL_LOGGING_ENABLED_SETTING, 1, owner) == 0) {
+                    return;
+                }
+                final Context userContext = serviceContext.createContextAsUser(
+                        UserHandle.of(owner), 0);
+                final Bundle extras = new Bundle();
+                extras.putString("callerPackage", callerPackage);
+                extras.putInt("callerUserId", callerUserId);
+                extras.putString("targetPackage", targetPackage);
+                extras.putInt("targetUserId", targetUserId);
+                extras.putString("decision", decision);
+                extras.putString("source", "rule");
+                if (action != null) {
+                    extras.putString("action", action);
+                }
+                extras.putLong("timestamp", timestamp);
+                userContext.getContentResolver().call(
+                        LAUNCH_GRANT_PROVIDER_URI, "logEvent", null, extras);
+            } catch (Throwable t) {
+                Slog.w(TAG, "Could not log rule-matched app launch decision", t);
+            } finally {
+                android.os.Binder.restoreCallingIdentity(token);
+            }
+        });
     }
 
     /** System-owned consent and picker surfaces already mediate the requested operation. */
@@ -846,10 +889,14 @@ class ActivityStartInterceptor {
         }
         if (DECISION_ALLOW.equals(resolvedDecision)) {
             tokens.forEach(sLaunchApprovals::remove);
+            logAutoLaunchDecisionAsync(owner, sourcePackage, sourceUser,
+                    targetPackage, mUserId, "auto_allow", original.getAction());
             return false;
         }
         if (DECISION_DENY.equals(resolvedDecision)) {
             tokens.forEach(sLaunchApprovals::remove);
+            logAutoLaunchDecisionAsync(owner, sourcePackage, sourceUser,
+                    targetPackage, mUserId, "auto_deny", original.getAction());
             mAbort = true;
             return true;
         }

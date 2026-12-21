@@ -270,7 +270,7 @@ constructor(
         interactor: NotificationIconsInteractor,
         showLowPriority: Boolean,
     ): Flow<Set<ActiveNotificationIconModel>> {
-        return aviumIslandSettingsRepository.isEnabled.flatMapLatest { islandEnabled ->
+        return aviumIslandSettingsRepository.isEffectivelyEnabled.flatMapLatest { islandEnabled ->
             interactor.filteredNotifSet(
                 showAmbient = false,
                 showLowPriority = showLowPriority,

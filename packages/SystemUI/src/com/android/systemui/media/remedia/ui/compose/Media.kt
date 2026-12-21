@@ -219,6 +219,7 @@ private val LocalCardRippleEffect = staticCompositionLocalOf<(Offset) -> Unit> {
 private val LocalCardCoordinates = staticCompositionLocalOf<() -> LayoutCoordinates?> { { null } }
 val LocalMediaHideSeekBar = staticCompositionLocalOf { false }
 val LocalMediaActiveCallback = staticCompositionLocalOf<((Boolean) -> Unit)?> { null }
+val LocalMediaForegroundSafePadding = staticCompositionLocalOf { PaddingValues.Zero }
 
 private val DISABLED_ALPHA = 0.38f
 
@@ -663,7 +664,9 @@ private fun Card(
                 controller =
                     rememberExpandableController(color = Color.Transparent, shape = RectangleShape),
                 useModifierBasedImplementation = true,
-                modifier = Modifier.verticalSquish(mediaSquishiness),
+                modifier =
+                    Modifier.verticalSquish(mediaSquishiness)
+                        .padding(LocalMediaForegroundSafePadding.current),
             ) {
                 key(stlState) {
                     SceneTransitionLayout(state = stlState, debugName = "Media Card") {

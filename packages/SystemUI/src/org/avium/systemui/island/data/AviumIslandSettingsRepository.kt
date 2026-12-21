@@ -28,9 +28,12 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Main
 import javax.inject.Inject
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 @SysUISingleton
 class AviumIslandSettingsRepository
@@ -41,6 +44,17 @@ constructor(
 ) {
     private val _isEnabled = MutableStateFlow(readInt(KEY_ENABLED, 1) == 1)
     val isEnabled: StateFlow<Boolean> = _isEnabled.asStateFlow()
+
+    private val _isDisplayEligible = MutableStateFlow(true)
+    val isDisplayEligible: StateFlow<Boolean> = _isDisplayEligible.asStateFlow()
+
+    val isEffectivelyEnabled: Flow<Boolean> =
+        combine(_isEnabled, _isDisplayEligible) { enabled, eligible -> enabled && eligible }
+            .distinctUntilChanged()
+
+    fun updateDisplayEligibility(eligible: Boolean) {
+        _isDisplayEligible.value = eligible
+    }
 
     private val _isMusicEnabled = MutableStateFlow(readInt(KEY_MUSIC_ENABLED, 1) == 1)
     val isMusicEnabled: StateFlow<Boolean> = _isMusicEnabled.asStateFlow()
@@ -75,7 +89,7 @@ constructor(
     }
 
     fun shouldSuppressHeadsUp(sbn: StatusBarNotification): Boolean {
-        if (!_isEnabled.value) return false
+        if (!_isEnabled.value || !_isDisplayEligible.value) return false
         if (runtimeSuppressedBySystem) return false
         val n = sbn.notification ?: return false
         if ((n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return false

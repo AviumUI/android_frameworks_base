@@ -54,17 +54,30 @@ object AviumIslandStatusBarClearance {
         val rightPx: Int = 0,
     )
 
+    data class EdgePushBounds(
+        val leftClearX: Int = 0,
+        val rightClearFromEndPx: Int = 0,
+    )
+
     fun interface Listener {
         fun onReservedSpanChanged(leftPx: Int, rightPx: Int)
     }
 
+    fun interface EdgePushListener {
+        fun onEdgePushChanged(leftClearX: Int, rightClearFromEndPx: Int)
+    }
+
     private val listeners = CopyOnWriteArraySet<Listener>()
+    private val edgePushListeners = CopyOnWriteArraySet<EdgePushListener>()
 
     private val _terminalBounds = MutableStateFlow(TerminalBounds())
     val terminalBounds: StateFlow<TerminalBounds> = _terminalBounds.asStateFlow()
 
     private val _reservedSpan = MutableStateFlow(ReservedSpan())
     val reservedSpan: StateFlow<ReservedSpan> = _reservedSpan.asStateFlow()
+
+    private val _edgePushBounds = MutableStateFlow(EdgePushBounds())
+    val edgePushBounds: StateFlow<EdgePushBounds> = _edgePushBounds.asStateFlow()
 
     @JvmStatic
     fun getReservedLeftPx(): Int = _reservedSpan.value.leftPx
@@ -110,6 +123,34 @@ object AviumIslandStatusBarClearance {
     @JvmStatic
     fun removeListener(listener: Listener) {
         listeners.remove(listener)
+    }
+
+    @JvmStatic
+    fun getEdgePushLeftClearX(): Int = _edgePushBounds.value.leftClearX
+
+    @JvmStatic
+    fun getEdgePushRightClearFromEndPx(): Int = _edgePushBounds.value.rightClearFromEndPx
+
+    @JvmStatic
+    fun updateEdgePushBounds(leftClearX: Int, rightClearFromEndPx: Int) {
+        val cleanLeft = leftClearX.coerceAtLeast(0)
+        val cleanRight = rightClearFromEndPx.coerceAtLeast(0)
+        val cur = _edgePushBounds.value
+        if (cleanLeft == cur.leftClearX && cleanRight == cur.rightClearFromEndPx) return
+        _edgePushBounds.value = EdgePushBounds(cleanLeft, cleanRight)
+        for (listener in edgePushListeners) {
+            listener.onEdgePushChanged(cleanLeft, cleanRight)
+        }
+    }
+
+    @JvmStatic
+    fun addEdgePushListener(listener: EdgePushListener) {
+        edgePushListeners.add(listener)
+    }
+
+    @JvmStatic
+    fun removeEdgePushListener(listener: EdgePushListener) {
+        edgePushListeners.remove(listener)
     }
 }
 

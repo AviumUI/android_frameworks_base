@@ -890,6 +890,7 @@ private fun addBatteryComposable(
                         Modifier.sysUiResTagContainer()
                             .height(height)
                             .wrapContentWidth()
+                            .aviumIslandClearanceFade()
                             .onPlaced { coordinates ->
                                 AviumIslandStatusBarClearance.updateBatteryLeftPx(
                                     coordinates.boundsInWindow().left.toInt()
@@ -976,7 +977,7 @@ fun SystemStatusIconsContainer(
             viewModel = batteryViewModel,
             isDarkProvider = { isDark },
             modifier =
-                Modifier.height(height).wrapContentWidth().onPlaced { coordinates ->
+                Modifier.height(height).wrapContentWidth().aviumIslandClearanceFade().onPlaced { coordinates ->
                     AviumIslandStatusBarClearance.updateBatteryLeftPx(
                         coordinates.boundsInWindow().left.toInt()
                     )

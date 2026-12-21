@@ -46,7 +46,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 
 /**
@@ -219,9 +222,15 @@ constructor(
             }
         }
 
+    private val refinerInvalidation: Flow<Unit> =
+        if (chipsRefiners.isEmpty()) {
+            flowOf(Unit)
+        } else {
+            merge(*chipsRefiners.map { it.invalidationFlow }.toTypedArray()).onStart { emit(Unit) }
+        }
+
     val chips: StateFlow<MultipleOngoingActivityChipsModel> =
-        unrefinedChips
-            .map { unrefinedChips ->
+        combine(unrefinedChips, refinerInvalidation) { unrefinedChips, _ ->
                 chipsRefiners.fold(unrefinedChips) { currentOutput, refiner ->
                     refiner.transform(currentOutput)
                 }

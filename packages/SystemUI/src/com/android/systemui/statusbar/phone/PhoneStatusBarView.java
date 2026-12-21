@@ -62,8 +62,15 @@ public class PhoneStatusBarView extends FrameLayout {
     @Nullable
     private View mCutoutSpace;
     private boolean mHasOccludedLegacyViews = false;
+    private float mLastIslandEdgePushStartTx = 0f;
+    private float mLastIslandEdgePushEndTx = 0f;
+    private final android.view.animation.PathInterpolator mIslandEdgePushInterpolator =
+            new android.view.animation.PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f);
     private final AviumIslandStatusBarClearance.Listener mIslandClearanceListener =
             (leftPx, rightPx) -> post(() -> applyLegacyIconClearanceFade(leftPx, rightPx));
+    private final AviumIslandStatusBarClearance.EdgePushListener mIslandEdgePushListener =
+            (leftClearX, rightClearFromEndPx) ->
+                    post(() -> applyEdgePushAnimation(leftClearX, rightClearFromEndPx));
     private final ViewTreeObserver.OnPreDrawListener mIslandPreDrawListener = () -> {
         final int rLeft = AviumIslandStatusBarClearance.getReservedLeftPx();
         final int rRight = AviumIslandStatusBarClearance.getReservedRightPx();
@@ -148,6 +155,7 @@ public class PhoneStatusBarView extends FrameLayout {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         AviumIslandStatusBarClearance.addListener(mIslandClearanceListener);
+        AviumIslandStatusBarClearance.addEdgePushListener(mIslandEdgePushListener);
         getViewTreeObserver().addOnPreDrawListener(mIslandPreDrawListener);
         if (updateDisplayParameters()) {
             updateLayoutForCutout();
@@ -163,6 +171,8 @@ public class PhoneStatusBarView extends FrameLayout {
     protected void onDetachedFromWindow() {
         getViewTreeObserver().removeOnPreDrawListener(mIslandPreDrawListener);
         AviumIslandStatusBarClearance.removeListener(mIslandClearanceListener);
+        AviumIslandStatusBarClearance.removeEdgePushListener(mIslandEdgePushListener);
+        resetEdgePushViews();
         super.onDetachedFromWindow();
         mDisplayCutout = null;
         ViewRootImpl viewRootImpl = getViewRootImpl();
@@ -417,6 +427,71 @@ public class PhoneStatusBarView extends FrameLayout {
         applyLegacyIconClearanceFade(
                 AviumIslandStatusBarClearance.getReservedLeftPx(),
                 AviumIslandStatusBarClearance.getReservedRightPx());
+        applyEdgePushAnimation(
+                AviumIslandStatusBarClearance.getEdgePushLeftClearX(),
+                AviumIslandStatusBarClearance.getEdgePushRightClearFromEndPx());
+    }
+
+    private void resetEdgePushViews() {
+        mLastIslandEdgePushStartTx = 0f;
+        mLastIslandEdgePushEndTx = 0f;
+        View startSide = findViewById(R.id.status_bar_start_side_content);
+        if (startSide != null) {
+            startSide.animate().cancel();
+            startSide.setTranslationX(0f);
+        }
+        View endSide = findViewById(R.id.status_bar_end_side_content);
+        if (endSide != null) {
+            endSide.animate().cancel();
+            endSide.setTranslationX(0f);
+        }
+    }
+
+    private void applyEdgePushAnimation(int leftClearX, int rightClearFromEndPx) {
+        final int barWidth = getWidth();
+        if (barWidth <= 0) return;
+        final float maxPushPx = barWidth * 0.25f;
+
+        View startSide = findViewById(R.id.status_bar_start_side_content);
+        if (startSide != null && startSide.getWidth() > 0) {
+            int[] loc = new int[2];
+            startSide.getLocationOnScreen(loc);
+            int naturalLeft = loc[0] - Math.round(startSide.getTranslationX());
+            float targetTx = 0f;
+            if (leftClearX > 0 && naturalLeft < leftClearX) {
+                targetTx = Math.min((float) (leftClearX - naturalLeft), maxPushPx);
+            }
+            if (Math.abs(targetTx - mLastIslandEdgePushStartTx) > 0.5f) {
+                mLastIslandEdgePushStartTx = targetTx;
+                startSide.animate().cancel();
+                startSide.animate()
+                        .translationX(targetTx)
+                        .setDuration(targetTx > 0.5f ? 300L : 260L)
+                        .setInterpolator(mIslandEdgePushInterpolator)
+                        .start();
+            }
+        }
+
+        View endSide = findViewById(R.id.status_bar_end_side_content);
+        if (endSide != null && endSide.getWidth() > 0) {
+            int[] loc = new int[2];
+            endSide.getLocationOnScreen(loc);
+            int naturalRight = loc[0] + endSide.getWidth() - Math.round(endSide.getTranslationX());
+            int allowedRight = barWidth - rightClearFromEndPx;
+            float targetTx = 0f;
+            if (rightClearFromEndPx > 0 && naturalRight > allowedRight) {
+                targetTx = -Math.min((float) (naturalRight - allowedRight), maxPushPx);
+            }
+            if (Math.abs(targetTx - mLastIslandEdgePushEndTx) > 0.5f) {
+                mLastIslandEdgePushEndTx = targetTx;
+                endSide.animate().cancel();
+                endSide.animate()
+                        .translationX(targetTx)
+                        .setDuration(Math.abs(targetTx) > 0.5f ? 300L : 260L)
+                        .setInterpolator(mIslandEdgePushInterpolator)
+                        .start();
+            }
+        }
     }
 
     private void applyLegacyIconClearanceFade(int reservedLeftPx, int reservedRightPx) {

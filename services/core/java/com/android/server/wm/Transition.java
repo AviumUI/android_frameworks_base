@@ -5378,8 +5378,19 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                             // transition.
                             .setPreserveDisplayColors(true);
             if (dc != null) {
-                captureArgsBuilder.setExcludeLayers(
-                        new SurfaceControl[] { dc.getPointerOverlayLayer() });
+                final ArrayList<SurfaceControl> excludeList = new ArrayList<>();
+                if (dc.getPointerOverlayLayer() != null) {
+                    excludeList.add(dc.getPointerOverlayLayer());
+                }
+                dc.forAllWindows(w -> {
+                    if (w.mToken.mCaptureInDisplayOverlay && w.mToken.mSurfaceControl != null) {
+                        excludeList.add(w.mToken.mSurfaceControl);
+                    }
+                }, true /* traverseTopToBottom */);
+                if (!excludeList.isEmpty()) {
+                    captureArgsBuilder.setExcludeLayers(
+                            excludeList.toArray(new SurfaceControl[0]));
+                }
             }
             final ScreenCaptureInternal.LayerCaptureArgs captureArgs = captureArgsBuilder.build();
             ScreenCaptureInternal.ScreenshotHardwareBuffer screenshotBuffer =

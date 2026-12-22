@@ -106,6 +106,8 @@ import com.android.systemui.dump.util.DumpUtilsKt;
 import com.android.systemui.headline.shared.StatusBarHeadline;
 import com.android.systemui.notifications.intelligence.rules.shared.NmContextualDisplayLaunch;
 import com.android.systemui.notifications.ui.YSpace;
+import com.android.systemui.qs.panels.ui.compose.AviumNotificationPolicy;
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.shade.QSHeaderBoundsProvider;
@@ -1637,7 +1639,7 @@ public class NotificationStackScrollLayout
                     float clipPosition = currentTop + expandableView.getActualHeight()
                             + mMinimumSpacingBetweenChildren;
                     transientClippingPosition = Math.max(minimumClipPosition, clipPosition);
-                } else {
+                } else if (!anv.isSmoothShadeAddAnimating()) {
                     int backgroundBottom = anv.getBackgroundBottom();
                     float clipPosition = currentTop + backgroundBottom
                             + mMinimumSpacingBetweenChildren;
@@ -3940,10 +3942,16 @@ public class NotificationStackScrollLayout
                         }
                     }
 
+                    AviumNotificationPolicy notifPolicy =
+                            AviumShadeHooks.getNotificationPolicy();
+                    boolean useInShadeAdd = notifPolicy != null
+                            && notifPolicy.shouldUseInShadeAddForHeadsUp(
+                                    mIsExpanded, pinnedAndClosed, row.isPinned());
                     if (!hasTriggeredOriginAnimation
                             && (mAddedHeadsUpChildren.contains(row) || pinnedAndClosed)) {
-                        if (pinnedAndClosed
-                                || shouldHunAppearFromTheBottom || hasAnimatedBackground) {
+                        if (!useInShadeAdd
+                                && (pinnedAndClosed
+                                        || shouldHunAppearFromTheBottom || hasAnimatedBackground)) {
                             // Our custom add animation
                             type = AnimationEvent.ANIMATION_TYPE_HEADS_UP_APPEAR;
                             if (mStackScrollAlgorithm.isCyclingIn(row, mAmbientState)) {
@@ -3957,7 +3965,20 @@ public class NotificationStackScrollLayout
                     }
                 }
             }
+            if (type != AnimationEvent.ANIMATION_TYPE_NONE) {
+                mAddedHeadsUpChildren.remove(row);
+            }
             generateAnimationEventFromHeadsUpEvent(headsUpEvent, row, type, onBottom, isHeadsUp);
+        }
+        if (AviumShadeHooks.getNotificationPolicy() != null
+                && mIsExpanded && mAnimationsEnabled && !isFullyHidden()
+                && !mAddedHeadsUpChildren.isEmpty()) {
+            for (View addedHun : mAddedHeadsUpChildren) {
+                if (addedHun instanceof ExpandableView expandableAddedHun) {
+                    mAnimationEvents.add(new AnimationEvent(
+                            expandableAddedHun, AnimationEvent.ANIMATION_TYPE_ADD));
+                }
+            }
         }
         mHeadsUpChangeAnimations.clear();
         mAddedHeadsUpChildren.clear();
@@ -3997,8 +4018,10 @@ public class NotificationStackScrollLayout
 
         boolean hasStatusBarChip = headsUpEvent.getHasStatusBarChip();
         event.headsUpHasStatusBarChip = hasStatusBarChip;
-        // TODO(b/283084712) remove this and update the HUN filters at creation
-        event.filter.animateHeight = false;
+        if (type != AnimationEvent.ANIMATION_TYPE_ADD) {
+            // TODO(b/283084712) remove this and update the HUN filters at creation
+            event.filter.animateHeight = false;
+        }
         mAnimationEvents.add(event);
         if (SPEW) {
             Log.v(TAG, "Generating HUN animation event: "

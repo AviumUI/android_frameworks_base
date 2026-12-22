@@ -44,6 +44,9 @@ import com.android.internal.jank.InteractionJankMonitor.Configuration;
 import com.android.systemui.Gefingerpoken;
 import com.android.systemui.common.shared.colors.SurfaceEffectColors;
 import com.android.systemui.dump.util.DumpUtilsKt;
+import com.android.systemui.qs.panels.ui.compose.AviumNotificationAppearState;
+import com.android.systemui.qs.panels.ui.compose.AviumNotificationPolicy;
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks;
 import com.android.systemui.res.R;
 import com.android.systemui.shade.TouchLogger;
 import com.android.systemui.statusbar.NotificationShelf;
@@ -116,6 +119,9 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     private boolean mShadowHidden;
     private boolean mIsHeadsUpAnimation;
     private boolean mIsHeadsUpCycling;
+    private boolean mUseSmoothShadeAddAnimation;
+    private final AviumNotificationAppearState mSmoothAppearState =
+            new AviumNotificationAppearState();
     /* In order to track headsup longpress coordindate. */
     protected Point mTargetPoint;
     private boolean mDismissed;
@@ -447,25 +453,54 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         return 0;
     }
 
+    protected boolean shouldUseSmoothAddAppearAnimation(
+            boolean isHeadsUpAppear, boolean isHeadsUpCycling) {
+        AviumNotificationPolicy policy = AviumShadeHooks.getNotificationPolicy();
+        return policy != null && policy.shouldUseSmoothAddAppearAnimation(
+                isHeadsUpAppear, isHeadsUpCycling, /* usingAnimatedBackground= */ false);
+    }
+
     @Override
     public void performAddAnimation(long delay, long duration, boolean isHeadsUpAppear,
             boolean isHeadsUpCycling, Runnable onFinishRunnable) {
         enableAppearDrawing(true);
         mIsHeadsUpAnimation = isHeadsUpAppear;
         mIsHeadsUpCycling = isHeadsUpCycling;
+        mUseSmoothShadeAddAnimation =
+                shouldUseSmoothAddAppearAnimation(isHeadsUpAppear, isHeadsUpCycling);
         if (mDrawingAppearAnimation) {
-            startAppearAnimation(true /* isAppearing */, isHeadsUpAppear ? 0.0f : -1.0f, delay,
-                    duration, null, null, null, ClipSide.BOTTOM);
+            AviumNotificationPolicy policy = AviumShadeHooks.getNotificationPolicy();
+            long effectiveDelay = (mUseSmoothShadeAddAnimation && policy != null)
+                    ? policy.computeAppearDelayMs(delay) : delay;
+            long effectiveDuration = (mUseSmoothShadeAddAnimation && policy != null)
+                    ? policy.computeAppearDurationMs(duration) : duration;
+            startAppearAnimation(true /* isAppearing */, isHeadsUpAppear ? 0.0f : -1.0f,
+                    effectiveDelay, effectiveDuration, null, onFinishRunnable, null,
+                    ClipSide.BOTTOM);
         }
     }
 
     private void startAppearAnimation(boolean isAppearing, float translationDirection, long delay,
             long duration, final Runnable onStartedRunnable, final Runnable onFinishedRunnable,
             AnimatorListenerAdapter animationListener, ClipSide clipSide) {
-        mAnimationTranslationY = translationDirection * getActualHeight();
+        if (!isAppearing) {
+            mUseSmoothShadeAddAnimation = false;
+            mSmoothAppearState.reset();
+        }
+        AviumNotificationPolicy policy =
+                mUseSmoothShadeAddAnimation ? AviumShadeHooks.getNotificationPolicy() : null;
+        if (policy != null) {
+            mAnimationTranslationY = policy.computeAppearTravelPx(
+                    getActualHeight(), getResources().getDisplayMetrics().density);
+        } else {
+            mUseSmoothShadeAddAnimation = false;
+            mAnimationTranslationY = translationDirection * getActualHeight();
+        }
         cancelAppearAnimation();
 
-        mCurrentAppearInterpolator = createAppearAnimationInterpolator(isAppearing);
+        mCurrentAppearInterpolator = mUseSmoothShadeAddAnimation
+                ? Interpolators.LINEAR
+                : createAppearAnimationInterpolator(isAppearing);
         if (mAppearAnimationFraction == -1.0f) {
             // not initialized yet, we start anew
             if (isAppearing) {
@@ -621,6 +656,16 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
      */
     @VisibleForTesting
     public void updateAppearRect(ClipSide clipSide, int fullWidth, int fullHeight) {
+        if (mUseSmoothShadeAddAnimation) {
+            AviumNotificationPolicy policy = AviumShadeHooks.getNotificationPolicy();
+            if (policy != null) {
+                policy.evaluateAppearFrame(
+                        mAppearAnimationFraction, mAnimationTranslationY, mSmoothAppearState);
+                mAppearAnimationTranslation = mSmoothAppearState.translationY;
+                setOutlineRect(null);
+                return;
+            }
+        }
         float interpolatedFraction =
                 mCurrentAppearInterpolator.getInterpolation(mAppearAnimationFraction);
 
@@ -665,6 +710,18 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
 
 
     protected void updateAppearAnimationAlpha() {
+        if (mUseSmoothShadeAddAnimation) {
+            AviumNotificationPolicy policy = AviumShadeHooks.getNotificationPolicy();
+            if (policy != null) {
+                policy.evaluateAppearFrame(
+                        mAppearAnimationFraction, mAnimationTranslationY, mSmoothAppearState);
+                if (mBackgroundNormal != null) {
+                    mBackgroundNormal.setAlpha(mSmoothAppearState.backgroundAlpha);
+                }
+                setContentAlpha(mSmoothAppearState.contentAlpha);
+                return;
+            }
+        }
         updateAppearAnimationContentAlpha(
                 mAppearAnimationFraction,
                 ALPHA_APPEAR_START_FRACTION,
@@ -788,6 +845,11 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
             mDrawingAppearAnimation = enable;
             setShouldBlurBehind();
             if (!enable) {
+                mUseSmoothShadeAddAnimation = false;
+                mSmoothAppearState.reset();
+                if (mBackgroundNormal != null) {
+                    mBackgroundNormal.setAlpha(1.0f);
+                }
                 setContentAlpha(1.0f);
                 mAppearAnimationFraction = -1;
                 setOutlineRect(null);
@@ -800,11 +862,26 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         return mDrawingAppearAnimation;
     }
 
+    public boolean isSmoothShadeAddAnimating() {
+        if (!mDrawingAppearAnimation || !mUseSmoothShadeAddAnimation) {
+            return false;
+        }
+        AviumNotificationPolicy policy = AviumShadeHooks.getNotificationPolicy();
+        return policy != null && policy.shouldSkipSiblingOverlapClippingWhileAppearing();
+    }
+
     @Override
     protected void dispatchDraw(Canvas canvas) {
         if (mDrawingAppearAnimation) {
             canvas.save();
             canvas.translate(0, mAppearAnimationTranslation);
+            if (mUseSmoothShadeAddAnimation && mSmoothAppearState.scale != 1.0f) {
+                canvas.scale(
+                        mSmoothAppearState.scale,
+                        mSmoothAppearState.scale,
+                        getWidth() * 0.5f,
+                        getActualHeight() * mSmoothAppearState.pivotYFraction);
+            }
         }
         super.dispatchDraw(canvas);
         if (mDrawingAppearAnimation) {

@@ -39,6 +39,65 @@ import com.android.systemui.qs.pipeline.shared.TileSpec
 import com.android.systemui.scene.ui.viewmodel.SceneTransitionBlurViewModel
 import com.android.systemui.volume.panel.component.volume.slider.ui.viewmodel.AudioStreamSliderViewModel
 
+/**
+ * Per-frame animation sample computed by `AviumShade` for a smoothly appearing notification card.
+ * Reused in-place by the host view to avoid per-frame allocations during 60/120fps draw loops.
+ */
+class AviumNotificationAppearState {
+    @JvmField var translationY: Float = 0f
+    @JvmField var scale: Float = 1f
+    @JvmField var pivotYFraction: Float = 0.5f
+    @JvmField var backgroundAlpha: Float = 1f
+    @JvmField var contentAlpha: Float = 1f
+
+    fun reset() {
+        translationY = 0f
+        scale = 1f
+        pivotYFraction = 0.5f
+        backgroundAlpha = 1f
+        contentAlpha = 1f
+    }
+}
+
+/**
+ * Minimal SPI for notification card appearance & motion policies implemented in `AviumShade`.
+ * All motion curves, timings, scaling, opacity choreography, and translucent styling rules live
+ * in `packages/modules/AviumShade` so iterating on notification UX never recompiles SystemUI-core.
+ */
+interface AviumNotificationPolicy {
+    fun shouldForceOpaqueBackground(
+        isPinned: Boolean,
+        mustStayOnScreen: Boolean,
+        isDozing: Boolean,
+    ): Boolean
+
+    fun shouldUseInShadeAddForHeadsUp(
+        isShadeExpanded: Boolean,
+        isPinnedAndClosed: Boolean,
+        isRowPinned: Boolean,
+    ): Boolean
+
+    fun shouldUseSmoothAddAppearAnimation(
+        isHeadsUpAppear: Boolean,
+        isHeadsUpCycling: Boolean,
+        usingAnimatedBackground: Boolean,
+    ): Boolean
+
+    fun computeAppearDelayMs(baseDelayMs: Long): Long
+
+    fun computeAppearDurationMs(baseDurationMs: Long): Long
+
+    fun computeAppearTravelPx(actualHeightPx: Int, density: Float): Float
+
+    fun evaluateAppearFrame(
+        rawFraction: Float,
+        travelPx: Float,
+        outState: AviumNotificationAppearState,
+    )
+
+    fun shouldSkipSiblingOverlapClippingWhileAppearing(): Boolean
+}
+
 /** Bridge handle exposing QuickSettings over-pull tracking implemented in `AviumShade`. */
 interface AviumQsOverPullController {
     val overPullPxProvider: () -> Float
@@ -207,6 +266,8 @@ interface AviumShadeProvider {
     fun removeRegularTile(context: Context, spec: String)
 
     fun resetModularLayout(context: Context)
+
+    val notificationPolicy: AviumNotificationPolicy
 }
 
 object AviumShadeHooks {
@@ -220,4 +281,8 @@ object AviumShadeHooks {
             null
         }
     }
+
+    @JvmStatic
+    val notificationPolicy: AviumNotificationPolicy?
+        get() = provider?.notificationPolicy
 }

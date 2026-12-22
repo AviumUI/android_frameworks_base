@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
@@ -177,12 +178,15 @@ private fun InternalSceneContainer(
         }
 
     val resources = LocalResources.current
+    val config = LocalConfiguration.current
     val sceneTransitions =
         remember(
             hapticFeedback,
             shadeExpansionMotion,
             animateQsTilesViewModel,
             resources,
+            config.screenWidthDp,
+            config.screenHeightDp,
             viewModel.toBouncerTransitionViewModel,
         ) {
             transitionsBuilder.build(

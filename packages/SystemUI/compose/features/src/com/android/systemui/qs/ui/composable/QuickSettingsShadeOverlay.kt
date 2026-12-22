@@ -80,6 +80,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onLayoutRectChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.booleanResource
@@ -239,7 +240,14 @@ constructor(
 
         val shadeDimensions =
             if (Flags.unifiedShadeDimensions()) ShadeDimens.QuickSettings else null
-        val isFullBleed = ShadeDimens.IsFullWidth
+        val overlayConfig = LocalConfiguration.current
+        val isPhoneLandscape =
+            contentViewModel.isDualShade &&
+                AviumShadeHooks.provider?.isCompactLandscapeControlCenter(
+                    overlayConfig.screenWidthDp,
+                    overlayConfig.screenHeightDp,
+                ) == true
+        val isFullBleed = ShadeDimens.IsFullWidth || isPhoneLandscape
         val chasingScrimAlphaTarget =
             if (isFullBleed) {
                 AviumShadeHooks.provider?.rememberChasingScrimAlphaTarget(
@@ -416,6 +424,20 @@ private fun ContentScope.QuickSettingsContainer(
     }
 
     val density = LocalDensity.current
+    val containerConfig = LocalConfiguration.current
+    val isPhoneLandscape =
+        contentViewModel.isDualShade &&
+            AviumShadeHooks.provider?.isCompactLandscapeControlCenter(
+                containerConfig.screenWidthDp,
+                containerConfig.screenHeightDp,
+            ) == true
+
+    LaunchedEffect(isPhoneLandscape, isEditing) {
+        if (isPhoneLandscape && isEditing) {
+            containerViewModel.editModeViewModel.stopEditing()
+        }
+    }
+
     val statusBarTopDp =
         maxOf(
             with(density) { contentViewModel.statusBarHeightPx.toDp() },
@@ -425,7 +447,7 @@ private fun ContentScope.QuickSettingsContainer(
     val navBarBottomDp =
         maxOf(
             with(density) { WindowInsets.navigationBars.getBottom(density).toDp() },
-            24.dp,
+            if (isPhoneLandscape) 12.dp else 24.dp,
         )
     val isQsClosedIdle =
         remember(layoutState) {
@@ -437,10 +459,10 @@ private fun ContentScope.QuickSettingsContainer(
     val tileHeight = dimensionResource(R.dimen.common_tile_default_tile_height)
     val tileVerticalMargin = dimensionResource(R.dimen.qs_tile_margin_vertical)
     val verticalPadding = QuickSettingsShade.Dimensions.VerticalPadding
-    val configScreenHeightDp = LocalConfiguration.current.screenHeightDp.dp
+    val configScreenHeightDp = containerConfig.screenHeightDp.dp
 
     BoxWithConstraints(modifier = modifier) {
-        val isFullBleed = ShadeDimens.IsFullWidth
+        val isFullBleed = ShadeDimens.IsFullWidth || isPhoneLandscape
         val paginationConfig: QsPaginationConfig? =
             if (isFullBleed) {
                 val containerHeightDp =
@@ -557,10 +579,72 @@ private fun ContentScope.QuickSettingsLayout(
     statusBarTopDp: Dp = 0.dp,
     modifier: Modifier = Modifier,
 ) {
-    val isFullBleed = ShadeDimens.IsFullWidth
+    val layoutConfig = LocalConfiguration.current
+    val isPhoneLandscape =
+        contentViewModel.isDualShade &&
+            AviumShadeHooks.provider?.isCompactLandscapeControlCenter(
+                layoutConfig.screenWidthDp,
+                layoutConfig.screenHeightDp,
+            ) == true
+    val isFullBleed = ShadeDimens.IsFullWidth || isPhoneLandscape
     val fullBleedScrollState = rememberScrollState()
     val overPullPxProvider = LocalQsOverPullPx.current
-    val swipeDistancePx = with(LocalDensity.current) { 300.dp.toPx() }
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val swipeDistancePx = with(density) { 300.dp.toPx() }
+    val baseHorizontalPadding = QuickSettingsShade.Dimensions.HorizontalPadding
+    val startHorizontalPadding =
+        if (isPhoneLandscape) {
+            val cutoutStart =
+                with(density) {
+                    if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) {
+                        WindowInsets.displayCutout.getRight(density, layoutDirection).toDp()
+                    } else {
+                        WindowInsets.displayCutout.getLeft(density, layoutDirection).toDp()
+                    }
+                }
+            val navStart =
+                with(density) {
+                    if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) {
+                        WindowInsets.navigationBars.getRight(density, layoutDirection).toDp()
+                    } else {
+                        WindowInsets.navigationBars.getLeft(density, layoutDirection).toDp()
+                    }
+                }
+            maxOf(
+                if (cutoutStart > 0.dp) cutoutStart + 6.dp else 0.dp,
+                if (navStart > 0.dp) navStart + 4.dp else 0.dp,
+                baseHorizontalPadding,
+            )
+        } else {
+            baseHorizontalPadding
+        }
+    val endHorizontalPadding =
+        if (isPhoneLandscape) {
+            val cutoutEnd =
+                with(density) {
+                    if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) {
+                        WindowInsets.displayCutout.getLeft(density, layoutDirection).toDp()
+                    } else {
+                        WindowInsets.displayCutout.getRight(density, layoutDirection).toDp()
+                    }
+                }
+            val navEnd =
+                with(density) {
+                    if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) {
+                        WindowInsets.navigationBars.getLeft(density, layoutDirection).toDp()
+                    } else {
+                        WindowInsets.navigationBars.getRight(density, layoutDirection).toDp()
+                    }
+                }
+            maxOf(
+                if (cutoutEnd > 0.dp) cutoutEnd + 6.dp else 0.dp,
+                if (navEnd > 0.dp) navEnd + 4.dp else 0.dp,
+                baseHorizontalPadding,
+            )
+        } else {
+            baseHorizontalPadding
+        }
     val isQsClosedIdle by
         remember(layoutState) {
             derivedStateOf {
@@ -597,7 +681,7 @@ private fun ContentScope.QuickSettingsLayout(
                         .verticalScroll(fullBleedScrollState, overscrollEffect = null)
                         .padding(top = statusBarTopDp)
                 }
-                .padding(horizontal = QuickSettingsShade.Dimensions.HorizontalPadding),
+                .padding(start = startHorizontalPadding, end = endHorizontalPadding),
     ) {
         val toolbarViewModel =
             rememberViewModel("QuickSettingsLayout") { toolbarViewModelFactory.create() }
@@ -625,7 +709,9 @@ private fun ContentScope.QuickSettingsLayout(
                 },
                 modifier = Modifier.zIndex(1f).qsWaterfallRow(rowIndex = 0, progressProvider = waterfallProgress, minScale = 0.96f),
             )
-            VerticalSeparator(QuickSettingsShade.Dimensions.VerticalPadding)
+            VerticalSeparator(
+                if (isPhoneLandscape) 8.dp else QuickSettingsShade.Dimensions.VerticalPadding
+            )
         } else {
             VerticalSeparator(QuickSettingsShade.Dimensions.VerticalPadding)
             QuickSettingsOverlayPrivacyChip(
@@ -873,17 +959,19 @@ private fun ContentScope.QuickSettingsLayoutWithAdaptiveScrolling(
 ) {
     val elements = ordering.elements
 
-    // We limit the tiles grid height if it's not the last element to avoid pushing the following
-    // components out of view.
-    val limitTilesGridHeight = elements.last() != QsShadeComponent.TILES_GRID
+    // Parent QuickSettingsLayout already wraps the column in verticalScroll when full-width.
+    // Never nest a second verticalScroll inside an infinite-height parent scroll container.
+    val parentHandlesScroll = ShadeDimens.IsFullWidth
+    val limitTilesGridHeight =
+        !parentHandlesScroll && elements.last() != QsShadeComponent.TILES_GRID
 
     val scrollState = rememberScrollState()
 
     LaunchedEffectWithLifecycle(Unit) { scrollState.scrollTo(0) }
 
-    // Make the column scrollable if the tiles grid's height is unlimited.
+    // Make the column scrollable if the tiles grid's height is unlimited and parent doesn't scroll.
     val scrollModifier =
-        if (limitTilesGridHeight || ShadeDimens.IsFullWidth) {
+        if (limitTilesGridHeight || parentHandlesScroll) {
             modifier
         } else {
             modifier.verticalScroll(scrollState, overscrollEffect = null)

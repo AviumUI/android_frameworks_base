@@ -53,6 +53,13 @@ interface AviumQsOverPullController {
  * completely outside `SystemUI-core` for fast incremental builds and clean AOSP upgrades.
  */
 interface AviumShadeProvider {
+    /**
+     * Returns true for compact-height phone landscape displays (e.g. 853x384dp) where Control
+     * Center uses full-bleed blur, single-row header, and an 8x3 modular grid while tablets and
+     * unfolded foldables keep their dedicated wide-screen layout.
+     */
+    fun isCompactLandscapeControlCenter(screenWidthDp: Int, screenHeightDp: Int): Boolean
+
     fun createQsOverPullController(): AviumQsOverPullController
 
     @Composable
@@ -131,6 +138,8 @@ interface AviumShadeProvider {
         actions: @Composable () -> Unit,
         statusRow: @Composable () -> Unit,
         modifier: Modifier,
+        carrier: (@Composable () -> Unit)?,
+        statusIcons: (@Composable () -> Unit)?,
     )
 
     @Composable

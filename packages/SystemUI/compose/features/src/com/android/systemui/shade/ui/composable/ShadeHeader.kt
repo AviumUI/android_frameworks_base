@@ -696,42 +696,46 @@ fun ContentScope.QuickSettingsEditorialHeader(
     modifier: Modifier = Modifier,
 ) {
     val onSurface = MaterialTheme.colorScheme.onSurface
+    val carrierSlot: @Composable () -> Unit = {
+        Box(modifier = Modifier.element(headerElement)) {
+            ShadeCarrierGroup(viewModel = viewModel, compact = true)
+        }
+    }
+    val statusIconsSlot: @Composable () -> Unit = {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.End,
+            modifier = Modifier.element(statusBarElement),
+        ) {
+            val paddingEnd = with(LocalDensity.current) { 3.sp.toDp() }
+            StatusIcons(
+                viewModel = viewModel,
+                systemStatusIconBlocklistInteractor =
+                    viewModel.emptySystemStatusIconBlocklistInteractor,
+                useExpandedFormat = false,
+                modifier = Modifier.padding(end = paddingEnd),
+                foregroundColor = onSurface.toArgb(),
+                backgroundColor = Color.Transparent.toArgb(),
+            )
+            BatteryInfo(
+                viewModel = viewModel,
+                showIcon = true,
+                useExpandedFormat = false,
+                textColor = onSurface,
+                chipHighlightModel = null,
+            )
+        }
+    }
     val statusRow: @Composable () -> Unit = {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier =
-                    Modifier.weight(1f, fill = false).padding(end = 12.dp).element(headerElement)
-            ) {
-                ShadeCarrierGroup(viewModel = viewModel, compact = true)
+            Box(modifier = Modifier.weight(1f, fill = false).padding(end = 12.dp)) {
+                carrierSlot()
             }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.End,
-                modifier = Modifier.element(statusBarElement),
-            ) {
-                val paddingEnd = with(LocalDensity.current) { 3.sp.toDp() }
-                StatusIcons(
-                    viewModel = viewModel,
-                    systemStatusIconBlocklistInteractor =
-                        viewModel.emptySystemStatusIconBlocklistInteractor,
-                    useExpandedFormat = false,
-                    modifier = Modifier.padding(end = paddingEnd),
-                    foregroundColor = onSurface.toArgb(),
-                    backgroundColor = Color.Transparent.toArgb(),
-                )
-                BatteryInfo(
-                    viewModel = viewModel,
-                    showIcon = true,
-                    useExpandedFormat = false,
-                    textColor = onSurface,
-                    chipHighlightModel = null,
-                )
-            }
+            statusIconsSlot()
         }
     }
 
@@ -741,6 +745,8 @@ fun ContentScope.QuickSettingsEditorialHeader(
             actions = actions,
             statusRow = statusRow,
             modifier = modifier,
+            carrier = carrierSlot,
+            statusIcons = statusIconsSlot,
         )
     } else {
         Column(

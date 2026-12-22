@@ -759,6 +759,58 @@ fun ContentScope.QuickSettingsEditorialHeader(
     }
 }
 
+/**
+ * Thin SPI bridge for the full-bleed Notification Shade editorial header:
+ * forwards native carrier and status icon/battery slots into `AviumShade`.
+ */
+@Composable
+fun ContentScope.NotificationsEditorialHeader(
+    viewModel: ShadeHeaderViewModel,
+    statusBarElement: ElementKey,
+    onClockClicked: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val carrierSlot: @Composable () -> Unit = {
+        ShadeCarrierGroup(viewModel = viewModel, compact = true)
+    }
+    val statusIconsSlot: @Composable () -> Unit = {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.End,
+            modifier = Modifier.element(statusBarElement),
+        ) {
+            val paddingEnd = with(LocalDensity.current) { 3.sp.toDp() }
+            StatusIcons(
+                viewModel = viewModel,
+                systemStatusIconBlocklistInteractor =
+                    viewModel.emptySystemStatusIconBlocklistInteractor,
+                useExpandedFormat = false,
+                modifier = Modifier.padding(end = paddingEnd),
+                foregroundColor = onSurface.toArgb(),
+                backgroundColor = Color.Transparent.toArgb(),
+            )
+            BatteryInfo(
+                viewModel = viewModel,
+                showIcon = true,
+                useExpandedFormat = false,
+                textColor = onSurface,
+                chipHighlightModel = null,
+            )
+        }
+    }
+
+    val shadeProvider = AviumShadeHooks.provider
+    if (shadeProvider != null) {
+        shadeProvider.RenderNotificationShadeHeader(
+            carrier = carrierSlot,
+            statusIcons = statusIconsSlot,
+            onClockClicked = onClockClicked,
+            modifier = modifier,
+        )
+    }
+}
+
 @Composable
 fun ContentScope.QuickSettingsOverlayPrivacyChip(
     viewModel: ShadeHeaderViewModel,

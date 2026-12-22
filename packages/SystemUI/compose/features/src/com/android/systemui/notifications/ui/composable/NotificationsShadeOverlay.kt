@@ -22,7 +22,11 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -34,7 +38,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.paneTitle
@@ -76,8 +82,10 @@ import com.android.systemui.scene.ui.composable.OverlayPanel
 import com.android.systemui.scene.ui.composable.ShadeDimens
 import com.android.systemui.shade.shared.flag.DualShadeFlag
 import com.android.systemui.shade.ui.composable.ChipHighlightModel
+import com.android.systemui.shade.ui.composable.NotificationsEditorialHeader
 import com.android.systemui.shade.ui.composable.OverlayShadeHeader
 import com.android.systemui.statusbar.notification.shared.EmptyShadeInCompose
+import com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout
 import com.android.systemui.statusbar.notification.stack.ui.view.NotificationScrollView
 import dagger.Lazy
 import javax.inject.Inject
@@ -167,15 +175,29 @@ constructor(
             }
         val shadeContainerState = remember { ContainerState() }
         val isFullBleed = isFullWidth
+        val shadeProvider = AviumShadeHooks.provider
+        val useAviumNotificationUi = isFullBleed && shadeProvider != null
         val chasingScrimAlphaTarget =
             if (isFullBleed) {
-                AviumShadeHooks.provider?.rememberChasingScrimAlphaTarget(
+                shadeProvider?.rememberChasingScrimAlphaTarget(
                     layoutState = layoutState,
                     overlayKey = Overlays.NotificationsShade,
                 )
             } else {
                 null
             }
+        val density = LocalDensity.current
+        val statusBarTopDp =
+            maxOf(
+                with(density) { viewModel.statusBarHeightPx.toDp() },
+                with(density) { WindowInsets.statusBars.getTop(density).toDp() },
+                with(density) { WindowInsets.displayCutout.getTop(density).toDp() },
+            )
+        val navBarBottomDp =
+            maxOf(
+                with(density) { WindowInsets.navigationBars.getBottom(density).toDp() },
+                24.dp,
+            )
 
         OverlayPanel(
             panelElement = NotificationsShade.Elements.Panel,
@@ -193,7 +215,7 @@ constructor(
             onScrimClicked = viewModel::onScrimClicked,
             onBackgroundPlaced = { bounds, _, _ -> viewModel.onShadeOverlayBoundsChanged(bounds) },
             header = {
-                if (viewModel.showHeader) {
+                if (viewModel.showHeader && !useAviumNotificationUi) {
                     val headerViewModel =
                         rememberViewModel("NotificationsShadeOverlayHeader") {
                             viewModel.shadeHeaderViewModelFactory.create()
@@ -219,6 +241,11 @@ constructor(
 
             val accessibilityTitle = stringResource(R.string.accessibility_desc_notification_shade)
 
+            val stackScrollView = stackScrollView.get()
+            Box(
+                modifier =
+                    Modifier.thenIf(isFullBleed) { Modifier.fillMaxSize() }
+            ) {
             Column(
                 modifier =
                     Modifier.thenIf(isFullBleed) { Modifier.fillMaxSize() }
@@ -227,7 +254,24 @@ constructor(
                         .semantics { paneTitle = accessibilityTitle }
                         .sysuiResTag("notifications_container")
             ) {
-                if (isFullWidth) {
+                if (useAviumNotificationUi) {
+                    val headerViewModel =
+                        rememberViewModel("NotificationsShadeOverlayEditorialHeader") {
+                            viewModel.shadeHeaderViewModelFactory.create()
+                        }
+                    NotificationsEditorialHeader(
+                        viewModel = headerViewModel,
+                        statusBarElement = NotificationsShade.Elements.StatusBar,
+                        onClockClicked = viewModel::onClockClicked,
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .padding(
+                                    top = statusBarTopDp,
+                                    start = notificationStackPadding,
+                                    end = notificationStackPadding,
+                                ),
+                    )
+                } else if (isFullWidth) {
                     Box(
                         Modifier.padding(
                             start = notificationStackPadding + 16.dp,
@@ -255,7 +299,6 @@ constructor(
                     }
                 }
 
-                val stackScrollView = stackScrollView.get()
                 ScrollingNotificationPanel(
                     tag = "NotifShadeOverlay",
                     shadeSession = shadeSession,
@@ -263,14 +306,21 @@ constructor(
                     viewModel = placeholderViewModel,
                     jankMonitor = jankMonitor,
                     stackTopPadding = {
-                        (shadeDimensions?.contentPaddingTop ?: notificationStackPadding).roundToPx()
+                        (
+                            if (useAviumNotificationUi) 8.dp
+                            else (shadeDimensions?.contentPaddingTop ?: notificationStackPadding)
+                        ).roundToPx()
                     },
                     stackBottomPadding = {
-                        (shadeDimensions?.contentPaddingBottom ?: notificationStackPadding)
-                            .roundToPx()
+                        (
+                            if (useAviumNotificationUi) navBarBottomDp + 84.dp
+                            else (shadeDimensions?.contentPaddingBottom ?: notificationStackPadding)
+                        ).roundToPx()
                     },
                     shouldDrawScrimBackground = false,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier =
+                        if (useAviumNotificationUi) Modifier.fillMaxWidth().weight(1f)
+                        else Modifier.fillMaxWidth(),
                     scrollableContent = {
                         if (viewModel.showMedia) {
                             val mediaModifier =
@@ -346,6 +396,20 @@ constructor(
                         }
                     },
                 )
+            }
+
+            if (useAviumNotificationUi && shadeProvider != null) {
+                shadeProvider.RenderNotificationShadeClearAllButton(
+                    onClearAll = { hideSilentSection ->
+                        (stackScrollView as? NotificationStackScrollLayout)
+                            ?.clearAllNotifications(hideSilentSection)
+                    },
+                    modifier =
+                        Modifier.align(Alignment.BottomCenter)
+                            .padding(bottom = navBarBottomDp + 18.dp)
+                            .zIndex(2f),
+                )
+            }
             }
         }
     }

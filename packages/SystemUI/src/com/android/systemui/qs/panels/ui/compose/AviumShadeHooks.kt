@@ -143,6 +143,20 @@ interface AviumShadeProvider {
     )
 
     @Composable
+    fun RenderNotificationShadeHeader(
+        carrier: @Composable () -> Unit,
+        statusIcons: @Composable () -> Unit,
+        onClockClicked: () -> Unit,
+        modifier: Modifier,
+    )
+
+    @Composable
+    fun RenderNotificationShadeClearAllButton(
+        onClearAll: (hideSilentSection: Boolean) -> Unit,
+        modifier: Modifier,
+    )
+
+    @Composable
     fun Modifier.applyWaterfallRow(
         rowIndex: Int,
         progressProvider: (() -> Float)?,

@@ -107,6 +107,8 @@ import com.android.systemui.headline.shared.StatusBarHeadline;
 import com.android.systemui.notifications.intelligence.rules.shared.NmContextualDisplayLaunch;
 import com.android.systemui.notifications.ui.YSpace;
 import com.android.systemui.qs.panels.ui.compose.AviumNotificationPolicy;
+import com.android.systemui.qs.panels.ui.compose.AviumNotificationWaterfallController;
+import com.android.systemui.qs.panels.ui.compose.AviumNotificationWaterfallTransform;
 import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
@@ -628,6 +630,8 @@ public class NotificationStackScrollLayout
      * from the normal path, as the views launch animation could start clipped.
      */
     private final Path mLaunchedNotificationClipPath = new Path();
+    private final AviumNotificationWaterfallTransform mAviumWaterfallTransform =
+            new AviumNotificationWaterfallTransform();
 
     /** Should we use rounded rect clipping right now */
     private boolean mShouldUseRoundedRectClipping = false;
@@ -7330,6 +7334,11 @@ public class NotificationStackScrollLayout
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        AviumNotificationWaterfallController wfController =
+                AviumShadeHooks.getNotificationWaterfallController();
+        if (wfController != null) {
+            wfController.unbindStackView(this);
+        }
         if (mSectionOverlay != null) {
             mSectionOverlay.hide(/* animated= */ false);
         }
@@ -7403,6 +7412,11 @@ public class NotificationStackScrollLayout
 
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
+        AviumNotificationWaterfallController wfController =
+                AviumShadeHooks.getNotificationWaterfallController();
+        if (wfController != null) {
+            wfController.prepareFrameForDraw(this);
+        }
         if (mBlurEffect != null) {
             spewLog("Applying blur RenderEffect to NotificationStackScrollLayout");
             // reuse the cached RenderNode to blur
@@ -7608,6 +7622,70 @@ public class NotificationStackScrollLayout
 
     @Override
     protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+        AviumNotificationWaterfallController wfController =
+                AviumShadeHooks.getNotificationWaterfallController();
+        if (wfController != null) {
+            boolean isPinnedOrTrackedHun = (child instanceof ExpandableNotificationRow row)
+                    && (row.isPinned() || row == mAmbientState.getTrackedHeadsUpRow());
+            boolean isDrawingAppear = (child instanceof ActivatableNotificationView anv)
+                    && anv.isDrawingAppearAnimation();
+            boolean isLaunching = mLaunchingNotification
+                    || ((child instanceof ExpandableView ev)
+                            && (ev.isExpandAnimationRunning() || ev.hasExpandingChild()));
+            int actualHeight = (child instanceof ExpandableView ev)
+                    ? ev.getActualHeight()
+                    : child.getHeight();
+            if (wfController.getChildTransform(
+                    this,
+                    child,
+                    isPinnedOrTrackedHun,
+                    isDrawingAppear,
+                    isLaunching,
+                    actualHeight,
+                    mAviumWaterfallTransform)) {
+                if (mAviumWaterfallTransform.skipDraw) {
+                    return false;
+                }
+                final float ty = mAviumWaterfallTransform.translationYPx;
+                final float sc = mAviumWaterfallTransform.scale;
+                final float al = mAviumWaterfallTransform.alpha;
+                final boolean needsTransform =
+                        Math.abs(ty) > 0.05f || Math.abs(sc - 1f) > 0.0005f;
+                final boolean needsAlphaLayer = al < 0.999f;
+                if (needsTransform || needsAlphaLayer) {
+                    final int saveCount;
+                    if (needsAlphaLayer) {
+                        final int alphaInt = Math.max(0, Math.min(255, Math.round(al * 255f)));
+                        final float pad = 64f * getResources().getDisplayMetrics().density;
+                        final float left = child.getLeft() + child.getTranslationX() - pad;
+                        final float top = child.getTop() + child.getTranslationY() + ty - pad;
+                        final float right = child.getRight() + child.getTranslationX() + pad;
+                        final float bottom = child.getTop() + child.getTranslationY() + ty
+                                + Math.max(actualHeight, child.getHeight()) + pad;
+                        saveCount = canvas.saveLayerAlpha(left, top, right, bottom, alphaInt);
+                    } else {
+                        saveCount = canvas.save();
+                    }
+                    if (Math.abs(ty) > 0.05f) {
+                        canvas.translate(0f, ty);
+                    }
+                    if (Math.abs(sc - 1f) > 0.0005f) {
+                        final float cx = child.getLeft() + child.getTranslationX()
+                                + child.getWidth() * 0.5f;
+                        final float cy = child.getTop() + child.getTranslationY()
+                                + Math.max(actualHeight, 1) * 0.5f;
+                        canvas.scale(sc, sc, cx, cy);
+                    }
+                    boolean drawn = drawChildCore(canvas, child, drawingTime);
+                    canvas.restoreToCount(saveCount);
+                    return drawn;
+                }
+            }
+        }
+        return drawChildCore(canvas, child, drawingTime);
+    }
+
+    private boolean drawChildCore(Canvas canvas, View child, long drawingTime) {
         boolean shouldUseClipping =
                 mShouldUseRoundedRectClipping || mShouldUseNegativeRoundedRectClipping;
         boolean clipIndividually = nsslUnclippedSinglePassRendering()

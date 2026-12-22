@@ -274,6 +274,14 @@ constructor(
         }
     }
 
+    /** Unpins any floating HUN banner as soon as the Avium Notification Shade reveal latches. */
+    fun unpinHeadsUpForShadeReveal() {
+        headsUpNotificationInteractor.unpinAll(
+            userUnPinned = false,
+            reason = "AviumNotificationsShadeReveal",
+        )
+    }
+
     /** @return a [RoundRect] matching the shape of the SingleShade NotificationScrim. */
     fun singleShadeRoundedRect(cornerRadiusPx: Float): RoundRect? {
         return scrimViewModel.scrimBoundsInWindow?.let { shape ->

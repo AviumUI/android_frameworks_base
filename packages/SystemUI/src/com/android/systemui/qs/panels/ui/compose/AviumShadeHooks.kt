@@ -17,6 +17,8 @@
 package com.android.systemui.qs.panels.ui.compose
 
 import android.content.Context
+import android.view.View
+import android.view.ViewGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
@@ -98,6 +100,55 @@ interface AviumNotificationPolicy {
     fun shouldSkipSiblingOverlapClippingWhileAppearing(): Boolean
 }
 
+/**
+ * Per-frame visual overlay transform computed by `AviumShade` for a notification stack child
+ * during staggered shade expand/collapse & over-pull waterfall choreography.
+ * Reused in-place by `NotificationStackScrollLayout` to guarantee zero per-frame allocations.
+ */
+class AviumNotificationWaterfallTransform {
+    @JvmField var translationYPx: Float = 0f
+    @JvmField var scale: Float = 1f
+    @JvmField var alpha: Float = 1f
+    @JvmField var skipDraw: Boolean = false
+
+    fun reset() {
+        translationYPx = 0f
+        scale = 1f
+        alpha = 1f
+        skipDraw = false
+    }
+}
+
+/**
+ * Thin SPI controller bridging `NotificationsShadeOverlay` and `NotificationStackScrollLayout`
+ * into the standalone 120Hz per-card waterfall spring engine inside `packages/modules/AviumShade`.
+ */
+interface AviumNotificationWaterfallController {
+    fun bindStackView(
+        stackView: ViewGroup,
+        progressProvider: () -> Float,
+        bypassProvider: () -> Boolean,
+        hunPreRevealFadeProvider: () -> Float,
+        baseRowIndex: Int,
+    )
+
+    fun unbindStackView(stackView: ViewGroup)
+
+    fun notifyProgressChanged(stackView: ViewGroup)
+
+    fun prepareFrameForDraw(stackView: ViewGroup)
+
+    fun getChildTransform(
+        stackView: ViewGroup,
+        child: View,
+        isPinnedOrTrackedHun: Boolean,
+        isDrawingAppearAnimation: Boolean,
+        isLaunching: Boolean,
+        childActualHeight: Int,
+        outTransform: AviumNotificationWaterfallTransform,
+    ): Boolean
+}
+
 /** Bridge handle exposing QuickSettings over-pull tracking implemented in `AviumShade`. */
 interface AviumQsOverPullController {
     val overPullPxProvider: () -> Float
@@ -135,6 +186,14 @@ interface AviumShadeProvider {
     @Composable
     fun rememberWaterfallProgress(
         layoutState: SceneTransitionLayoutState,
+        overPullPxProvider: (() -> Float)?,
+        swipeDistancePx: Float,
+    ): () -> Float
+
+    @Composable
+    fun rememberOverlayWaterfallProgress(
+        layoutState: SceneTransitionLayoutState,
+        overlayKey: OverlayKey,
         overPullPxProvider: (() -> Float)?,
         swipeDistancePx: Float,
     ): () -> Float
@@ -268,6 +327,8 @@ interface AviumShadeProvider {
     fun resetModularLayout(context: Context)
 
     val notificationPolicy: AviumNotificationPolicy
+
+    val notificationWaterfallController: AviumNotificationWaterfallController
 }
 
 object AviumShadeHooks {
@@ -285,4 +346,8 @@ object AviumShadeHooks {
     @JvmStatic
     val notificationPolicy: AviumNotificationPolicy?
         get() = provider?.notificationPolicy
+
+    @JvmStatic
+    val notificationWaterfallController: AviumNotificationWaterfallController?
+        get() = provider?.notificationWaterfallController
 }

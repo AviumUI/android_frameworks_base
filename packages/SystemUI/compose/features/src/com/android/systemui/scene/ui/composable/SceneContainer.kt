@@ -366,16 +366,19 @@ private fun InternalSceneContainer(
     val overlayEffectFactory = offsetOverscrollEffectFactory
     val qsOverPullController = remember { AviumShadeHooks.provider?.createQsOverPullController() }
     val qsOverPullPxProvider = qsOverPullController?.overPullPxProvider
+    val notifOverPullController = remember { AviumShadeHooks.provider?.createQsOverPullController() }
+    val notifOverPullPxProvider = notifOverPullController?.overPullPxProvider
 
-    if (qsOverPullController != null) {
-        LaunchedEffect(state, qsOverPullController) {
+    if (qsOverPullController != null || notifOverPullController != null) {
+        LaunchedEffect(state, qsOverPullController, notifOverPullController) {
             snapshotFlow {
                 val ts = state.transitionState
                 ts is TransitionState.Idle ||
                     (ts is TransitionState.Transition && !ts.isUserInputOngoing)
             }.collect { shouldReset ->
                 if (shouldReset) {
-                    qsOverPullController.resetAll()
+                    qsOverPullController?.resetAll()
+                    notifOverPullController?.resetAll()
                 }
             }
         }
@@ -390,6 +393,7 @@ private fun InternalSceneContainer(
                     awaitFirstDown(false)
                     if (state.transitionState is TransitionState.Idle) {
                         qsOverPullController?.resetAll()
+                        notifOverPullController?.resetAll()
                     }
                     viewModel.onSceneContainerUserInputStarted()
                 }
@@ -464,10 +468,12 @@ private fun InternalSceneContainer(
                     key = overlayKey,
                     userActions = userActionsByContentKey.getOrDefault(overlayKey, emptyMap()),
                     effectFactory =
-                        if (overlayKey == Overlays.QuickSettingsShade && qsOverPullController != null) {
-                            qsOverPullController.effectFactory
-                        } else {
-                            overlayEffectFactory
+                        when {
+                            overlayKey == Overlays.QuickSettingsShade && qsOverPullController != null ->
+                                qsOverPullController.effectFactory
+                            overlayKey == Overlays.NotificationsShade && notifOverPullController != null ->
+                                notifOverPullController.effectFactory
+                            else -> overlayEffectFactory
                         },
                     alwaysCompose = overlay.alwaysCompose,
                     // The bouncer overlay is special and not rendered here, so avoid adding
@@ -491,9 +497,15 @@ private fun InternalSceneContainer(
                     }
 
                     // Render the overlay.
-                    if (overlayKey == Overlays.QuickSettingsShade && qsOverPullPxProvider != null) {
+                    val overlayOverPullProvider =
+                        when (overlayKey) {
+                            Overlays.QuickSettingsShade -> qsOverPullPxProvider
+                            Overlays.NotificationsShade -> notifOverPullPxProvider
+                            else -> null
+                        }
+                    if (overlayOverPullProvider != null) {
                         CompositionLocalProvider(
-                            LocalQsOverPullPx provides qsOverPullPxProvider
+                            LocalQsOverPullPx provides overlayOverPullProvider
                         ) {
                             with(overlay) { this@overlay.Content(Modifier) }
                         }

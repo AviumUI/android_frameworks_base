@@ -632,6 +632,11 @@ public class NotificationStackScrollLayout
     private final Path mLaunchedNotificationClipPath = new Path();
     private final AviumNotificationWaterfallTransform mAviumWaterfallTransform =
             new AviumNotificationWaterfallTransform();
+    private final RenderNode mAviumEdgeFadeNode = new RenderNode("AviumNotifEdgeFade");
+    private boolean mDrawingIntoAviumEdgeFadeNode = false;
+    private float mAviumLastRawExpandFraction = 0f;
+    private float mAviumLastRawStackScrollTop = Float.NaN;
+    private YSpace mAviumLastRawStackBounds = null;
 
     /** Should we use rounded rect clipping right now */
     private boolean mShouldUseRoundedRectClipping = false;
@@ -1465,6 +1470,15 @@ public class NotificationStackScrollLayout
     @Override
     public void setStackScrollTop(float stackScrollTop) {
         if (SceneContainerFlag.isUnexpectedlyInLegacyMode()) return;
+        mAviumLastRawStackScrollTop = stackScrollTop;
+        AviumNotificationWaterfallController wfController =
+                AviumShadeHooks.getNotificationWaterfallController();
+        if (stackScrollTop == 0f
+                && mAmbientState.getStackScrollTop() > 1f
+                && wfController != null
+                && wfController.shouldKeepStackExpanded(this)) {
+            return;
+        }
         if (mAmbientState.getStackScrollTop() != stackScrollTop) {
             mAmbientState.setStackScrollTop(stackScrollTop);
             onTopPaddingChanged(/* animate = */ isAddOrRemoveAnimationPending());
@@ -1474,6 +1488,15 @@ public class NotificationStackScrollLayout
     @Override
     public void updateStackBounds(@NonNull YSpace stackBounds) {
         if (SceneContainerFlag.isUnexpectedlyInLegacyMode()) return;
+        mAviumLastRawStackBounds = stackBounds;
+        AviumNotificationWaterfallController wfController =
+                AviumShadeHooks.getNotificationWaterfallController();
+        if (stackBounds.top == 0f && stackBounds.bottom == 0f
+                && mAmbientState.getStackBounds().bottom > 0f
+                && wfController != null
+                && wfController.shouldKeepStackExpanded(this)) {
+            return;
+        }
         if (!mAmbientState.getStackBounds().equals(stackBounds)) {
             mAmbientState.setStackBounds(stackBounds);
             updateStackEndHeightAndStackHeight(mAmbientState.getExpansionFraction());
@@ -2014,6 +2037,14 @@ public class NotificationStackScrollLayout
     @Override
     public void setExpandFraction(float expandFraction) {
         if (SceneContainerFlag.isUnexpectedlyInLegacyMode()) return;
+        mAviumLastRawExpandFraction = expandFraction;
+        AviumNotificationWaterfallController wfController =
+                AviumShadeHooks.getNotificationWaterfallController();
+        if (expandFraction <= 0f
+                && wfController != null
+                && wfController.shouldKeepStackExpanded(this)) {
+            expandFraction = 1f;
+        }
         final float oldFraction = mAmbientState.getExpansionFraction();
         final boolean wasExpanding = oldFraction != 0f && oldFraction != 1f;
         final boolean nowExpanding = expandFraction != 0f && expandFraction != 1f;
@@ -2050,6 +2081,21 @@ public class NotificationStackScrollLayout
             updateAlgorithmHeightAndPadding();
             requestChildrenUpdate();
             notifyAppearChangedListeners();
+        }
+    }
+
+    public void syncAviumRawExpandFractionIfIdle() {
+        if (SceneContainerFlag.isUnexpectedlyInLegacyMode()) return;
+        if (mAviumLastRawExpandFraction <= 0f && mAmbientState.getExpansionFraction() > 0f) {
+            setExpandFraction(mAviumLastRawExpandFraction);
+        }
+        if (!Float.isNaN(mAviumLastRawStackScrollTop)
+                && mAmbientState.getStackScrollTop() != mAviumLastRawStackScrollTop) {
+            setStackScrollTop(mAviumLastRawStackScrollTop);
+        }
+        if (mAviumLastRawStackBounds != null
+                && !mAmbientState.getStackBounds().equals(mAviumLastRawStackBounds)) {
+            updateStackBounds(mAviumLastRawStackBounds);
         }
     }
 
@@ -4339,6 +4385,17 @@ public class NotificationStackScrollLayout
         ShadeScrimShape shape = mScrollViewFields.clippingShape;
         if (shape == null) {
             return false;
+        }
+        if (AviumShadeHooks.getNotificationWaterfallController() != null && !onKeyguard()) {
+            android.view.WindowInsets rootInsets = getRootWindowInsets();
+            if (rootInsets != null) {
+                int topEdge = rootInsets.getInsets(
+                        android.view.WindowInsets.Type.statusBars()
+                                | android.view.WindowInsets.Type.displayCutout()).top;
+                if (topEdge > 0 && y < topEdge) {
+                    return true;
+                }
+            }
         }
         ShadeScrimBounds bounds = shape.getBounds();
         Log.d("NSSL", "bounds=" + bounds + " x: " + x + " y: " + y);
@@ -7414,8 +7471,12 @@ public class NotificationStackScrollLayout
     protected void dispatchDraw(@NonNull Canvas canvas) {
         AviumNotificationWaterfallController wfController =
                 AviumShadeHooks.getNotificationWaterfallController();
+        android.graphics.RenderEffect aviumEdgeFade = null;
         if (wfController != null) {
             wfController.prepareFrameForDraw(this);
+            if (mBlurEffect == null) {
+                aviumEdgeFade = wfController.getEdgeFadeRenderEffect(this);
+            }
         }
         if (mBlurEffect != null) {
             spewLog("Applying blur RenderEffect to NotificationStackScrollLayout");
@@ -7439,6 +7500,35 @@ public class NotificationStackScrollLayout
                 ExpandableView child = getChildAtIndex(i);
                 if (shouldSkipBlurForChild(child)) {
                     super.drawChild(canvas, child, getDrawingTime());
+                }
+            }
+        } else if (aviumEdgeFade != null && canvas.isHardwareAccelerated()) {
+            mAviumEdgeFadeNode.setPosition(0, 0, canvas.getWidth(), canvas.getHeight());
+            mAviumEdgeFadeNode.setClipToBounds(false);
+            mAviumEdgeFadeNode.setRenderEffect(aviumEdgeFade);
+            Canvas fadeCanvas = mAviumEdgeFadeNode.beginRecording();
+            mDrawingIntoAviumEdgeFadeNode = true;
+            try {
+                super.dispatchDraw(fadeCanvas);
+            } finally {
+                mDrawingIntoAviumEdgeFadeNode = false;
+                mAviumEdgeFadeNode.endRecording();
+            }
+            int saveCount = canvas.save();
+            if (nsslUnclippedSinglePassRendering()) {
+                if (!shouldClipIndividually()) {
+                    applyClipToCanvas(canvas);
+                }
+            } else if (!mLaunchingNotification) {
+                applyClipToCanvas(canvas);
+            }
+            canvas.drawRenderNode(mAviumEdgeFadeNode);
+            canvas.restoreToCount(saveCount);
+            // Draw pinned HUN banners cleanly above the edge-fade node without blurring them.
+            for (int i = 0; i < getChildCount(); i++) {
+                ExpandableView child = getChildAtIndex(i);
+                if (child != null && child.isPinned()) {
+                    drawChild(canvas, child, getDrawingTime());
                 }
             }
         } else {
@@ -7622,6 +7712,9 @@ public class NotificationStackScrollLayout
 
     @Override
     protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+        if (mDrawingIntoAviumEdgeFadeNode && (child instanceof ExpandableView ev) && ev.isPinned()) {
+            return false;
+        }
         AviumNotificationWaterfallController wfController =
                 AviumShadeHooks.getNotificationWaterfallController();
         if (wfController != null) {

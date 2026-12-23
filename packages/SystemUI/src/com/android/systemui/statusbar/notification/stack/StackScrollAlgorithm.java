@@ -30,6 +30,8 @@ import com.android.keyguard.BouncerPanelExpansionCalculator;
 import com.android.systemui.Flags;
 import com.android.systemui.animation.ShadeInterpolation;
 import com.android.systemui.notifications.ui.YSpace;
+import com.android.systemui.qs.panels.ui.compose.AviumNotificationPolicy;
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.shade.transition.LargeScreenShadeInterpolator;
@@ -253,7 +255,7 @@ public class StackScrollAlgorithm {
             }
 
             NotificationShelf shelf = ambientState.getShelf();
-            if (shelf != null) {
+            if (shelf != null && !isShelfDisabledInShade(ambientState)) {
                 final ViewState shelfState = shelf.getViewState();
 
                 // After the shelf has updated its yTranslation, explicitly set alpha=0 for view
@@ -503,7 +505,7 @@ public class StackScrollAlgorithm {
                     getPreviousView(i, state), ambientState.getFractionToShade(),
                     ambientState.isOnKeyguard());
 
-            if (ambientState.getShelf() != null) {
+            if (ambientState.getShelf() != null && !isShelfDisabledInShade(ambientState)) {
                 // TODO(b/443808383): the shelfStart calculated here does not equal to the value
                 //  calculated in updateChildState() when a notification is pulsing
                 final float shelfStart = ambientState.getStackEndHeight()
@@ -773,7 +775,8 @@ public class StackScrollAlgorithm {
                     viewState.inShelf = algorithmState.firstViewInShelf != null
                             && i >= algorithmState.visibleChildren.indexOf(
                             algorithmState.firstViewInShelf);
-                } else if (ambientState.getShelf() != null) {
+                } else if (ambientState.getShelf() != null
+                        && !isShelfDisabledInShade(ambientState)) {
                     // When pulsing (incoming notification on AOD), innerHeight is 0; clamp all
                     // to shelf start, thereby hiding all notifications (except the first one, which
                     // we later unhide in updatePulsingState)
@@ -1407,6 +1410,16 @@ public class StackScrollAlgorithm {
         childViewState.setZTranslation(childViewState.getZTranslation()
                 + (1.0f - child.getHeaderVisibleAmount()) * mPinnedZTranslationExtra);
         return childrenOnTop;
+    }
+
+    private static boolean isShelfDisabledInShade(AmbientState ambientState) {
+        AviumNotificationPolicy policy = AviumShadeHooks.getNotificationPolicy();
+        return policy != null
+                && policy.shouldDisableNotificationShelf(
+                        ambientState.isShadeExpanded(),
+                        ambientState.isOnKeyguard() || ambientState.isShowingStackOnLockscreen(),
+                        ambientState.isDozing(),
+                        ambientState.isPulsing());
     }
 
     public void setIsExpanded(boolean isExpanded) {

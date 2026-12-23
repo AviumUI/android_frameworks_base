@@ -35,12 +35,20 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.zIndex
@@ -89,6 +97,7 @@ import com.android.systemui.scene.ui.composable.ShadeDimens
 import com.android.systemui.shade.shared.flag.DualShadeFlag
 import com.android.systemui.shade.ui.composable.ChipHighlightModel
 import com.android.systemui.shade.ui.composable.NotificationsEditorialHeader
+import com.android.systemui.shade.ui.composable.NotificationsEditorialHeaderContent
 import com.android.systemui.shade.ui.composable.OverlayShadeHeader
 import com.android.systemui.statusbar.notification.shared.EmptyShadeInCompose
 import com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout
@@ -212,17 +221,24 @@ constructor(
                     if (!viewModel.isDualShade) {
                         true
                     } else {
-                        when (val ts = layoutState.transitionState) {
-                            is TransitionState.Idle ->
-                                Overlays.NotificationsShade !in ts.currentOverlays &&
-                                    (ts.currentScene == Scenes.Lockscreen ||
-                                        ts.currentScene == Scenes.Shade ||
-                                        ts.currentScene == Scenes.QuickSettings)
-                            is TransitionState.Transition ->
-                                ts.fromContent == Scenes.Lockscreen ||
-                                    ts.toContent == Scenes.Lockscreen ||
-                                    ts.fromContent == Scenes.Shade ||
-                                    ts.toContent == Scenes.Shade
+                        val transitions = layoutState.currentTransitions
+                        if (transitions.isEmpty()) {
+                            val ts = layoutState.transitionState
+                            Overlays.NotificationsShade !in ts.currentOverlays &&
+                                (ts.currentScene == Scenes.Lockscreen ||
+                                    ts.currentScene == Scenes.Shade ||
+                                    ts.currentScene == Scenes.QuickSettings)
+                        } else {
+                            val notifTransition =
+                                transitions.lastOrNull {
+                                    it.fromContent == Overlays.NotificationsShade ||
+                                        it.toContent == Overlays.NotificationsShade
+                                } ?: layoutState.transitionState as? TransitionState.Transition
+                            notifTransition != null &&
+                                (notifTransition.fromContent == Scenes.Lockscreen ||
+                                    notifTransition.toContent == Scenes.Lockscreen ||
+                                    notifTransition.fromContent == Scenes.Shade ||
+                                    notifTransition.toContent == Scenes.Shade)
                         }
                     }
                 }
@@ -238,6 +254,13 @@ constructor(
                 with(density) { WindowInsets.navigationBars.getBottom(density).toDp() },
                 24.dp,
             )
+        val statusBarTopPx = with(density) { statusBarTopDp.toPx() }
+        val navBarBottomPx = with(density) { navBarBottomDp.toPx() }
+        var measuredHeaderBottomPx by remember(statusBarTopPx) {
+            mutableFloatStateOf(statusBarTopPx + with(density) { 108.dp.toPx() })
+        }
+        var viewportHeightPx by remember { mutableFloatStateOf(0f) }
+        val headerSpacerDp = with(density) { measuredHeaderBottomPx.toDp() } + 8.dp
 
         OverlayPanel(
             panelElement = NotificationsShade.Elements.Panel,
@@ -314,6 +337,14 @@ constructor(
                     hunPreRevealFadeProvider,
                     stackBaseRowIndex,
                 ) {
+                    wfController.setIdleOpenProvider(nsslView) {
+                        layoutState.currentTransitions.isEmpty() &&
+                            Overlays.NotificationsShade in layoutState.currentOverlays
+                    }
+                    wfController.setExitSettledCallback(
+                        nsslView,
+                        Runnable { nsslView.syncAviumRawExpandFractionIfIdle() },
+                    )
                     wfController.bindStackView(
                         stackView = nsslView,
                         progressProvider = notifWaterfallProgress,
@@ -321,7 +352,10 @@ constructor(
                         hunPreRevealFadeProvider = hunPreRevealFadeProvider,
                         baseRowIndex = stackBaseRowIndex,
                     )
-                    onDispose { wfController.unbindStackView(nsslView) }
+                    onDispose {
+                        wfController.unbindStackView(nsslView)
+                        nsslView.syncAviumRawExpandFractionIfIdle()
+                    }
                 }
                 LaunchedEffect(
                     wfController,
@@ -333,32 +367,178 @@ constructor(
                 ) {
                     var lastUnpinnedTransition: TransitionState.Transition? = null
                     snapshotFlow {
+                        // Observe currentTransitions so parallel overlay switches
+                        // (NotificationsShade <-> QuickSettingsShade) wake NSSL immediately.
+                        layoutState.currentTransitions.size
                         Triple(
                             notifWaterfallProgress(),
                             bypassStackProvider(),
                             hunPreRevealFadeProvider(),
                         )
                     }.collect { (rawProgress, bypassed, _) ->
-                        val ts = layoutState.transitionState
+                        val notifTransition =
+                            layoutState.currentTransitions.lastOrNull {
+                                it.fromContent == Overlays.NotificationsShade ||
+                                    it.toContent == Overlays.NotificationsShade
+                            }
                         if (
                             !bypassed &&
                                 rawProgress >= 0.5f &&
-                                ts is TransitionState.Transition &&
-                                ts.toContent == Overlays.NotificationsShade &&
-                                lastUnpinnedTransition !== ts
+                                notifTransition != null &&
+                                notifTransition.toContent == Overlays.NotificationsShade &&
+                                lastUnpinnedTransition !== notifTransition
                         ) {
-                            lastUnpinnedTransition = ts
+                            lastUnpinnedTransition = notifTransition
                             placeholderViewModel.unpinHeadsUpForShadeReveal()
-                        } else if (ts is TransitionState.Idle) {
+                        } else if (notifTransition == null) {
                             lastUnpinnedTransition = null
                         }
                         wfController.notifyProgressChanged(nsslView)
                     }
                 }
             }
+            val aviumHeaderViewModel =
+                if (useAviumNotificationUi) {
+                    rememberViewModel("NotificationsShadeOverlayEditorialHeader") {
+                        viewModel.shadeHeaderViewModelFactory.create()
+                    }
+                } else {
+                    null
+                }
+            if (useAviumNotificationUi && shadeProvider != null && nsslView != null) {
+                val wfController = shadeProvider.notificationWaterfallController
+                LaunchedEffect(
+                    wfController,
+                    nsslView,
+                    statusBarTopPx,
+                    measuredHeaderBottomPx,
+                    navBarBottomPx,
+                ) {
+                    wfController.updateEdgeFadeMetrics(
+                        stackView = nsslView,
+                        statusBarTopPx = statusBarTopPx,
+                        headerBottomPx = measuredHeaderBottomPx,
+                        navBarBottomPx = navBarBottomPx,
+                    )
+                }
+            }
+            if (useAviumNotificationUi && shadeProvider != null && aviumHeaderViewModel != null) {
+                val isForegroundChromeActive by
+                    remember(layoutState) {
+                        derivedStateOf {
+                            val transitions = layoutState.currentTransitions
+                            if (transitions.isEmpty()) {
+                                Overlays.NotificationsShade in layoutState.currentOverlays
+                            } else {
+                                Overlays.NotificationsShade in layoutState.currentOverlays ||
+                                    transitions.any {
+                                        it.fromContent == Overlays.NotificationsShade ||
+                                            it.toContent == Overlays.NotificationsShade
+                                    }
+                            }
+                        }
+                    }
+                DisposableEffect(
+                    shadeProvider,
+                    isForegroundChromeActive,
+                    aviumHeaderViewModel,
+                    notifWaterfallProgress,
+                    statusBarTopDp,
+                    navBarBottomDp,
+                    notificationStackPadding,
+                    stackScrollView,
+                ) {
+                    if (isForegroundChromeActive) {
+                        shadeProvider.setNotificationForegroundChrome {
+                            val headerWaterfallModifier =
+                                if (notifWaterfallProgress != null) {
+                                    with(shadeProvider) {
+                                        Modifier.applyWaterfallRow(
+                                            rowIndex = 0,
+                                            progressProvider = notifWaterfallProgress,
+                                            minScale = 0.96f,
+                                        )
+                                    }
+                                } else {
+                                    Modifier
+                                }
+                            NotificationsEditorialHeaderContent(
+                                viewModel = aviumHeaderViewModel,
+                                contentKey = contentKey,
+                                layoutState = layoutState,
+                                onClockClicked = viewModel::onClockClicked,
+                                modifier =
+                                    Modifier.align(Alignment.TopCenter)
+                                        .fillMaxWidth()
+                                        .onGloballyPositioned { coords ->
+                                            val b = coords.boundsInWindow().bottom
+                                            if (b > statusBarTopPx + 10f) {
+                                                measuredHeaderBottomPx = b
+                                            }
+                                        }
+                                        .then(headerWaterfallModifier)
+                                        .padding(
+                                            top = statusBarTopDp,
+                                            start = notificationStackPadding,
+                                            end = notificationStackPadding,
+                                        ),
+                            )
+
+                            val clearAllWaterfallModifier =
+                                if (notifWaterfallProgress != null) {
+                                    with(shadeProvider) {
+                                        Modifier.applyClearAllFadeScale(
+                                            progressProvider = notifWaterfallProgress,
+                                        )
+                                    }
+                                } else {
+                                    Modifier
+                                }
+                            shadeProvider.RenderNotificationShadeClearAllButton(
+                                onClearAll = { hideSilentSection ->
+                                    (stackScrollView as? NotificationStackScrollLayout)
+                                        ?.clearAllNotifications(hideSilentSection)
+                                },
+                                modifier =
+                                    Modifier.align(Alignment.BottomCenter)
+                                        .padding(bottom = navBarBottomDp + 18.dp)
+                                        .then(clearAllWaterfallModifier),
+                            )
+                        }
+                    } else {
+                        shadeProvider.setNotificationForegroundChrome(null)
+                    }
+                    onDispose { shadeProvider.setNotificationForegroundChrome(null) }
+                }
+            }
+            val composeEdgeFadeEffect =
+                remember(
+                    useAviumNotificationUi,
+                    shadeProvider,
+                    statusBarTopPx,
+                    measuredHeaderBottomPx,
+                    navBarBottomPx,
+                    viewportHeightPx,
+                    density.density,
+                ) {
+                    if (useAviumNotificationUi && shadeProvider != null && viewportHeightPx > 0f) {
+                        shadeProvider
+                            .createNotificationEdgeFadeRenderEffect(
+                                statusBarTopPx = statusBarTopPx,
+                                headerBottomPx = measuredHeaderBottomPx,
+                                navBarBottomPx = navBarBottomPx,
+                                viewportHeightPx = viewportHeightPx,
+                                density = density.density,
+                            )
+                            ?.asComposeRenderEffect()
+                    } else {
+                        null
+                    }
+                }
             Box(
                 modifier =
                     Modifier.thenIf(isFullBleed) { Modifier.fillMaxSize() }
+                        .onSizeChanged { viewportHeightPx = it.height.toFloat() }
             ) {
             Column(
                 modifier =
@@ -368,38 +548,7 @@ constructor(
                         .semantics { paneTitle = accessibilityTitle }
                         .sysuiResTag("notifications_container")
             ) {
-                if (useAviumNotificationUi) {
-                    val headerViewModel =
-                        rememberViewModel("NotificationsShadeOverlayEditorialHeader") {
-                            viewModel.shadeHeaderViewModelFactory.create()
-                        }
-                    val headerWaterfallModifier =
-                        if (shadeProvider != null && notifWaterfallProgress != null) {
-                            with(shadeProvider) {
-                                Modifier.zIndex(1f)
-                                    .applyWaterfallRow(
-                                        rowIndex = 0,
-                                        progressProvider = notifWaterfallProgress,
-                                        minScale = 0.96f,
-                                    )
-                            }
-                        } else {
-                            Modifier
-                        }
-                    NotificationsEditorialHeader(
-                        viewModel = headerViewModel,
-                        statusBarElement = NotificationsShade.Elements.StatusBar,
-                        onClockClicked = viewModel::onClockClicked,
-                        modifier =
-                            Modifier.fillMaxWidth()
-                                .then(headerWaterfallModifier)
-                                .padding(
-                                    top = statusBarTopDp,
-                                    start = notificationStackPadding,
-                                    end = notificationStackPadding,
-                                ),
-                    )
-                } else if (isFullWidth) {
+                if (!useAviumNotificationUi && isFullWidth) {
                     Box(
                         Modifier.padding(
                             start = notificationStackPadding + 16.dp,
@@ -434,22 +583,28 @@ constructor(
                     viewModel = placeholderViewModel,
                     jankMonitor = jankMonitor,
                     stackTopPadding = {
-                        (
-                            if (useAviumNotificationUi) 8.dp
-                            else (shadeDimensions?.contentPaddingTop ?: notificationStackPadding)
-                        ).roundToPx()
+                        if (useAviumNotificationUi) 0
+                        else (shadeDimensions?.contentPaddingTop ?: notificationStackPadding).roundToPx()
                     },
                     stackBottomPadding = {
-                        (
-                            if (useAviumNotificationUi) navBarBottomDp + 84.dp
-                            else (shadeDimensions?.contentPaddingBottom ?: notificationStackPadding)
-                        ).roundToPx()
+                        if (useAviumNotificationUi) 0
+                        else (shadeDimensions?.contentPaddingBottom ?: notificationStackPadding).roundToPx()
                     },
                     shouldDrawScrimBackground = false,
+                    useVerticalOverscrollEffect = !useAviumNotificationUi,
                     modifier =
-                        if (useAviumNotificationUi) Modifier.fillMaxWidth().weight(1f)
-                        else Modifier.fillMaxWidth(),
+                        if (useAviumNotificationUi) {
+                            Modifier.fillMaxSize().graphicsLayer {
+                                renderEffect =
+                                    if (!bypassStackProvider()) composeEdgeFadeEffect else null
+                            }
+                        } else {
+                            Modifier.fillMaxWidth()
+                        },
                     scrollableContent = {
+                        if (useAviumNotificationUi) {
+                            Spacer(Modifier.height(headerSpacerDp))
+                        }
                         if (viewModel.showMedia) {
                             val mediaWaterfallModifier =
                                 if (
@@ -537,6 +692,9 @@ constructor(
                             viewModel = placeholderViewModel,
                             stackScrollView = stackScrollView,
                         )
+                        if (useAviumNotificationUi) {
+                            Spacer(Modifier.height(navBarBottomDp + 64.dp))
+                        }
                     },
                     fixedContent = {
                         HeadsUpPlaceholder(
@@ -562,31 +720,22 @@ constructor(
                 )
             }
 
-            if (useAviumNotificationUi && shadeProvider != null) {
-                val clearAllWaterfallModifier =
-                    if (notifWaterfallProgress != null) {
-                        with(shadeProvider) {
-                            Modifier.applyWaterfallRow(
-                                rowIndex = 4,
-                                progressProvider = notifWaterfallProgress,
-                                minScale = 0.80f,
-                            )
-                        }
-                    } else {
-                        Modifier
-                    }
-                shadeProvider.RenderNotificationShadeClearAllButton(
-                    onClearAll = { hideSilentSection ->
-                        (stackScrollView as? NotificationStackScrollLayout)
-                            ?.clearAllNotifications(hideSilentSection)
-                    },
+            if (useAviumNotificationUi) {
+                // Keep the top-right status bar edge (TopEdgeEndHalf) above verticalScroll so
+                // dragging down from Top-Right to switch to Control Center ALWAYS reaches
+                // SceneTransitionLayout directly, even when the notification list is scrolled down.
+                Box(
                     modifier =
-                        Modifier.align(Alignment.BottomCenter)
-                            .padding(bottom = navBarBottomDp + 18.dp)
-                            .then(clearAllWaterfallModifier)
-                            .zIndex(2f),
+                        Modifier.align(Alignment.TopEnd)
+                            .fillMaxWidth(0.5f)
+                            .height(statusBarTopDp)
+                            .pointerInput(Unit) {}
                 )
             }
+
+            // Header and bottom clear-all button are hosted above NSSL via
+            // shadeProvider.setNotificationForegroundChrome so scrolling notifications pass
+            // physically underneath them with progressive gradient blur & fade-out.
             }
         }
     }

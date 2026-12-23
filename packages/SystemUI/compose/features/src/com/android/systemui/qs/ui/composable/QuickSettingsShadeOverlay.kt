@@ -284,11 +284,15 @@ constructor(
                 onBackgroundPlaced = { bounds, topRadius, bottomRadius ->
                     contentViewModel.onShadeOverlayBoundsChanged(bounds)
                     contentViewModel.onPanelShapeInWindowChanged(
-                        ShadeScrimShape(
-                            bounds = ShadeScrimBounds(bounds),
-                            topRadius = topRadius.roundToInt(),
-                            bottomRadius = bottomRadius.roundToInt(),
-                        )
+                        if (isFullBleed && AviumShadeHooks.provider != null) {
+                            null
+                        } else {
+                            ShadeScrimShape(
+                                bounds = ShadeScrimBounds(bounds),
+                                topRadius = topRadius.roundToInt(),
+                                bottomRadius = bottomRadius.roundToInt(),
+                            )
+                        }
                     )
                 },
                 header = {

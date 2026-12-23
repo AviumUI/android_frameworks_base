@@ -764,10 +764,12 @@ fun ContentScope.QuickSettingsEditorialHeader(
  * forwards native carrier and status icon/battery slots into `AviumShade`.
  */
 @Composable
-fun ContentScope.NotificationsEditorialHeader(
+fun NotificationsEditorialHeaderContent(
     viewModel: ShadeHeaderViewModel,
-    statusBarElement: ElementKey,
+    contentKey: com.android.compose.animation.scene.ContentKey,
+    layoutState: com.android.compose.animation.scene.SceneTransitionLayoutState,
     onClockClicked: () -> Unit,
+    statusBarModifier: Modifier = Modifier,
     modifier: Modifier = Modifier,
 ) {
     val onSurface = MaterialTheme.colorScheme.onSurface
@@ -778,10 +780,12 @@ fun ContentScope.NotificationsEditorialHeader(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.End,
-            modifier = Modifier.element(statusBarElement),
+            modifier = statusBarModifier,
         ) {
             val paddingEnd = with(LocalDensity.current) { 3.sp.toDp() }
-            StatusIcons(
+            StatusIconsContent(
+                contentKey = contentKey,
+                layoutState = layoutState,
                 viewModel = viewModel,
                 systemStatusIconBlocklistInteractor =
                     viewModel.emptySystemStatusIconBlocklistInteractor,
@@ -809,6 +813,23 @@ fun ContentScope.NotificationsEditorialHeader(
             modifier = modifier,
         )
     }
+}
+
+@Composable
+fun ContentScope.NotificationsEditorialHeader(
+    viewModel: ShadeHeaderViewModel,
+    statusBarElement: ElementKey,
+    onClockClicked: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    NotificationsEditorialHeaderContent(
+        viewModel = viewModel,
+        contentKey = contentKey,
+        layoutState = layoutState,
+        onClockClicked = onClockClicked,
+        statusBarModifier = Modifier.element(statusBarElement),
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -1222,6 +1243,29 @@ private fun ShadeCarrierGroupKairos(
 
 @Composable
 private fun ContentScope.StatusIcons(
+    viewModel: ShadeHeaderViewModel,
+    systemStatusIconBlocklistInteractor: SystemStatusIconBlocklistInteractor,
+    useExpandedFormat: Boolean,
+    @ColorInt foregroundColor: Int,
+    @ColorInt backgroundColor: Int,
+    modifier: Modifier = Modifier,
+) {
+    StatusIconsContent(
+        contentKey = contentKey,
+        layoutState = layoutState,
+        viewModel = viewModel,
+        systemStatusIconBlocklistInteractor = systemStatusIconBlocklistInteractor,
+        useExpandedFormat = useExpandedFormat,
+        foregroundColor = foregroundColor,
+        backgroundColor = backgroundColor,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun StatusIconsContent(
+    contentKey: com.android.compose.animation.scene.ContentKey,
+    layoutState: com.android.compose.animation.scene.SceneTransitionLayoutState,
     viewModel: ShadeHeaderViewModel,
     systemStatusIconBlocklistInteractor: SystemStatusIconBlocklistInteractor,
     useExpandedFormat: Boolean,

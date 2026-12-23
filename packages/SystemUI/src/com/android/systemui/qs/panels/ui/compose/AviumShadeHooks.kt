@@ -17,8 +17,10 @@
 package com.android.systemui.qs.panels.ui.compose
 
 import android.content.Context
+import android.graphics.RenderEffect
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
@@ -40,6 +42,8 @@ import com.android.systemui.qs.panels.ui.viewmodel.toolbar.ToolbarViewModel
 import com.android.systemui.qs.pipeline.shared.TileSpec
 import com.android.systemui.scene.ui.viewmodel.SceneTransitionBlurViewModel
 import com.android.systemui.volume.panel.component.volume.slider.ui.viewmodel.AudioStreamSliderViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Per-frame animation sample computed by `AviumShade` for a smoothly appearing notification card.
@@ -98,6 +102,13 @@ interface AviumNotificationPolicy {
     )
 
     fun shouldSkipSiblingOverlapClippingWhileAppearing(): Boolean
+
+    fun shouldDisableNotificationShelf(
+        isShadeExpanded: Boolean,
+        isOnKeyguardOrLockscreen: Boolean,
+        isDozing: Boolean,
+        isPulsing: Boolean,
+    ): Boolean = false
 }
 
 /**
@@ -147,6 +158,21 @@ interface AviumNotificationWaterfallController {
         childActualHeight: Int,
         outTransform: AviumNotificationWaterfallTransform,
     ): Boolean
+
+    fun updateEdgeFadeMetrics(
+        stackView: ViewGroup,
+        statusBarTopPx: Float,
+        headerBottomPx: Float,
+        navBarBottomPx: Float,
+    )
+
+    fun getEdgeFadeRenderEffect(stackView: ViewGroup): RenderEffect?
+
+    fun setIdleOpenProvider(stackView: ViewGroup, provider: () -> Boolean) {}
+
+    fun setExitSettledCallback(stackView: ViewGroup, callback: Runnable?) {}
+
+    fun shouldKeepStackExpanded(stackView: ViewGroup): Boolean = false
 }
 
 /** Bridge handle exposing QuickSettings over-pull tracking implemented in `AviumShade`. */
@@ -274,12 +300,33 @@ interface AviumShadeProvider {
         modifier: Modifier,
     )
 
+    fun setNotificationForegroundChrome(content: (@Composable BoxScope.() -> Unit)?)
+
+    @Composable
+    fun RenderNotificationForegroundChrome(
+        onHasContentChanged: (Boolean) -> Unit,
+        modifier: Modifier,
+    )
+
+    fun createNotificationEdgeFadeRenderEffect(
+        statusBarTopPx: Float,
+        headerBottomPx: Float,
+        navBarBottomPx: Float,
+        viewportHeightPx: Float,
+        density: Float,
+    ): RenderEffect?
+
     @Composable
     fun Modifier.applyWaterfallRow(
         rowIndex: Int,
         progressProvider: (() -> Float)?,
         minScale: Float,
     ): Modifier
+
+    @Composable
+    fun Modifier.applyClearAllFadeScale(
+        progressProvider: (() -> Float)?,
+    ): Modifier = this
 
     @Composable
     fun ContentScope.RenderModular2DGrid(
@@ -329,6 +376,17 @@ interface AviumShadeProvider {
     val notificationPolicy: AviumNotificationPolicy
 
     val notificationWaterfallController: AviumNotificationWaterfallController
+
+    /**
+     * Live Home Status Bar alpha [0f, 1f] driven by Avium dual-shade transitions so the status bar
+     * stays visible until drag crosses the threshold, then fades smoothly instead of snapping off.
+     */
+    val homeStatusBarShadeAlpha: StateFlow<Float>
+        get() = DEFAULT_STATUS_BAR_ALPHA
+
+    companion object {
+        private val DEFAULT_STATUS_BAR_ALPHA: StateFlow<Float> = MutableStateFlow(1f)
+    }
 }
 
 object AviumShadeHooks {

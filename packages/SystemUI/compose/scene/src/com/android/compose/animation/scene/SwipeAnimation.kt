@@ -322,7 +322,11 @@ internal class SwipeAnimation<T : ContentKey>(
                 }
 
             val p = computeProgress(offset)
-            if (animatable == null && !isInPreviewStage) {
+            val currentTransition = contentTransition
+            val isHideOverlay =
+                currentTransition is TransitionState.Transition.ShowOrHideOverlay &&
+                    currentTransition.fromContent == currentTransition.overlay
+            if (animatable == null && !isInPreviewStage && isHideOverlay) {
                 if (p >= 0.24f) {
                     if (hideThresholdCrossedNanos == 0L) {
                         hideThresholdCrossedNanos = System.nanoTime()

@@ -41,7 +41,16 @@ import com.android.systemui.statusbar.notification.stack.ui.viewmodel.SharedNoti
 class SharedNotificationContainer(context: Context, attrs: AttributeSet?) :
     ConstraintLayout(context, attrs) {
 
+    private data class Constraints(
+        val horizontalPosition: HorizontalPosition,
+        val marginStart: Int,
+        val marginTop: Int,
+        val marginEnd: Int,
+        val marginBottom: Int,
+    )
+
     private val baseConstraintSet = ConstraintSet()
+    private var latestConstraints: Constraints? = null
 
     init {
         optimizationLevel = optimizationLevel or Optimizer.OPTIMIZATION_GRAPH
@@ -56,6 +65,13 @@ class SharedNotificationContainer(context: Context, attrs: AttributeSet?) :
         addView(nssl)
     }
 
+    override fun onViewAdded(view: View?) {
+        super.onViewAdded(view)
+        if (view != null && view.id == R.id.notification_stack_scroller) {
+            latestConstraints?.let { applyConstraints(it, view.alpha) }
+        }
+    }
+
     fun updateConstraints(
         horizontalPosition: HorizontalPosition,
         marginStart: Int,
@@ -64,9 +80,23 @@ class SharedNotificationContainer(context: Context, attrs: AttributeSet?) :
         marginBottom: Int,
         nsslAlpha: Float,
     ) {
+        val constraints =
+            Constraints(
+                horizontalPosition = horizontalPosition,
+                marginStart = marginStart,
+                marginTop = marginTop,
+                marginEnd = marginEnd,
+                marginBottom = marginBottom,
+            )
+        latestConstraints = constraints
+        applyConstraints(constraints, nsslAlpha)
+    }
+
+    private fun applyConstraints(constraints: Constraints, nsslAlpha: Float) {
         val constraintSet = ConstraintSet()
         constraintSet.clone(baseConstraintSet)
 
+        val horizontalPosition = constraints.horizontalPosition
         val startConstraintId =
             if (horizontalPosition is MiddleToEdge) R.id.nssl_guideline else PARENT_ID
 
@@ -103,10 +133,10 @@ class SharedNotificationContainer(context: Context, attrs: AttributeSet?) :
             // set. Let's keep the current nssl alpha instead, otherwise this might interfere with
             // animations.
             setAlpha(nsslId, nsslAlpha)
-            connect(nsslId, START, startConstraintId, START, marginStart)
-            connect(nsslId, END, endConstraintId, END, marginEnd)
-            connect(nsslId, BOTTOM, PARENT_ID, BOTTOM, marginBottom)
-            connect(nsslId, TOP, PARENT_ID, TOP, marginTop)
+            connect(nsslId, START, startConstraintId, START, constraints.marginStart)
+            connect(nsslId, END, endConstraintId, END, constraints.marginEnd)
+            connect(nsslId, BOTTOM, PARENT_ID, BOTTOM, constraints.marginBottom)
+            connect(nsslId, TOP, PARENT_ID, TOP, constraints.marginTop)
         }
         constraintSet.applyTo(this)
     }

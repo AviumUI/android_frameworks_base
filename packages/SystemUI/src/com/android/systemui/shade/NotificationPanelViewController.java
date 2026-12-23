@@ -927,6 +927,8 @@ public final class NotificationPanelViewController implements
         mNotificationContainerParent = mView.findViewById(R.id.notification_container_parent);
         mNotificationStackScrollLayoutController.setOnHeightChangedListener(
                 new NsslHeightChangedListener());
+        mNotificationStackScrollLayoutController.addOnLayoutChangeListener(
+                this::onNotificationStackLayoutChanged);
         mNotificationStackScrollLayoutController.setOnEmptySpaceClickListener(
                 mOnEmptySpaceClickListener);
         mQsController.init();
@@ -1150,6 +1152,30 @@ public final class NotificationPanelViewController implements
             exclusionRect = touchableRegion.getBounds();
         }
         return exclusionRect != null ? exclusionRect : EMPTY_RECT;
+    }
+
+    private boolean isNotificationStackInLockscreenDrawer() {
+        return mNotificationStackScrollLayoutController.getView() != null
+                && mNotificationStackScrollLayoutController.getView().isLockscreenDrawerEnabled();
+    }
+
+    private void onNotificationStackLayoutChanged(
+            View v, int left, int top, int right, int bottom,
+            int oldLeft, int oldTop, int oldRight, int oldBottom) {
+        if (isNotificationStackInLockscreenDrawer() || mView.getWidth() <= 0) {
+            return;
+        }
+        boolean isFullWidth = (right - left) == mView.getWidth();
+        boolean horizontalBoundsChanged = left != oldLeft || right != oldRight;
+        if (isFullWidth != mIsFullWidth) {
+            setIsFullWidth(isFullWidth);
+            if (mQsController.isQsFragmentCreated()) {
+                mQsController.setClippingBounds();
+            }
+        } else if (horizontalBoundsChanged && !mIsFullWidth
+                && mQsController.isQsFragmentCreated()) {
+            mQsController.setClippingBounds();
+        }
     }
 
     private void setIsFullWidth(boolean isFullWidth) {
@@ -3763,7 +3789,10 @@ public final class NotificationPanelViewController implements
                 fling(mUpdateFlingVelocity);
                 mUpdateFlingOnLayout = false;
             }
-            setIsFullWidth(mNotificationStackScrollLayoutController.getWidth() == mView.getWidth());
+            if (!isNotificationStackInLockscreenDrawer()) {
+                setIsFullWidth(
+                        mNotificationStackScrollLayoutController.getWidth() == mView.getWidth());
+            }
 
             int oldMaxHeight = mQsController.updateHeightsOnShadeLayoutChange();
             positionClockAndNotifications();

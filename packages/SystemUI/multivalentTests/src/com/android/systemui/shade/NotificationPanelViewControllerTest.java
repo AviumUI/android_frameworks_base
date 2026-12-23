@@ -24,6 +24,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -52,6 +53,7 @@ import org.junit.Before;
 import org.junit.Ignore;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 
 @SmallTest
 @RunWith(AndroidJUnit4.class)
@@ -215,6 +217,51 @@ public class NotificationPanelViewControllerTest extends NotificationPanelViewCo
 
         verify(mSysUIStateDisplaysInteractor, never()).setFlagsExclusivelyToDisplay(anyInt(),
                 any());
+    }
+
+    @Test
+    public void notificationStackLayoutChange_syncsFullWidthAndClippingBounds() {
+        ArgumentCaptor<View.OnLayoutChangeListener> listenerCaptor =
+                ArgumentCaptor.forClass(View.OnLayoutChangeListener.class);
+        verify(mNotificationStackScrollLayoutController)
+                .addOnLayoutChangeListener(listenerCaptor.capture());
+        when(mQsController.isQsFragmentCreated()).thenReturn(true);
+
+        setIsFullWidth(false);
+        clearInvocations(mScrimController, mNotificationStackScrollLayoutController, mQsController);
+
+        listenerCaptor.getValue().onLayoutChange(
+                mNotificationStackScrollLayout,
+                /* left= */ 0,
+                /* top= */ 0,
+                /* right= */ PANEL_WIDTH,
+                /* bottom= */ 1000,
+                /* oldLeft= */ PANEL_WIDTH / 2,
+                /* oldTop= */ 0,
+                /* oldRight= */ PANEL_WIDTH,
+                /* oldBottom= */ 1000);
+
+        verify(mScrimController).setClipsQsScrim(true);
+        verify(mNotificationStackScrollLayoutController).setIsFullWidth(true);
+        verify(mQsController).setNotificationPanelFullWidth(true);
+        verify(mQsController).setClippingBounds();
+    }
+
+    @Test
+    public void shadeLayoutChange_inLockscreenDrawer_doesNotClearFullWidth() {
+        setIsFullWidth(true);
+        clearInvocations(mScrimController, mNotificationStackScrollLayoutController, mQsController);
+
+        when(mNotificationStackScrollLayoutController.getView())
+                .thenReturn(mNotificationStackScrollLayout);
+        when(mNotificationStackScrollLayout.isLockscreenDrawerEnabled()).thenReturn(true);
+        when(mNotificationStackScrollLayoutController.getWidth()).thenReturn(PANEL_WIDTH - 32f);
+
+        triggerLayoutChange();
+
+        verify(mScrimController, never()).setClipsQsScrim(false);
+        verify(mNotificationStackScrollLayoutController, never()).setIsFullWidth(false);
+        verify(mQsController, never()).setNotificationPanelFullWidth(false);
     }
 
 }

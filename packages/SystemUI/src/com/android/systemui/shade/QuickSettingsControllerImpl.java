@@ -676,7 +676,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         mShadeRepository.setLegacyQsTracking(tracking);
     }
 
-    private boolean isQsFragmentCreated() {
+    boolean isQsFragmentCreated() {
         return mQs != null;
     }
 

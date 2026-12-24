@@ -308,6 +308,7 @@ public class NotificationStackScrollLayout
     private float mRequestedDrawerTopPadding;
     private float mRequestedDrawerExpandedHeight;
     private int mRequestedDrawerMaxNotifications;
+    private int mRequestedDrawerShelfVisibility = GONE;
 
     /** Temporarily use local coordinates in the custom lockscreen notification viewport. */
     public void setLockscreenDrawer(boolean enabled) {
@@ -316,16 +317,38 @@ public class NotificationStackScrollLayout
             mRequestedDrawerTopPadding = getTopPadding();
             mRequestedDrawerExpandedHeight = mExpandedHeight;
             mRequestedDrawerMaxNotifications = mMaxDisplayedNotifications;
+            if (mShelf != null) {
+                mRequestedDrawerShelfVisibility = mShelf.getVisibility();
+            }
         }
         mLockscreenDrawer = enabled;
         if (!enabled) mLockscreenDrawerShowing = false;
-        setExpandingEnabled(!onKeyguard() || mLockscreenDrawer);
+        if (mShelf != null) {
+            if (enabled) {
+                mAmbientState.setShelf(null);
+                mShelf.setVisibility(GONE);
+            } else {
+                mAmbientState.setShelf(mShelf);
+                mShelf.setVisibility(mRequestedDrawerShelfVisibility);
+            }
+        }
+        setExpandingEnabled(!onKeyguard());
         updateTopPadding(mRequestedDrawerTopPadding, false);
         setExpandedHeight(mRequestedDrawerExpandedHeight);
         setMaxDisplayedNotifications(mRequestedDrawerMaxNotifications);
         if (!enabled) setOwnScrollY(0);
         updateClipping();
         requestChildrenUpdate();
+    }
+
+    /** True when the notification list is scrolled to the very top. */
+    public boolean isScrolledToTop() {
+        return mScrollAdapter.isScrolledToTop();
+    }
+
+    /** Reset scroll offset when closing the custom lockscreen notification drawer. */
+    public void resetLockscreenDrawerScroll() {
+        resetScrollPosition();
     }
 
     /** True while the stack is hosted inside the custom lockscreen notification drawer. */
@@ -1523,7 +1546,9 @@ public class NotificationStackScrollLayout
     }
 
     private void onPreDrawDuringAnimation() {
-        mShelf.updateAppearance();
+        if (!mLockscreenDrawer && mShelf != null) {
+            mShelf.updateAppearance();
+        }
         avoidNotificationOverlaps();
     }
 
@@ -5009,6 +5034,25 @@ public class NotificationStackScrollLayout
     }
 
     private void updateScrollPositionOnExpandInBottom(ExpandableView view) {
+        if (mLockscreenDrawer && view instanceof ExpandableNotificationRow row
+                && (row.isUserExpanded() || row.isGroupExpanded())
+                && mMaxLayoutHeight > 0) {
+            float top = row.getTranslationY();
+            if (row.isChildInGroup() && row.getNotificationParent() != null) {
+                top += row.getNotificationParent().getTranslationY();
+            }
+            float endPosition = top + row.getIntrinsicHeight();
+            if (endPosition > mMaxLayoutHeight) {
+                int scrollDelta = (int) Math.min(endPosition - mMaxLayoutHeight, Math.max(0f, top));
+                if (scrollDelta > 0) {
+                    int targetScroll = Math.min(getScrollRange(), getOwnScrollY() + scrollDelta);
+                    if (targetScroll != getOwnScrollY()) {
+                        setOwnScrollY(targetScroll, /* animate= */ true);
+                    }
+                }
+            }
+            return;
+        }
         if (view instanceof ExpandableNotificationRow row && !onKeyguard()) {
             // TODO: once we're recycling this will need to check the adapter position of the child
             if (row.isUserLocked() && row != getFirstChildNotGoneInternal()) {
@@ -5763,7 +5807,13 @@ public class NotificationStackScrollLayout
         }
         mShelf = shelf;
         addView(mShelf, index);
-        mAmbientState.setShelf(mShelf);
+        if (mLockscreenDrawer) {
+            mRequestedDrawerShelfVisibility = mShelf.getVisibility();
+            mAmbientState.setShelf(null);
+            mShelf.setVisibility(GONE);
+        } else {
+            mAmbientState.setShelf(mShelf);
+        }
         mStateAnimator.setShelf(mShelf);
         shelf.bind(mAmbientState, this, mController.getNotificationRoundnessManager());
     }
@@ -5822,6 +5872,9 @@ public class NotificationStackScrollLayout
                     animateGoToFullShade(0);
                 }
             } else {
+                if (onKeyguard() && !mLockscreenDrawer) {
+                    requestAnimationOnViewResize(null);
+                }
                 updateContentHeight();
             }
             notifyHeightChangeListener(mShelf);
@@ -5911,7 +5964,7 @@ public class NotificationStackScrollLayout
             mHeadsUpAppearanceController.onStateChanged();
         }
 
-        setExpandingEnabled(!onKeyguard || mLockscreenDrawer);
+        setExpandingEnabled(!onKeyguard);
         requestChildrenUpdate();
         onUpdateRowStates();
         updateVisibility();
@@ -6427,7 +6480,9 @@ public class NotificationStackScrollLayout
                     .setViewsAffectedBySwipe(null, null, null);
         }
         // Round bottom corners for notification right before shelf.
-        mShelf.updateAppearance();
+        if (!mLockscreenDrawer && mShelf != null) {
+            mShelf.updateAppearance();
+        }
     }
 
     /**
@@ -7382,18 +7437,17 @@ public class NotificationStackScrollLayout
 
         @Override
         public boolean canChildBeExpanded(View v) {
-            return v instanceof ExpandableNotificationRow row
-                    && row.isExpandable()
-                    && !row.areGutsExposed()
-                    && (!mLockscreenDrawer || row.isContentExpandable())
-                    && (mIsExpanded || !row.isPinned());
+            return v instanceof ExpandableNotificationRow
+                    && ((ExpandableNotificationRow) v).isExpandable()
+                    && !((ExpandableNotificationRow) v).areGutsExposed()
+                    && (mIsExpanded || !((ExpandableNotificationRow) v).isPinned());
         }
 
         /* Only ever called as a consequence of an expansion gesture in the shade. */
         @Override
         public void setUserExpandedChild(View v, boolean userExpanded) {
             if (v instanceof ExpandableNotificationRow row) {
-                if (userExpanded && onKeyguard() && !mLockscreenDrawer) {
+                if (userExpanded && onKeyguard()) {
                     // Due to a race when locking the screen while touching, a notification may be
                     // expanded even after we went back to keyguard. An example of this happens if
                     // you click in the empty space while expanding a group.

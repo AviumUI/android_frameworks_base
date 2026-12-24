@@ -250,7 +250,8 @@ class StatusBarNotificationPresenter implements NotificationPresenter, CommandQu
             boolean nowExpanded) {
         mHeadsUpManager.setExpanded(clickedEntry, nowExpanded);
         mPowerInteractor.wakeUpIfDozing("NOTIFICATION_CLICK", PowerManager.WAKE_REASON_GESTURE);
-        handleLockedExpandClick(nowExpanded, clickedEntry.isSensitive().getValue());
+        handleLockedExpandClick(
+                clickedEntry.getRow(), nowExpanded, clickedEntry.isSensitive().getValue());
     }
 
     @Override
@@ -258,10 +259,11 @@ class StatusBarNotificationPresenter implements NotificationPresenter, CommandQu
             boolean nowExpanded) {
         mHeadsUpManager.setExpanded(clickedEntry.getKey(), row, nowExpanded);
         mPowerInteractor.wakeUpIfDozing("NOTIFICATION_CLICK", PowerManager.WAKE_REASON_GESTURE);
-        handleLockedExpandClick(nowExpanded, clickedEntry.isSensitive().getValue());
+        handleLockedExpandClick(row, nowExpanded, clickedEntry.isSensitive().getValue());
     }
 
-    private void handleLockedExpandClick(boolean nowExpanded, boolean isSensitive) {
+    private void handleLockedExpandClick(
+            ExpandableNotificationRow row, boolean nowExpanded, boolean isSensitive) {
         if (!nowExpanded || !isSensitive) {
             return;
         }
@@ -270,7 +272,12 @@ class StatusBarNotificationPresenter implements NotificationPresenter, CommandQu
             // Launch the bouncer to reveal sensitive content without expanding QS.
             mActivityStarter.dismissKeyguardThenExecute(
                     () -> false /* dismissAction */,
-                    () -> mStatusBarStateController.setLeaveOpenOnKeyguardHide(false),
+                    () -> {
+                        mStatusBarStateController.setLeaveOpenOnKeyguardHide(false);
+                        if (row != null) {
+                            row.setUserExpanded(false, /* allowChildExpansion= */ true);
+                        }
+                    },
                     false /* afterKeyguardGone */);
         } else if (isInLockedDownShade()) {
             mStatusBarStateController.setLeaveOpenOnKeyguardHide(true);

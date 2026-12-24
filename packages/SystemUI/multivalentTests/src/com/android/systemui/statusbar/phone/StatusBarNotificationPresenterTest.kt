@@ -314,7 +314,7 @@ class StatusBarNotificationPresenterTest : SysuiTestCase() {
 
             // When the user expands a sensitive Notification
             val entry = createNotificationEntry()
-            createRow(entry)
+            val row = createRow(entry)
             entry.apply { setSensitive(/* sensitive= */ true, /* deviceSensitive= */ true) }
 
             underTest.onExpandClicked(entry, mock(), /* nowExpanded= */ true)
@@ -328,6 +328,7 @@ class StatusBarNotificationPresenterTest : SysuiTestCase() {
             assertThat(kosmos.sysuiStatusBarStateController.leaveOpenOnKeyguardHide()).isTrue()
             cancelCaptor.firstValue.run()
             assertThat(kosmos.sysuiStatusBarStateController.leaveOpenOnKeyguardHide()).isFalse()
+            verify(row).setUserExpanded(false, true)
         }
 
     @Test

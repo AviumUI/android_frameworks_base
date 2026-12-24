@@ -34,10 +34,11 @@ class NotificationTileTransitionTest : SysuiTestCase() {
     @Before
     fun setUp() {
         source = View(context).apply { layout(0, 0, 54, 54) }
-        panel = FrameLayout(context).apply {
-            layout(0, 0, 400, 600)
-            outlineProvider = ViewOutlineProvider.BACKGROUND
-        }
+        panel =
+            FrameLayout(context).apply {
+                layout(0, 0, 400, 600)
+                outlineProvider = ViewOutlineProvider.BACKGROUND
+            }
         card = View(context)
         panel.addView(card)
         transition = NotificationTileTransition(QSExpansionPathInterpolator())
@@ -101,6 +102,21 @@ class NotificationTileTransitionTest : SysuiTestCase() {
         assertEquals(1f, card.alpha, 0f)
         assertEquals(View.VISIBLE, source.visibility)
         assertEquals(1f, source.alpha, 0f)
+        assertEquals(0f, source.translationZ, 0f)
+    }
+
+    @Test
+    fun finishOpen_releasesClipBoundsAndOutlineForFreeResizing() {
+        transition.beginInteraction()
+        transition.setPosition(1f)
+        transition.finishOpen()
+        assertFalse(transition.isRunning)
+        assertFalse(transition.isPrepared)
+        assertNull(panel.clipBounds)
+        assertSame(ViewOutlineProvider.BACKGROUND, panel.outlineProvider)
+        assertEquals(0f, panel.translationX, 0f)
+        assertEquals(0f, panel.translationY, 0f)
+        assertEquals(1f, card.alpha, 0f)
         assertEquals(0f, source.translationZ, 0f)
     }
 }

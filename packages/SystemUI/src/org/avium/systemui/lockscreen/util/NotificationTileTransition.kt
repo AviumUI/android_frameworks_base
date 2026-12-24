@@ -3,9 +3,6 @@
  */
 package org.avium.systemui.lockscreen.util
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.ValueAnimator
 import android.graphics.Outline
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
@@ -14,15 +11,20 @@ import android.graphics.drawable.LayerDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
-import com.android.app.animation.Interpolators
+import androidx.dynamicanimation.animation.DynamicAnimation
+import androidx.dynamicanimation.animation.FloatValueHolder
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable
 import com.android.systemui.qs.QSExpansionPathInterpolator
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** A progress-driven expansion, using the same position paths as QSAnimator. */
-internal class NotificationTileTransition(private val path: QSExpansionPathInterpolator) {
-    private var animator: ValueAnimator? = null
+/** A progress-driven spring morph between the lockscreen notification tile and drawer panel. */
+internal class NotificationTileTransition(
+    @Suppress("UNUSED_PARAMETER") path: QSExpansionPathInterpolator
+) {
+    private var spring: SpringAnimation? = null
+    private var springCancelled = false
     private var source: View? = null
     private var target: ViewGroup? = null
     private var targetOutline: ViewOutlineProvider? = null
@@ -39,6 +41,9 @@ internal class NotificationTileTransition(private val path: QSExpansionPathInter
     private var endRadius = 0f
     var isRunning = false
         private set
+
+    val isPrepared: Boolean
+        get() = source != null && target != null
 
     fun prepare(source: View, target: ViewGroup, startRadius: Float, endRadius: Float) {
         this.startRadius = startRadius
@@ -58,6 +63,8 @@ internal class NotificationTileTransition(private val path: QSExpansionPathInter
         offsetY = (from[1] - to[1]).toFloat()
         sourceWidth = source.width
         sourceHeight = source.height
+        bounds.set(0, 0, target.width, target.height)
+        radius = endRadius
         target.outlineProvider =
             object : ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: Outline) {
@@ -74,72 +81,106 @@ internal class NotificationTileTransition(private val path: QSExpansionPathInter
     fun setPosition(progress: Float) {
         val source = source ?: return
         val target = target ?: return
-        val x = path.xInterpolator.getInterpolation(progress)
-        val y = path.yInterpolator.getInterpolation(progress)
-        // QSAnimator uses its Y path for tile size changes. Share that same curve
-        // between both dimensions so the panel expands together, while translations
-        // continue to follow the individual QS X/Y paths.
-        val size = y
+        val t = progress.coerceIn(0f, 1f)
+        // Track linearly in progress so interactive drags stay 1:1 with the finger while
+        // SpringAnimation supplies natural physical acceleration and deceleration on release/tap.
         bounds.set(
             0,
             0,
-            (sourceWidth + (target.width - sourceWidth) * size).roundToInt(),
-            (sourceHeight + (target.height - sourceHeight) * size).roundToInt(),
+            (sourceWidth + (target.width - sourceWidth) * t).roundToInt(),
+            (sourceHeight + (target.height - sourceHeight) * t).roundToInt(),
         )
-        radius = startRadius + (endRadius - startRadius) * progress
+        radius = startRadius + (endRadius - startRadius) * t
         setCornerRadius(target.background, radius)
         target.clipBounds = bounds
         target.invalidateOutline()
-        target.translationX = offsetX * (1f - x)
-        target.translationY = offsetY * (1f - y)
+        target.translationX = offsetX * (1f - t)
+        target.translationY = offsetY * (1f - t)
         target.alpha = 1f
-        val contentAlpha = ((progress - 0.2f) / 0.6f).coerceIn(0f, 1f)
+        val contentAlpha = ((t - 0.18f) / 0.54f).coerceIn(0f, 1f)
         for (index in 0 until target.childCount) {
             target.getChildAt(index).alpha = contentAlpha
         }
-        source.translationX = sourceTranslationX - offsetX * x
-        source.translationY = sourceTranslationY - offsetY * y
-        source.alpha = (1f - progress / 0.4f).coerceIn(0f, 1f)
+        source.translationX = sourceTranslationX - offsetX * t
+        source.translationY = sourceTranslationY - offsetY * t
+        source.alpha = (1f - t / 0.32f).coerceIn(0f, 1f)
         // Keep the touch target visible even at full progress until the pointer is released.
         // Making it INVISIBLE here would cancel a drag that reaches the endpoint.
         source.visibility = View.VISIBLE
     }
 
-    fun animateTo(from: Float, to: Float, onProgress: (Float) -> Unit, onFinished: () -> Unit) {
+    fun animateTo(
+        from: Float,
+        to: Float,
+        velocityPerSec: Float = 0f,
+        onProgress: (Float) -> Unit,
+        onFinished: () -> Unit,
+    ) {
         cancel()
+        val clampedFrom = from.coerceIn(0f, 1f)
+        val clampedTo = to.coerceIn(0f, 1f)
+        if (clampedFrom == clampedTo) {
+            onProgress(clampedTo)
+            onFinished()
+            return
+        }
         isRunning = true
+        springCancelled = false
+        val opening = clampedTo > clampedFrom
+        val holder = FloatValueHolder(clampedFrom * SPRING_SCALE)
         val settling =
-            ValueAnimator.ofFloat(from, to).apply {
-                // Match the QS panel size/clipping settle animation. Gesture updates
-                // still feed setPosition directly, without temporal interpolation.
-                interpolator = Interpolators.FAST_OUT_SLOW_IN
-                duration = (350L * abs(to - from)).toLong().coerceAtLeast(80L)
-                addUpdateListener { onProgress(it.animatedValue as Float) }
-                addListener(
-                    object : AnimatorListenerAdapter() {
-                        private var cancelled = false
-
-                        override fun onAnimationCancel(animation: Animator) {
-                            cancelled = true
-                        }
-
-                        override fun onAnimationEnd(animation: Animator) {
-                            if (cancelled) return
-                            this@NotificationTileTransition.animator = null
-                            this@NotificationTileTransition.isRunning = false
-                            onFinished()
-                        }
+            SpringAnimation(holder).apply {
+                this.spring =
+                    SpringForce(clampedTo * SPRING_SCALE).apply {
+                        stiffness = if (opening) OPEN_STIFFNESS else CLOSE_STIFFNESS
+                        dampingRatio = if (opening) OPEN_DAMPING else CLOSE_DAMPING
                     }
+                setStartVelocity(
+                    velocityPerSec.coerceIn(-MAX_VELOCITY, MAX_VELOCITY) * SPRING_SCALE
                 )
+                minimumVisibleChange = 1f
+                addUpdateListener { _, value, _ ->
+                    onProgress((value / SPRING_SCALE).coerceIn(0f, 1f))
+                }
+                addEndListener { _: DynamicAnimation<*>, canceled: Boolean, _: Float, _: Float ->
+                    if (canceled || springCancelled) return@addEndListener
+                    this@NotificationTileTransition.spring = null
+                    this@NotificationTileTransition.isRunning = false
+                    onFinished()
+                }
             }
-        animator = settling
+        spring = settling
         settling.start()
     }
 
     fun cancel() {
-        animator?.cancel()
-        animator = null
+        springCancelled = true
+        spring?.cancel()
+        spring = null
         isRunning = false
+    }
+
+    /** Release clip/outline overrides once the drawer settles open so inner cards resize freely. */
+    fun finishOpen() {
+        cancel()
+        source?.apply {
+            translationX = sourceTranslationX
+            translationY = sourceTranslationY
+            translationZ = sourceTranslationZ
+            alpha = 1f
+        }
+        target?.apply {
+            translationX = 0f
+            translationY = 0f
+            clipBounds = null
+            outlineProvider = targetOutline
+            setCornerRadius(background, endRadius)
+            alpha = 1f
+            for (index in 0 until childCount) getChildAt(index).alpha = 1f
+        }
+        source = null
+        target = null
+        targetOutline = null
     }
 
     private fun setCornerRadius(drawable: Drawable?, radius: Float) {
@@ -173,5 +214,14 @@ internal class NotificationTileTransition(private val path: QSExpansionPathInter
         source = null
         target = null
         targetOutline = null
+    }
+
+    private companion object {
+        const val SPRING_SCALE = 1000f
+        const val OPEN_STIFFNESS = 420f
+        const val OPEN_DAMPING = 0.90f
+        const val CLOSE_STIFFNESS = 480f
+        const val CLOSE_DAMPING = 0.96f
+        const val MAX_VELOCITY = 8f
     }
 }

@@ -491,8 +491,9 @@ constructor(
                     view is ExpandableNotificationRow &&
                         (canPeek ||
                             view.isPromotedOngoing ||
-                                (view.isBundle && view.isGroupExpanded) ||
-                                    (SceneContainerFlag.isEnabled && view.isUserLocked))
+                            view.isUserExpanded ||
+                            view.isGroupExpanded ||
+                            (SceneContainerFlag.isEnabled && view.isUserLocked))
                 ) {
                     height
                 } else {

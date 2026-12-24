@@ -1003,17 +1003,42 @@ public class ExpandableNotificationRowTest extends SysuiTestCase {
         // GIVEN
         final ExpandableNotificationRow row = mKosmos.createRow();
         row.setOnKeyguard(true);
-        row.setUserExpanded(true);
+        row.setSystemExpanded(true);
 
         // THEN
         assertThat(row.isExpanded(/*allowOnKeyguard =*/ true)).isTrue();
     }
+
     @Test
     public void isExpanded_onKeyguard_notAllowOnKeyguardNotExpanded() throws Exception {
         // GIVEN
         final ExpandableNotificationRow row = mKosmos.createRow();
         row.setOnKeyguard(true);
+        row.setSystemExpanded(true);
+
+        // THEN
+        assertThat(row.isExpanded(/*allowOnKeyguard =*/ false)).isFalse();
+    }
+
+    @Test
+    public void isExpanded_onKeyguard_userExpandedExpanded() throws Exception {
+        // GIVEN
+        final ExpandableNotificationRow row = mKosmos.createRow();
+        row.setOnKeyguard(true);
         row.setUserExpanded(true);
+
+        // THEN
+        assertThat(row.isExpanded(/*allowOnKeyguard =*/ false)).isTrue();
+    }
+
+    @Test
+    public void isExpanded_onKeyguard_userExpandedSensitiveNotExpanded() throws Exception {
+        // GIVEN
+        final ExpandableNotificationRow row = mKosmos.createRow();
+        row.setOnKeyguard(true);
+        row.setUserExpanded(true);
+        row.setSensitive(/* sensitive= */ true, /* hideSensitive= */ true);
+        row.setHideSensitiveForIntrinsicHeight(/* hideSensitive= */ true);
 
         // THEN
         assertThat(row.isExpanded(/*allowOnKeyguard =*/ false)).isFalse();

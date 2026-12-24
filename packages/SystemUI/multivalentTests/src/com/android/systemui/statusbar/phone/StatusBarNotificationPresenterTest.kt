@@ -72,9 +72,11 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -301,7 +303,7 @@ class StatusBarNotificationPresenterTest : SysuiTestCase() {
     @Test
     @EnableSceneContainer
     @DisableFlags(NotificationBundleUi.FLAG_NAME)
-    fun testExpandSensitiveNotification_onLockScreen_opensShade() =
+    fun testExpandSensitiveNotification_onLockScreen_showsBouncerWithoutExpandingShade() =
         kosmos.runTest {
             // Given we are on the keyguard
             kosmos.sysuiStatusBarStateController.state = StatusBarState.KEYGUARD
@@ -312,21 +314,26 @@ class StatusBarNotificationPresenterTest : SysuiTestCase() {
 
             // When the user expands a sensitive Notification
             val entry = createNotificationEntry()
-            val row = createRow(entry)
+            createRow(entry)
             entry.apply { setSensitive(/* sensitive= */ true, /* deviceSensitive= */ true) }
 
             underTest.onExpandClicked(entry, mock(), /* nowExpanded= */ true)
 
-            // Then we open the locked shade
-            verify(kosmos.lockscreenShadeTransitionController)
-                // Explicit parameters to avoid issues with Kotlin default arguments in Mockito
-                .goToLockedShade(row, true)
+            // Then we show the bouncer directly without forcing locked shade / QS expansion
+            verify(kosmos.lockscreenShadeTransitionController, never())
+                .goToLockedShade(anyOrNull(), any())
+            val cancelCaptor = argumentCaptor<Runnable>()
+            verify(kosmos.activityStarter)
+                .dismissKeyguardThenExecute(any(), cancelCaptor.capture(), eq(false))
+            assertThat(kosmos.sysuiStatusBarStateController.leaveOpenOnKeyguardHide()).isTrue()
+            cancelCaptor.firstValue.run()
+            assertThat(kosmos.sysuiStatusBarStateController.leaveOpenOnKeyguardHide()).isFalse()
         }
 
     @Test
     @EnableSceneContainer
     @EnableFlags(NotificationBundleUi.FLAG_NAME)
-    fun testExpandSensitiveNotification_onLockScreen_opensShade_entryAdapter() =
+    fun testExpandSensitiveNotification_onLockScreen_showsBouncerWithoutExpandingShade_entryAdapter() =
         kosmos.runTest {
             // Given we are on the keyguard
             kosmos.sysuiStatusBarStateController.state = StatusBarState.KEYGUARD
@@ -342,10 +349,60 @@ class StatusBarNotificationPresenterTest : SysuiTestCase() {
 
             underTest.onExpandClicked(row, row.entryAdapter, /* nowExpanded= */ true)
 
-            // Then we open the locked shade
-            verify(kosmos.lockscreenShadeTransitionController)
-                // Explicit parameters to avoid issues with Kotlin default arguments in Mockito
-                .goToLockedShade(row, true)
+            // Then we show the bouncer directly without forcing locked shade / QS expansion
+            verify(kosmos.lockscreenShadeTransitionController, never())
+                .goToLockedShade(anyOrNull(), any())
+            verify(kosmos.activityStarter).dismissKeyguardThenExecute(any(), any(), eq(false))
+        }
+
+    @Test
+    @EnableSceneContainer
+    @DisableFlags(NotificationBundleUi.FLAG_NAME)
+    fun testExpandNonSensitiveNotification_onLockScreen_expandsInPlaceWithoutOpeningShade() =
+        kosmos.runTest {
+            // Given we are on the keyguard
+            kosmos.sysuiStatusBarStateController.state = StatusBarState.KEYGUARD
+            kosmos.fakeAuthenticationRepository.setAuthenticationMethod(
+                AuthenticationMethodModel.Pin
+            )
+
+            // When the user expands a non-sensitive Notification
+            val entry = createNotificationEntry()
+            createRow(entry)
+            entry.apply { setSensitive(/* sensitive= */ false, /* deviceSensitive= */ false) }
+
+            underTest.onExpandClicked(entry, mock(), /* nowExpanded= */ true)
+
+            // Then neither the locked shade nor the bouncer is triggered
+            verify(kosmos.lockscreenShadeTransitionController, never())
+                .goToLockedShade(anyOrNull(), any())
+            verify(kosmos.activityStarter, never())
+                .dismissKeyguardThenExecute(anyOrNull(), anyOrNull(), any())
+        }
+
+    @Test
+    @EnableSceneContainer
+    @EnableFlags(NotificationBundleUi.FLAG_NAME)
+    fun testExpandNonSensitiveNotification_onLockScreen_expandsInPlace_entryAdapter() =
+        kosmos.runTest {
+            // Given we are on the keyguard
+            kosmos.sysuiStatusBarStateController.state = StatusBarState.KEYGUARD
+            kosmos.fakeAuthenticationRepository.setAuthenticationMethod(
+                AuthenticationMethodModel.Pin
+            )
+
+            // When the user expands a non-sensitive Notification
+            val entry = createNotificationEntry()
+            val row = createRow(entry)
+            entry.setSensitive(/* sensitive= */ false, /* deviceSensitive= */ false)
+
+            underTest.onExpandClicked(row, row.entryAdapter, /* nowExpanded= */ true)
+
+            // Then neither the locked shade nor the bouncer is triggered
+            verify(kosmos.lockscreenShadeTransitionController, never())
+                .goToLockedShade(anyOrNull(), any())
+            verify(kosmos.activityStarter, never())
+                .dismissKeyguardThenExecute(anyOrNull(), anyOrNull(), any())
         }
 
     @Test

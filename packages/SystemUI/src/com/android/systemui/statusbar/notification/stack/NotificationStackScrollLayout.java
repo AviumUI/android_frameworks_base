@@ -319,6 +319,7 @@ public class NotificationStackScrollLayout
         }
         mLockscreenDrawer = enabled;
         if (!enabled) mLockscreenDrawerShowing = false;
+        setExpandingEnabled(!onKeyguard() || mLockscreenDrawer);
         updateTopPadding(mRequestedDrawerTopPadding, false);
         setExpandedHeight(mRequestedDrawerExpandedHeight);
         setMaxDisplayedNotifications(mRequestedDrawerMaxNotifications);
@@ -5910,7 +5911,7 @@ public class NotificationStackScrollLayout
             mHeadsUpAppearanceController.onStateChanged();
         }
 
-        setExpandingEnabled(!onKeyguard);
+        setExpandingEnabled(!onKeyguard || mLockscreenDrawer);
         requestChildrenUpdate();
         onUpdateRowStates();
         updateVisibility();
@@ -7381,17 +7382,18 @@ public class NotificationStackScrollLayout
 
         @Override
         public boolean canChildBeExpanded(View v) {
-            return v instanceof ExpandableNotificationRow
-                    && ((ExpandableNotificationRow) v).isExpandable()
-                    && !((ExpandableNotificationRow) v).areGutsExposed()
-                    && (mIsExpanded || !((ExpandableNotificationRow) v).isPinned());
+            return v instanceof ExpandableNotificationRow row
+                    && row.isExpandable()
+                    && !row.areGutsExposed()
+                    && (!mLockscreenDrawer || row.isContentExpandable())
+                    && (mIsExpanded || !row.isPinned());
         }
 
         /* Only ever called as a consequence of an expansion gesture in the shade. */
         @Override
         public void setUserExpandedChild(View v, boolean userExpanded) {
             if (v instanceof ExpandableNotificationRow row) {
-                if (userExpanded && onKeyguard()) {
+                if (userExpanded && onKeyguard() && !mLockscreenDrawer) {
                     // Due to a race when locking the screen while touching, a notification may be
                     // expanded even after we went back to keyguard. An example of this happens if
                     // you click in the empty space while expanding a group.

@@ -3529,10 +3529,11 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
             return isPromotedNotificationExpanded(allowOnKeyguard);
         }
 
-        return (!shouldShowPublic()) && (!mOnKeyguard || allowOnKeyguard)
-                && (!hasUserChangedExpansion()
-                && (isSystemExpanded() || isSystemChildExpanded())
-                || isUserExpanded());
+        return (!shouldShowPublic())
+                && (isUserExpanded()
+                        || ((!mOnKeyguard || allowOnKeyguard)
+                                && !hasUserChangedExpansion()
+                                && (isSystemExpanded() || isSystemChildExpanded())));
     }
 
     private boolean isSystemChildExpanded() {

@@ -356,6 +356,7 @@ public class NotificationStackScrollLayoutController implements Dumpable {
                     mView.setStatusBarState(mBarState);
                     if (newState == KEYGUARD) {
                         mGroupExpansionManager.collapseGroups();
+                        mNotificationsController.resetUserExpandedStates();
                     }
                 }
 

@@ -42,6 +42,8 @@ import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.policy.SystemBarUtils;
 import com.android.systemui.animation.ShadeInterpolation;
 import com.android.systemui.dump.util.DumpUtilsKt;
+import com.android.systemui.qs.panels.ui.compose.AviumNotificationPolicy;
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.notification.shared.DualShadePinnedHunFix;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
@@ -220,7 +222,14 @@ public class NotificationShelf extends ActivatableNotificationView {
                     && !ambientState.isShadeExpanded()
                 : false;
 
-        if (mShowNotificationShelf && lastView != null) {
+        AviumNotificationPolicy aviumPolicy = AviumShadeHooks.getNotificationPolicy();
+        boolean disableShelfInShade = aviumPolicy != null
+                && aviumPolicy.shouldDisableNotificationShelf(
+                        ambientState.isShadeExpanded(),
+                        ambientState.isOnKeyguard() || ambientState.isShowingStackOnLockscreen(),
+                        ambientState.isDozing(),
+                        ambientState.isPulsing());
+        if (mShowNotificationShelf && lastView != null && !disableShelfInShade) {
             ExpandableViewState lastViewState = lastView.getViewState();
             viewState.copyFrom(lastViewState);
 
@@ -479,6 +488,31 @@ public class NotificationShelf extends ActivatableNotificationView {
     public void updateAppearance() {
         // If the shelf should not be shown, then there is no need to update anything.
         if (!mShowNotificationShelf) {
+            return;
+        }
+        AviumNotificationPolicy aviumPolicy = AviumShadeHooks.getNotificationPolicy();
+        if (aviumPolicy != null && mAmbientState != null
+                && aviumPolicy.shouldDisableNotificationShelf(
+                        mAmbientState.isShadeExpanded(),
+                        mAmbientState.isOnKeyguard() || mAmbientState.isShowingStackOnLockscreen(),
+                        mAmbientState.isDozing(),
+                        mAmbientState.isPulsing())) {
+            for (int i = 0; i < getHostLayoutChildCount(); i++) {
+                ExpandableView child = getHostLayoutChildAt(i);
+                if (child != null && child.needsClippingToShelf()) {
+                    child.setClipBottomAmount(0);
+                    child.setInShelf(false);
+                    if (child instanceof ActivatableNotificationView anv) {
+                        anv.requestTopRoundness(0f, SHELF_SCROLL, /* animate = */ false);
+                        anv.requestBottomRoundness(0f, SHELF_SCROLL, /* animate = */ false);
+                    }
+                    if (child instanceof ExpandableNotificationRow row) {
+                        row.setOverrideTintColor(NO_COLOR, 0 /* overrideAmount */);
+                        row.setAboveShelf(false);
+                    }
+                }
+            }
+            setVisibility(View.INVISIBLE);
             return;
         }
         mShelfIcons.resetViewStates();

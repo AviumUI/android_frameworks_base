@@ -16,17 +16,80 @@
 
 package com.android.systemui.scene.ui.composable.transitions
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.unit.dp
+import com.android.compose.animation.scene.FixedDistance
 import com.android.compose.animation.scene.TransitionBuilder
 import com.android.compose.animation.scene.reveal.ContainerRevealHaptics
 import com.android.mechanics.behavior.VerticalExpandContainerSpec
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementKeys
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks
 
 fun TransitionBuilder.lockscreenToQuickSettingsOverlayTransition(
     durationScale: Double = 1.0,
     shadeExpansionMotion: VerticalExpandContainerSpec,
     revealHaptics: ContainerRevealHaptics,
     hideLockscreenContents: Boolean,
+    isClosingToLockscreen: Boolean = false,
 ) {
+    if (AviumShadeHooks.provider != null && !shadeExpansionMotion.isFloating) {
+        toQuickSettingsShadeTransition(
+            durationScale = durationScale,
+            shadeExpansionMotion = shadeExpansionMotion,
+            revealHaptics = revealHaptics,
+        )
+        if (isClosingToLockscreen) {
+            distance = FixedDistance(460.dp)
+            minHideDurationMillis = 480L
+            spec =
+                tween(
+                    durationMillis = (480 * durationScale).toInt().coerceAtLeast(240),
+                    easing = LinearEasing,
+                )
+            if (hideLockscreenContents) {
+                fractionRange(start = 0.02f, end = 0.30f, easing = FastOutSlowInEasing) {
+                    fade(LockscreenElementKeys.Root)
+                    scaleDraw(LockscreenElementKeys.Root, scaleX = 0.94f, scaleY = 0.94f)
+                    translate(LockscreenElementKeys.Root, y = (-22).dp)
+                }
+                fractionRange(start = 0.04f, end = 0.28f, easing = FastOutSlowInEasing) {
+                    fade(LockscreenElementKeys.StatusBar)
+                }
+                fade(LockscreenElementKeys.BehindScrim)
+            } else {
+                fractionRange(start = 0.04f, end = 0.28f, easing = FastOutSlowInEasing) {
+                    fade(LockscreenElementKeys.StatusBar)
+                }
+            }
+        } else {
+            spec =
+                tween(
+                    durationMillis = (360 * durationScale).toInt().coerceAtLeast(200),
+                    easing = FastOutSlowInEasing,
+                )
+            if (hideLockscreenContents) {
+                fractionRange(start = 0.00f, end = 0.24f, easing = FastOutSlowInEasing) {
+                    fade(LockscreenElementKeys.Root)
+                }
+                fractionRange(start = 0.00f, end = 0.28f, easing = FastOutSlowInEasing) {
+                    scaleDraw(LockscreenElementKeys.Root, scaleX = 0.94f, scaleY = 0.94f)
+                    translate(LockscreenElementKeys.Root, y = (-22).dp)
+                }
+                fractionRange(start = 0.06f, end = 0.26f, easing = FastOutSlowInEasing) {
+                    fade(LockscreenElementKeys.StatusBar)
+                }
+                fade(LockscreenElementKeys.BehindScrim)
+            } else {
+                fractionRange(start = 0.06f, end = 0.26f, easing = FastOutSlowInEasing) {
+                    fade(LockscreenElementKeys.StatusBar)
+                }
+            }
+        }
+        return
+    }
+
     if (hideLockscreenContents) {
         lockscreenFadeOutTransition(durationScale = durationScale)
     } else {

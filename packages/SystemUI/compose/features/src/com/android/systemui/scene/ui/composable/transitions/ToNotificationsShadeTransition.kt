@@ -28,6 +28,7 @@ import com.android.systemui.media.remedia.ui.compose.Media
 import com.android.systemui.notifications.ui.composable.Notifications
 import com.android.systemui.notifications.ui.composable.NotificationsShade
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementKeys
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks
 import com.android.systemui.shade.ui.composable.OverlayScrim
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -66,10 +67,10 @@ fun TransitionBuilder.toNotificationsShadeTransition(
     //   springs clear smoothly without snapping on fast upward flicks.
     // - No floating rounded panel verticalContainerReveal clip or competing OverlayScrim fade.
     distance = FixedDistance(300.dp)
-    minHideDurationMillis = 440L
+    minHideDurationMillis = 420L
     spec =
         tween(
-            durationMillis = (360 * durationScale).toInt().coerceAtLeast(180),
+            durationMillis = (340 * durationScale).toInt().coerceAtLeast(180),
             easing = FastOutSlowInEasing,
         )
 
@@ -78,13 +79,17 @@ fun TransitionBuilder.toNotificationsShadeTransition(
     sharedElement(Notifications.Elements.StackPlaceholder, enabled = enableSharedElements)
     sharedElement(Notifications.Elements.HeadsUpPlaceholder, enabled = enableSharedElements)
 
-    fractionRange(start = .1f, end = 0.28f) { fade(NotificationsShade.Elements.StatusBar) }
-    fractionRange(start = .18f, end = 0.42f) { fade(LockscreenElementKeys.Clock.Small) }
-    fractionRange(start = .20f, end = 0.50f) {
-        fade(LockscreenElementKeys.MediaCarousel)
-        fade(Media.Elements.MediaCarousel)
-        fade(Notifications.Elements.StackPlaceholder)
-        fade(Notifications.Elements.EmptyShadeContent)
+    // When AviumShade is present, per-row 120Hz waterfall physics owns opacity, scale, and
+    // staggered vertical glide for the full-bleed Notification Shade (matching Control Center).
+    if (AviumShadeHooks.provider == null) {
+        fractionRange(start = .1f, end = 0.28f) { fade(NotificationsShade.Elements.StatusBar) }
+        fractionRange(start = .18f, end = 0.42f) { fade(LockscreenElementKeys.Clock.Small) }
+        fractionRange(start = .20f, end = 0.50f) {
+            fade(LockscreenElementKeys.MediaCarousel)
+            fade(Media.Elements.MediaCarousel)
+            fade(Notifications.Elements.StackPlaceholder)
+            fade(Notifications.Elements.EmptyShadeContent)
+        }
     }
 }
 
@@ -97,12 +102,14 @@ fun TransitionBuilder.toNotificationsShadeTransition(durationScale: Double = 1.0
             easing = FastOutSlowInEasing,
         )
     sharedElement(Notifications.Elements.StackPlaceholder, enabled = true)
-    fade(NotificationsShade.Elements.StatusBar)
-    fade(LockscreenElementKeys.Clock.Small)
-    fade(Notifications.Elements.StackPlaceholder)
-    fade(Notifications.Elements.EmptyShadeContent)
-    fade(LockscreenElementKeys.MediaCarousel)
-    fade(Media.Elements.MediaCarousel)
+    if (AviumShadeHooks.provider == null) {
+        fade(NotificationsShade.Elements.StatusBar)
+        fade(LockscreenElementKeys.Clock.Small)
+        fade(Notifications.Elements.StackPlaceholder)
+        fade(Notifications.Elements.EmptyShadeContent)
+        fade(LockscreenElementKeys.MediaCarousel)
+        fade(Media.Elements.MediaCarousel)
+    }
 }
 
 private val DefaultFadeDuration = 440.milliseconds

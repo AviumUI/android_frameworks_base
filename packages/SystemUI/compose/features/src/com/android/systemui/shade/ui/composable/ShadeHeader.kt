@@ -696,42 +696,46 @@ fun ContentScope.QuickSettingsEditorialHeader(
     modifier: Modifier = Modifier,
 ) {
     val onSurface = MaterialTheme.colorScheme.onSurface
+    val carrierSlot: @Composable () -> Unit = {
+        Box(modifier = Modifier.element(headerElement)) {
+            ShadeCarrierGroup(viewModel = viewModel, compact = true)
+        }
+    }
+    val statusIconsSlot: @Composable () -> Unit = {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.End,
+            modifier = Modifier.element(statusBarElement),
+        ) {
+            val paddingEnd = with(LocalDensity.current) { 3.sp.toDp() }
+            StatusIcons(
+                viewModel = viewModel,
+                systemStatusIconBlocklistInteractor =
+                    viewModel.emptySystemStatusIconBlocklistInteractor,
+                useExpandedFormat = false,
+                modifier = Modifier.padding(end = paddingEnd),
+                foregroundColor = onSurface.toArgb(),
+                backgroundColor = Color.Transparent.toArgb(),
+            )
+            BatteryInfo(
+                viewModel = viewModel,
+                showIcon = true,
+                useExpandedFormat = false,
+                textColor = onSurface,
+                chipHighlightModel = null,
+            )
+        }
+    }
     val statusRow: @Composable () -> Unit = {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier =
-                    Modifier.weight(1f, fill = false).padding(end = 12.dp).element(headerElement)
-            ) {
-                ShadeCarrierGroup(viewModel = viewModel, compact = true)
+            Box(modifier = Modifier.weight(1f, fill = false).padding(end = 12.dp)) {
+                carrierSlot()
             }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.End,
-                modifier = Modifier.element(statusBarElement),
-            ) {
-                val paddingEnd = with(LocalDensity.current) { 3.sp.toDp() }
-                StatusIcons(
-                    viewModel = viewModel,
-                    systemStatusIconBlocklistInteractor =
-                        viewModel.emptySystemStatusIconBlocklistInteractor,
-                    useExpandedFormat = false,
-                    modifier = Modifier.padding(end = paddingEnd),
-                    foregroundColor = onSurface.toArgb(),
-                    backgroundColor = Color.Transparent.toArgb(),
-                )
-                BatteryInfo(
-                    viewModel = viewModel,
-                    showIcon = true,
-                    useExpandedFormat = false,
-                    textColor = onSurface,
-                    chipHighlightModel = null,
-                )
-            }
+            statusIconsSlot()
         }
     }
 
@@ -741,6 +745,8 @@ fun ContentScope.QuickSettingsEditorialHeader(
             actions = actions,
             statusRow = statusRow,
             modifier = modifier,
+            carrier = carrierSlot,
+            statusIcons = statusIconsSlot,
         )
     } else {
         Column(
@@ -751,6 +757,79 @@ fun ContentScope.QuickSettingsEditorialHeader(
             statusRow()
         }
     }
+}
+
+/**
+ * Thin SPI bridge for the full-bleed Notification Shade editorial header:
+ * forwards native carrier and status icon/battery slots into `AviumShade`.
+ */
+@Composable
+fun NotificationsEditorialHeaderContent(
+    viewModel: ShadeHeaderViewModel,
+    contentKey: com.android.compose.animation.scene.ContentKey,
+    layoutState: com.android.compose.animation.scene.SceneTransitionLayoutState,
+    onClockClicked: () -> Unit,
+    statusBarModifier: Modifier = Modifier,
+    modifier: Modifier = Modifier,
+) {
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val carrierSlot: @Composable () -> Unit = {
+        ShadeCarrierGroup(viewModel = viewModel, compact = true)
+    }
+    val statusIconsSlot: @Composable () -> Unit = {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.End,
+            modifier = statusBarModifier,
+        ) {
+            val paddingEnd = with(LocalDensity.current) { 3.sp.toDp() }
+            StatusIconsContent(
+                contentKey = contentKey,
+                layoutState = layoutState,
+                viewModel = viewModel,
+                systemStatusIconBlocklistInteractor =
+                    viewModel.emptySystemStatusIconBlocklistInteractor,
+                useExpandedFormat = false,
+                modifier = Modifier.padding(end = paddingEnd),
+                foregroundColor = onSurface.toArgb(),
+                backgroundColor = Color.Transparent.toArgb(),
+            )
+            BatteryInfo(
+                viewModel = viewModel,
+                showIcon = true,
+                useExpandedFormat = false,
+                textColor = onSurface,
+                chipHighlightModel = null,
+            )
+        }
+    }
+
+    val shadeProvider = AviumShadeHooks.provider
+    if (shadeProvider != null) {
+        shadeProvider.RenderNotificationShadeHeader(
+            carrier = carrierSlot,
+            statusIcons = statusIconsSlot,
+            onClockClicked = onClockClicked,
+            modifier = modifier,
+        )
+    }
+}
+
+@Composable
+fun ContentScope.NotificationsEditorialHeader(
+    viewModel: ShadeHeaderViewModel,
+    statusBarElement: ElementKey,
+    onClockClicked: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    NotificationsEditorialHeaderContent(
+        viewModel = viewModel,
+        contentKey = contentKey,
+        layoutState = layoutState,
+        onClockClicked = onClockClicked,
+        statusBarModifier = Modifier.element(statusBarElement),
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -1164,6 +1243,29 @@ private fun ShadeCarrierGroupKairos(
 
 @Composable
 private fun ContentScope.StatusIcons(
+    viewModel: ShadeHeaderViewModel,
+    systemStatusIconBlocklistInteractor: SystemStatusIconBlocklistInteractor,
+    useExpandedFormat: Boolean,
+    @ColorInt foregroundColor: Int,
+    @ColorInt backgroundColor: Int,
+    modifier: Modifier = Modifier,
+) {
+    StatusIconsContent(
+        contentKey = contentKey,
+        layoutState = layoutState,
+        viewModel = viewModel,
+        systemStatusIconBlocklistInteractor = systemStatusIconBlocklistInteractor,
+        useExpandedFormat = useExpandedFormat,
+        foregroundColor = foregroundColor,
+        backgroundColor = backgroundColor,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun StatusIconsContent(
+    contentKey: com.android.compose.animation.scene.ContentKey,
+    layoutState: com.android.compose.animation.scene.SceneTransitionLayoutState,
     viewModel: ShadeHeaderViewModel,
     systemStatusIconBlocklistInteractor: SystemStatusIconBlocklistInteractor,
     useExpandedFormat: Boolean,

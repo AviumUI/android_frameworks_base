@@ -73,6 +73,7 @@ fun Tooltip(
     val caretHeightPx = with(density) { 7.dp.toPx() }
     val caretEdgeInsetPx = with(density) { 8.dp.toPx() }
     val caretPathState = remember { mutableStateOf<Path?>(null) }
+    val lastCaretGeom = remember { floatArrayOf(Float.NaN, Float.NaN, Float.NaN) }
 
     val tooltipActive = enabled && text.isNotBlank()
 
@@ -129,21 +130,32 @@ fun Tooltip(
                                             .coerceAtLeast(tooltipW / 2f)
                                     val caretX = (anchorMidX - tooltipPos.x).coerceIn(minX, maxX)
                                     val isBelow = tooltipPos.y > anchorPos.y
-                                    val path =
-                                        Path().apply {
-                                            if (isBelow) {
-                                                moveTo(caretX - caretWidthPx / 2f, 0f)
-                                                lineTo(caretX + caretWidthPx / 2f, 0f)
-                                                lineTo(caretX, -caretHeightPx)
-                                                close()
-                                            } else {
-                                                moveTo(caretX - caretWidthPx / 2f, tooltipH)
-                                                lineTo(caretX + caretWidthPx / 2f, tooltipH)
-                                                lineTo(caretX, tooltipH + caretHeightPx)
-                                                close()
+                                    val prevPath = caretPathState.value
+                                    val needsRebuild =
+                                        prevPath == null ||
+                                            kotlin.math.abs(caretX - lastCaretGeom[0]) > 0.5f ||
+                                            kotlin.math.abs(tooltipH - lastCaretGeom[1]) > 0.5f ||
+                                            (if (isBelow) 1f else 0f) != lastCaretGeom[2]
+                                    if (needsRebuild) {
+                                        lastCaretGeom[0] = caretX
+                                        lastCaretGeom[1] = tooltipH
+                                        lastCaretGeom[2] = if (isBelow) 1f else 0f
+                                        val path =
+                                            Path().apply {
+                                                if (isBelow) {
+                                                    moveTo(caretX - caretWidthPx / 2f, 0f)
+                                                    lineTo(caretX + caretWidthPx / 2f, 0f)
+                                                    lineTo(caretX, -caretHeightPx)
+                                                    close()
+                                                } else {
+                                                    moveTo(caretX - caretWidthPx / 2f, tooltipH)
+                                                    lineTo(caretX + caretWidthPx / 2f, tooltipH)
+                                                    lineTo(caretX, tooltipH + caretHeightPx)
+                                                    close()
+                                                }
                                             }
-                                        }
-                                    caretPathState.value = path
+                                        caretPathState.value = path
+                                    }
                                 }
                             }
                             .drawWithContent {

@@ -246,6 +246,8 @@ internal class SwipeAnimation<T : ContentKey>(
     private val velocityThresholdPx = with(density) { velocityThreshold.toPx() }
 
     private var isReversed: Boolean = false
+    private var hideThresholdCrossedNanos: Long = 0L
+    private var showThresholdCrossed: Boolean = false
 
     private val gestureTransformation: MotionValue?
 
@@ -320,7 +322,28 @@ internal class SwipeAnimation<T : ContentKey>(
                     else -> effectiveDragOffset
                 }
 
-            return computeProgress(offset)
+            val p = computeProgress(offset)
+            val currentTransition = contentTransition
+            val isHideOverlay =
+                currentTransition is TransitionState.Transition.ShowOrHideOverlay &&
+                    currentTransition.fromContent == currentTransition.overlay
+            val isShowOverlay =
+                currentTransition is TransitionState.Transition.ShowOrHideOverlay &&
+                    currentTransition.toContent == currentTransition.overlay
+            if (animatable == null && !isInPreviewStage) {
+                if (isHideOverlay) {
+                    if (p >= 0.24f) {
+                        if (hideThresholdCrossedNanos == 0L) {
+                            hideThresholdCrossedNanos = System.nanoTime()
+                        }
+                    } else if (hideThresholdCrossedNanos != 0L) {
+                        hideThresholdCrossedNanos = 0L
+                    }
+                } else if (isShowOverlay && p >= 0.24f) {
+                    showThresholdCrossed = true
+                }
+            }
+            return p
         }
 
     private fun computeProgress(offset: Float): Float {
@@ -474,10 +497,17 @@ internal class SwipeAnimation<T : ContentKey>(
         check(isAnimatingOffset())
 
         val transition = contentTransition
+        val isCancelShortShow =
+            transition is TransitionState.Transition.ShowOrHideOverlay &&
+                transition.toContent == transition.overlay &&
+                targetContent != transition.overlay &&
+                !showThresholdCrossed &&
+                progress < 0.24f
         val minCloseMs =
             if (
                 transition is TransitionState.Transition.ShowOrHideOverlay &&
-                    targetContent != transition.overlay
+                    targetContent != transition.overlay &&
+                    !isCancelShortShow
             ) {
                 transition.transformationSpec.minHideDurationMillis
             } else {
@@ -485,7 +515,13 @@ internal class SwipeAnimation<T : ContentKey>(
             }
         val velocityConsumed = CompletableDeferred<Float>()
         offsetAnimationRunnable.complete {
-            val animStartNanos = if (minCloseMs > 0L) System.nanoTime() else 0L
+            val animStartNanos =
+                if (minCloseMs > 0L) {
+                    val triggered = hideThresholdCrossedNanos
+                    if (triggered > 0L) triggered else System.nanoTime()
+                } else {
+                    0L
+                }
             val animationResult =
                 if (DynamicFlingSpringFlag.isEnabled) {
                     if (spec != null) {

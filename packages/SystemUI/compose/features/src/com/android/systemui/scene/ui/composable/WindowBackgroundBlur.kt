@@ -45,6 +45,16 @@ fun WindowBackgroundBlur(
                 spring(stiffness = Spring.StiffnessLow, dampingRatio = Spring.DampingRatioNoBouncy),
         )
 
+    if (
+        (isLockscreenBlurEnabled() || isLockscreenBlurForNotificationsEnabled()) &&
+            lockscreenBlurThrottling()
+    ) {
+        val shouldThrottleBlur by remember {
+            derivedStateOf { viewModel.shouldThrottleBlur(layoutState.transitionState) }
+        }
+        ObserveReads { viewModel.requestBlurThrottling(shouldThrottleBlur) }
+    }
+
     val shadeProvider = AviumShadeHooks.provider
     if (shadeProvider != null) {
         shadeProvider.RenderDualShadeWindowBlur(
@@ -75,13 +85,5 @@ fun WindowBackgroundBlur(
         )
     }
 
-    if (
-        (isLockscreenBlurEnabled() || isLockscreenBlurForNotificationsEnabled()) &&
-            lockscreenBlurThrottling()
-    ) {
-        val shouldThrottleBlur by remember {
-            derivedStateOf { viewModel.shouldThrottleBlur(layoutState.transitionState) }
-        }
-        ObserveReads { viewModel.requestBlurThrottling(shouldThrottleBlur) }
-    }
+    // lockscreenBlurThrottling already applied above for both stock and Avium dual-shade paths.
 }

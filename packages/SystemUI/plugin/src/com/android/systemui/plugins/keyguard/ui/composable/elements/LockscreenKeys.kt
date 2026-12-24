@@ -16,8 +16,12 @@
 
 package com.android.systemui.plugins.keyguard.ui.composable.elements
 
+import com.android.compose.animation.scene.ContentKey
 import com.android.compose.animation.scene.DefaultElementContentPicker
 import com.android.compose.animation.scene.ElementKey
+import com.android.compose.animation.scene.StaticElementContentPicker
+import com.android.compose.animation.scene.content.state.TransitionState
+import com.android.compose.animation.scene.util.ImmutableArraySet
 import com.android.compose.animation.scene.MovableElementKey
 import com.android.compose.animation.scene.OverlayKey
 import com.android.compose.animation.scene.SceneKey
@@ -70,16 +74,63 @@ object LockscreenElementKeys {
             nestedInContents = nestedInLockscreen,
         )
 
-    val SmallClockContentPicker =
-        DefaultElementContentPicker(
-            contents =
+    @Volatile var keepSmallClockOnLockscreenDuringShadeTransition: Boolean = false
+
+    val SmallClockContentPicker: StaticElementContentPicker =
+        object : StaticElementContentPicker {
+            private val lockscreenOnlyContents =
                 immutableArraySetOf(
                     LockscreenMovableParentKeys.UpperRegion.NarrowLayout.SmallClock,
                     LockscreenMovableParentKeys.UpperRegion.WideLayout.TwoColumn.SmallClock,
-                    LockscreenMovableParentKeys.NotificationsShade,
-                ),
-            nestedInContents = nestedInLockscreen,
-        )
+                )
+
+            private val defaultPicker =
+                DefaultElementContentPicker(
+                    contents =
+                        immutableArraySetOf(
+                            LockscreenMovableParentKeys.UpperRegion.NarrowLayout.SmallClock,
+                            LockscreenMovableParentKeys.UpperRegion.WideLayout.TwoColumn.SmallClock,
+                            LockscreenMovableParentKeys.NotificationsShade,
+                        ),
+                    nestedInContents = nestedInLockscreen,
+                )
+
+            override val contents: ImmutableArraySet<ContentKey>
+                get() =
+                    if (keepSmallClockOnLockscreenDuringShadeTransition) {
+                        lockscreenOnlyContents
+                    } else {
+                        defaultPicker.contents
+                    }
+
+            override val nestedInContents: ImmutableArraySet<ContentKey>
+                get() = defaultPicker.nestedInContents
+
+            override fun contentDuringTransition(
+                element: ElementKey,
+                transition: TransitionState.Transition,
+                fromContentZIndex: Long,
+                toContentZIndex: Long,
+            ): ContentKey {
+                if (
+                    keepSmallClockOnLockscreenDuringShadeTransition &&
+                        ((transition.fromContent == LockscreenMovableParentKeys.Lockscreen &&
+                            transition.toContent ==
+                                LockscreenMovableParentKeys.NotificationsShade) ||
+                            (transition.fromContent ==
+                                LockscreenMovableParentKeys.NotificationsShade &&
+                                transition.toContent == LockscreenMovableParentKeys.Lockscreen))
+                ) {
+                    return LockscreenMovableParentKeys.Lockscreen
+                }
+                return defaultPicker.contentDuringTransition(
+                    element,
+                    transition,
+                    fromContentZIndex,
+                    toContentZIndex,
+                )
+            }
+        }
 
     /** Root element of the entire lockcsreen */
     val Root = ElementKey("LockscreenRoot")

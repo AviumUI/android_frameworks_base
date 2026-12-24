@@ -102,6 +102,7 @@ import com.android.systemui.media.controls.domain.pipeline.MediaDataManager
 import com.android.systemui.media.controls.shared.model.MediaData
 import com.android.systemui.notifications.ui.NotificationPlaceholderStateStorage
 import com.android.systemui.res.R
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks
 import com.android.systemui.scene.domain.interactor.LegacySceneInteractor
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.shared.model.Overlays
@@ -597,25 +598,31 @@ constructor(
                             combine(
                                     headsUpNotificationInteractor.get().isHeadsUpOrAnimatingAway,
                                     shadeInteractor.isNotificationsExpanded,
-                                    ::Pair,
+                                    shadeInteractor.shadeExpansionFlow
+                                        .map { it > 0f }
+                                        .distinctUntilChanged(),
+                                    ::Triple,
                                 )
                                 .transformLatestConflated {
-                                    (isHeadsUpOrAnimatingAway, isNotificationsExpanded) ->
-                                    if (isHeadsUpOrAnimatingAway) {
-                                        // Ensure HUNs will be visible in QS shade (at least
-                                        // while unlocked)
+                                    (
+                                        isHeadsUpOrAnimatingAway,
+                                        isNotificationsExpanded,
+                                        isNotifShadeActive,
+                                    ) ->
+                                    if (
+                                        isHeadsUpOrAnimatingAway ||
+                                            (AviumShadeHooks.provider != null &&
+                                                (isNotificationsExpanded || isNotifShadeActive))
+                                    ) {
+                                        // Ensure HUNs stay visible in QS shade, and allow
+                                        // NotificationsShade's 120Hz entry waterfall to
+                                        // animate immediately on Frame 0 when switching
+                                        // from QuickSettingsShade -> NotificationsShade.
                                         emit(1f)
                                     } else {
                                         // On a narrow screen, the QS shade overlaps with
                                         // lockscreen notifications. Fade them out as the QS
                                         // shade expands.
-                                        //
-                                        // [isNotificationsExpanded] is not used explicitly here,
-                                        // but depending on it above makes this flow re-emit a value
-                                        // when [isNotificationsExpanded] changes to true. That
-                                        // ensures that when opening notifications in dual shade,
-                                        // the container's alpha is not stuck at 0 from some
-                                        // previous transition.
                                         emitAll(shadeInteractor.qsExpansionFlow.map { 1f - it })
                                     }
                                 }

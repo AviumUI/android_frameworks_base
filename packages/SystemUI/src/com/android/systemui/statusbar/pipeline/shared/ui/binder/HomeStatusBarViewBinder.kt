@@ -30,6 +30,7 @@ import com.android.app.animation.Interpolators
 import com.android.systemui.clock.ClockModernization
 import com.android.systemui.display.dagger.PerDisplaySingleton
 import com.android.systemui.lifecycle.repeatWhenAttached
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.phone.ui.StatusBarIconController
 import com.android.systemui.statusbar.chips.mediaprojection.domain.model.MediaProjectionStopDialogModel
@@ -92,6 +93,7 @@ class HomeStatusBarViewBinderImpl @Inject constructor() : HomeStatusBarViewBinde
         legacyNotificationIcons?.hideInitially()
 
         val batteryView = view.findViewById<View>(R.id.battery_composable_view)
+        val statusBarContents: View? = view.findViewById(R.id.status_bar_contents)
 
         view.repeatWhenAttached {
             repeatOnLifecycle(Lifecycle.State.CREATED) {
@@ -126,6 +128,22 @@ class HomeStatusBarViewBinderImpl @Inject constructor() : HomeStatusBarViewBinde
                             awaitCancellation()
                         } finally {
                             resolver.unregisterContentObserver(observer)
+                        }
+                    }
+                }
+                if (statusBarContents != null) {
+                    launch {
+                        val provider = AviumShadeHooks.provider
+                        if (provider != null) {
+                            provider.bindHomeStatusBarFadeAlpha(
+                                view,
+                                statusBarContents,
+                                viewModel.shadeFadeAlpha,
+                            )
+                        } else {
+                            viewModel.shadeFadeAlpha.collect { fadeAlpha ->
+                                statusBarContents.alpha = fadeAlpha
+                            }
                         }
                     }
                 }

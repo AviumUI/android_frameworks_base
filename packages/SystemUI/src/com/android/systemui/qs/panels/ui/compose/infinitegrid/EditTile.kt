@@ -301,11 +301,17 @@ fun DefaultEditTileGrid(
 
     // Undo is only available for the Edit tab
     val canUndo = tabsViewModel?.selectedTab?.isUndoAllowed != false && snapshotViewModel.canUndo
+    val undoContext = LocalContext.current
     val undoAction: @Composable RowScope.() -> Unit = {
         AnimatedVisibility(canUndo, enter = fadeIn(), exit = fadeOut()) {
             IconButton(
                 enabled = canUndo,
-                onClick = snapshotViewModel::undo.takeIf { canUndo } ?: {},
+                onClick = {
+                    if (canUndo) {
+                        AviumShadeHooks.provider?.undoModularStore(undoContext)
+                        snapshotViewModel.undo()
+                    }
+                },
                 colors =
                     IconButtonDefaults.iconButtonColors(
                         containerColor = LocalAndroidColorScheme.current.surfaceEffect1,

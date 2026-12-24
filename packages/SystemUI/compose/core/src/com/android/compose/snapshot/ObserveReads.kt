@@ -104,17 +104,24 @@ private class ObserveScope(
     private val wrapper: SnapshotStateObserverWrapper,
     private val block: () -> Unit,
 ) : RememberObserver {
+    private var isForgotten = false
+
     override fun onRemembered() {
+        isForgotten = false
         wrapper.executor(::observeReads)
     }
 
-    override fun onAbandoned() {}
+    override fun onAbandoned() {
+        isForgotten = true
+    }
 
     override fun onForgotten() {
+        isForgotten = true
         wrapper.observer.clear(this)
     }
 
     fun observeReads() {
+        if (isForgotten) return
         wrapper.observer.observeReads(
             scope = this,
             onValueChangedForScope = OnValueChangedForScope,

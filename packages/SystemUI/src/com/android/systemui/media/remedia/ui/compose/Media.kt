@@ -219,6 +219,7 @@ private val LocalCardRippleEffect = staticCompositionLocalOf<(Offset) -> Unit> {
 private val LocalCardCoordinates = staticCompositionLocalOf<() -> LayoutCoordinates?> { { null } }
 val LocalMediaHideSeekBar = staticCompositionLocalOf { false }
 val LocalMediaForegroundSafePadding = staticCompositionLocalOf { PaddingValues.Zero }
+val LocalMediaActiveCallback = staticCompositionLocalOf<((Boolean) -> Unit)?> { null }
 
 private val DISABLED_ALPHA = 0.38f
 
@@ -302,6 +303,15 @@ fun Media(
     LaunchedEffect(Unit) {
         snapshotFlow { currentCanShowMediaSettings() }
             .collect { canShow -> viewModel.updateCanShowMediaSettings(canShow) }
+    }
+
+    val mediaActiveCallback = LocalMediaActiveCallback.current
+    if (mediaActiveCallback != null) {
+        val currentMediaActiveCallback by rememberUpdatedState(mediaActiveCallback)
+        LaunchedEffect(viewModel) {
+            snapshotFlow { viewModel.isCarouselVisible && viewModel.cards.isNotEmpty() }
+                .collect { active -> currentMediaActiveCallback(active) }
+        }
     }
 
     CardCarousel(

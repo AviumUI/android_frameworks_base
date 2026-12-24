@@ -46,6 +46,7 @@ import com.android.systemui.log.table.logDiffsForTable
 import com.android.systemui.notifications.ui.NotificationPlaceholderStateStorage
 import com.android.systemui.notifications.ui.YSpace
 import com.android.systemui.res.R
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks
 import com.android.systemui.scene.domain.interactor.LegacySceneInteractor
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.shared.model.Overlays
@@ -187,7 +188,10 @@ constructor(
                                     HeightSuppressionState.EndHeightOnly
 
                                 state.isTransitioningFromOrTo(Overlays.QuickSettingsShade) &&
-                                    !state.isTransitioning(to = Overlays.NotificationsShade) ->
+                                    !state.isTransitioning(to = Overlays.NotificationsShade) &&
+                                    !(AviumShadeHooks.provider != null &&
+                                        state.fromContent == Overlays.QuickSettingsShade &&
+                                        state.toContent == Scenes.Lockscreen) ->
                                     HeightSuppressionState.EndHeightOnly
 
                                 else -> HeightSuppressionState.None
@@ -221,7 +225,10 @@ constructor(
                                     HeightSuppressionState.EndHeightOnly
 
                                 state.isTransitioningFromOrTo(Overlays.QuickSettingsShade) &&
-                                    !state.isTransitioning(to = Overlays.NotificationsShade) ->
+                                    !state.isTransitioning(to = Overlays.NotificationsShade) &&
+                                    !(AviumShadeHooks.provider != null &&
+                                        state.fromContent == Overlays.QuickSettingsShade &&
+                                        state.toContent == Scenes.Lockscreen) ->
                                     HeightSuppressionState.EndHeightOnly
 
                                 else -> HeightSuppressionState.None
@@ -344,7 +351,12 @@ constructor(
             shadeModeInteractor.shadeModeFlow
                 .flatMapLatest { shadeMode ->
                     when (shadeMode) {
-                        ShadeMode.Dual -> shadeInteractor.qsExpansionFlow
+                        ShadeMode.Dual ->
+                            if (AviumShadeHooks.provider != null) {
+                                flowOf(0f)
+                            } else {
+                                shadeInteractor.qsExpansionFlow
+                            }
                         else -> flowOf(0f)
                     }
                 }

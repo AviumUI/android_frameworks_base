@@ -44,6 +44,8 @@ import com.android.systemui.notifications.visualalerts.headsup.data.repository.H
 import com.android.systemui.notifications.visualalerts.headsup.data.repository.HeadsUpRowRepository;
 import com.android.systemui.notifications.visualalerts.shared.PinnedStatus;
 import com.android.systemui.plugins.statusbar.StatusBarStateController;
+import com.android.systemui.qs.panels.ui.compose.AviumNotificationPolicy;
+import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.shade.ShadeDisplayAware;
@@ -605,9 +607,14 @@ public class HeadsUpManagerImpl
         }
         boolean pin = mStatusBarState == StatusBarState.SHADE && !mIsShadeOrQsExpanded;
         if (SceneContainerFlag.isEnabled()) {
-            // If Quick Settings is fullscreen (in other words, fully expanded in single "accordion"
-            // shade), then the HUN should always be pinned.
-            pin |= mIsQsFullscreen;
+            AviumNotificationPolicy aviumPolicy = AviumShadeHooks.getNotificationPolicy();
+            boolean suppressQsHun =
+                    aviumPolicy != null && aviumPolicy.shouldSuppressHeadsUpInQuickSettings();
+            if (!suppressQsHun) {
+                // If Quick Settings is fullscreen (in other words, fully expanded in single
+                // "accordion" shade), then the HUN should always be pinned.
+                pin |= mIsQsFullscreen;
+            }
         }
         if (mBypassController.getBypassEnabled()) {
             pin |= mStatusBarState == StatusBarState.KEYGUARD;
@@ -682,7 +689,10 @@ public class HeadsUpManagerImpl
             HeadsUpEntry headsUpEntry, PinnedStatus requestedPinnedStatus) {
         AlertingAdapter entry = headsUpEntry.mEntry;
         if (NotificationBriefs.isEnabled()) {
-            if (SceneContainerFlag.isEnabled() && mIsQsFullscreen) {
+            AviumNotificationPolicy aviumPolicy = AviumShadeHooks.getNotificationPolicy();
+            boolean suppressQsHun =
+                    aviumPolicy != null && aviumPolicy.shouldSuppressHeadsUpInQuickSettings();
+            if (SceneContainerFlag.isEnabled() && mIsQsFullscreen && !suppressQsHun) {
                 return requestedPinnedStatus;
             } else if (mBypassController.getBypassEnabled()
                     && mStatusBarState == StatusBarState.KEYGUARD) {
@@ -1012,7 +1022,15 @@ public class HeadsUpManagerImpl
 
     private void onQsFullscreen(Boolean isQsFullscreen) {
         if (SceneContainerFlag.isUnexpectedlyInLegacyMode()) return;
-        if (isQsFullscreen != mIsQsFullscreen) mIsQsFullscreen = isQsFullscreen;
+        if (isQsFullscreen != mIsQsFullscreen) {
+            mIsQsFullscreen = isQsFullscreen;
+            if (isQsFullscreen) {
+                AviumNotificationPolicy aviumPolicy = AviumShadeHooks.getNotificationPolicy();
+                if (aviumPolicy != null && aviumPolicy.shouldSuppressHeadsUpInQuickSettings()) {
+                    unpinAll(/* userUnPinned= */ false, "AviumQsFullscreen");
+                }
+            }
+        }
     }
 
     private void onUserInteractingChanged(boolean isInteracting) {

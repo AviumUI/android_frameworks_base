@@ -74,7 +74,7 @@ import com.android.keyguard.UserActivityNotifier;
 import com.android.systemui.Dumpable;
 import com.android.systemui.Flags;
 import com.android.systemui.animation.ActivityTransitionAnimator;
-import com.android.systemui.biometrics.MtkUdfpsScrimController;
+import com.android.systemui.hooks.UdfpsOverlayHook;
 import com.android.systemui.biometrics.dagger.BiometricsBackground;
 import com.android.systemui.biometrics.domain.interactor.UdfpsOverlayInteractor;
 import com.android.systemui.biometrics.shared.model.UdfpsOverlayParams;
@@ -128,6 +128,7 @@ import kotlinx.coroutines.CoroutineScope;
 
 import java.io.PrintWriter;
 import java.util.ArrayList;
+import java.util.Optional;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.Executor;
@@ -236,7 +237,7 @@ public class UdfpsController implements DozeReceiver, Dumpable {
     private boolean mAttemptedToDismissKeyguard;
     private final Set<Callback> mCallbacks = new HashSet<>();
 
-    private boolean mUseMtkGhbmDimming;
+    private final Optional<UdfpsOverlayHook> mUdfpsOverlayHook;
 
     @VisibleForTesting
     public static final VibrationAttributes UDFPS_VIBRATION_ATTRIBUTES =
@@ -332,7 +333,8 @@ public class UdfpsController implements DozeReceiver, Dumpable {
                         mUdfpsOverlayInteractor,
                         mPowerInteractor,
                         mBrightnessMirrorShowingInteractor,
-                        mScope
+                        mScope,
+                        mUdfpsOverlayHook.orElse(null)
                     )));
         }
 
@@ -688,7 +690,6 @@ public class UdfpsController implements DozeReceiver, Dumpable {
                 && !mAttemptedToDismissKeyguard;
     }
 
-    @Inject
     public UdfpsController(@NonNull @Main Context context,
             @NonNull Execution execution,
             @NonNull @ShadeDisplayAware LayoutInflater inflater,
@@ -735,6 +736,70 @@ public class UdfpsController implements DozeReceiver, Dumpable {
             UserActivityNotifier userActivityNotifier,
             Lazy<WakefulnessLifecycle> wakefulnessLifecycle,
             MSDLPlayer msdlPlayer) {
+        this(context, execution, inflater, fingerprintManager, windowManager,
+                statusBarStateController, fgExecutor, statusBarKeyguardViewManager, dumpManager,
+                keyguardUpdateMonitor, falsingManager, powerManager, accessibilityManager,
+                screenLifecycle, vibrator, udfpsHapticsSimulator, udfpsShell, keyguardStateController,
+                displayManager, mainHandler, configurationController, systemClock,
+                unlockedScreenOffAnimationController, dialogManager, latencyTracker,
+                activityTransitionAnimator, biometricsExecutor, primaryBouncerInteractor,
+                shadeInteractor, singlePointerTouchProcessor, sessionTracker,
+                alternateBouncerInteractor, inputManager, deviceEntryFaceAuthInteractor,
+                selectedUserInteractor, keyguardTransitionInteractor,
+                deviceEntryUdfpsTouchOverlayViewModel, defaultUdfpsTouchOverlayViewModel,
+                promptUdfpsTouchOverlayViewModel, udfpsOverlayInteractor, powerInteractor,
+                brightnessMirrorShowingInteractor, scope, userActivityNotifier, wakefulnessLifecycle,
+                msdlPlayer, Optional.empty());
+    }
+
+    @Inject
+    public UdfpsController(@NonNull @Main Context context,
+            @NonNull Execution execution,
+            @NonNull @ShadeDisplayAware LayoutInflater inflater,
+            @Nullable FingerprintManager fingerprintManager,
+            @NonNull @Main WindowManager windowManager,
+            @NonNull StatusBarStateController statusBarStateController,
+            @Main DelayableExecutor fgExecutor,
+            @NonNull StatusBarKeyguardViewManager statusBarKeyguardViewManager,
+            @NonNull DumpManager dumpManager,
+            @NonNull KeyguardUpdateMonitor keyguardUpdateMonitor,
+            @NonNull FalsingManager falsingManager,
+            @NonNull PowerManager powerManager,
+            @NonNull AccessibilityManager accessibilityManager,
+            @NonNull ScreenLifecycle screenLifecycle,
+            @NonNull VibratorHelper vibrator,
+            @NonNull UdfpsHapticsSimulator udfpsHapticsSimulator,
+            @NonNull UdfpsShell udfpsShell,
+            @NonNull KeyguardStateController keyguardStateController,
+            @NonNull DisplayManager displayManager,
+            @Main Handler mainHandler,
+            @NonNull @Main ConfigurationController configurationController,
+            @NonNull SystemClock systemClock,
+            @NonNull UnlockedScreenOffAnimationController unlockedScreenOffAnimationController,
+            @NonNull SystemUIDialogManager dialogManager,
+            @NonNull LatencyTracker latencyTracker,
+            @NonNull ActivityTransitionAnimator activityTransitionAnimator,
+            @NonNull @BiometricsBackground Executor biometricsExecutor,
+            @NonNull PrimaryBouncerInteractor primaryBouncerInteractor,
+            @NonNull ShadeInteractor shadeInteractor,
+            @NonNull SinglePointerTouchProcessor singlePointerTouchProcessor,
+            @NonNull SessionTracker sessionTracker,
+            @NonNull AlternateBouncerInteractor alternateBouncerInteractor,
+            @NonNull InputManager inputManager,
+            @NonNull DeviceEntryFaceAuthInteractor deviceEntryFaceAuthInteractor,
+            @NonNull SelectedUserInteractor selectedUserInteractor,
+            @NonNull KeyguardTransitionInteractor keyguardTransitionInteractor,
+            Lazy<DeviceEntryUdfpsTouchOverlayViewModel> deviceEntryUdfpsTouchOverlayViewModel,
+            Lazy<DefaultUdfpsTouchOverlayViewModel> defaultUdfpsTouchOverlayViewModel,
+            Lazy<PromptUdfpsTouchOverlayViewModel> promptUdfpsTouchOverlayViewModel,
+            @NonNull UdfpsOverlayInteractor udfpsOverlayInteractor,
+            @NonNull PowerInteractor powerInteractor,
+            @NonNull BrightnessMirrorShowingInteractor brightnessMirrorShowingInteractor,
+            @Application CoroutineScope scope,
+            UserActivityNotifier userActivityNotifier,
+            Lazy<WakefulnessLifecycle> wakefulnessLifecycle,
+            MSDLPlayer msdlPlayer,
+            Optional<UdfpsOverlayHook> udfpsOverlayHook) {
         mContext = context;
         mExecution = execution;
         mVibrator = vibrator;
@@ -821,8 +886,7 @@ public class UdfpsController implements DozeReceiver, Dumpable {
             mWakefulnessLifecycle.addObserver(mWakefulnessLifecycleObserver);
         }
 
-        mUseMtkGhbmDimming = mContext.getResources().getBoolean(
-            com.android.systemui.res.R.bool.config_udfpsMtkGhbmDimming);
+        mUdfpsOverlayHook = udfpsOverlayHook != null ? udfpsOverlayHook : Optional.empty();
     }
 
     /**
@@ -896,14 +960,6 @@ public class UdfpsController implements DozeReceiver, Dumpable {
             final View oldView = mOverlay.getTouchOverlay();
             if (oldView != null) {
                 onFingerUp(mOverlay.getRequestId(), oldView);
-            }
-
-            // Ensure HBM views are removed from WindowManager
-            if (mUseMtkGhbmDimming) {
-                View hbmView = mOverlay.getHbmView();
-                if (hbmView != null) {
-                    hbmView.setVisibility(View.GONE);
-                }
             }
 
             final boolean removed = mOverlay.hide();
@@ -1127,27 +1183,8 @@ public class UdfpsController implements DozeReceiver, Dumpable {
         mFingerprintManager.onPointerDown(requestId, mSensorProps.sensorId, pointerId, x, y,
                 minor, major, orientation, time, gestureStart, isAod);
 
-        if (mUseMtkGhbmDimming && mOverlay != null) {
-            View hbmView = mOverlay.getHbmView(); // Ensure UdfpsControllerOverlay exposes this
-            WindowManager.LayoutParams hbmParams = mOverlay.getHbmLayoutParamsFull();
-
-            if (hbmView != null && hbmParams != null) {
-                MtkUdfpsScrimController mtkController = MtkUdfpsScrimController.getInstance(mContext);
-
-                int brightness = mtkController.getSystemBrightness();
-                float alpha = mtkController.calculateAlpha(brightness);
-
-                Log.d(TAG, "UDFPS Scrim: Brightness=" + brightness + " CalculatedAlpha=" + alpha);
-
-                if (hbmView.getVisibility() != View.VISIBLE) {
-                    hbmView.setVisibility(View.VISIBLE);
-                }
-
-                if (Math.abs(hbmParams.alpha - alpha) > 0.001f) {
-                    hbmParams.alpha = alpha;
-                    mWindowManager.updateViewLayout(hbmView, hbmParams);
-                }
-            }
+        if (mOverlay != null) {
+            mOverlay.onFingerDown();
         }
 
         Trace.endAsyncSection("UdfpsController.e2e.onPointerDown", 0);
@@ -1209,11 +1246,8 @@ public class UdfpsController implements DozeReceiver, Dumpable {
         }
         mOnFingerDown = false;
 
-        if (mUseMtkGhbmDimming && mOverlay != null) {
-            View hbmView = mOverlay.getHbmView();
-            if (hbmView != null) {
-                hbmView.setVisibility(View.GONE);
-            }
+        if (mOverlay != null) {
+            mOverlay.onFingerUp();
         }
 
         unconfigureDisplay(view);

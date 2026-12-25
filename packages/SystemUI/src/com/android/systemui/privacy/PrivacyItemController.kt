@@ -21,6 +21,7 @@ import com.android.internal.annotations.VisibleForTesting
 import com.android.systemui.Dumpable
 import com.android.systemui.appops.AppOpsController
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.hooks.SysUIHooks
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.dump.DumpManager
@@ -198,8 +199,9 @@ class PrivacyItemController @Inject constructor(
 
         // Anything earlier than this timestamp can be removed
         val removeBeforeTime = systemClock.elapsedRealtime() - timeToHold
+        val holdLocation = SysUIHooks.privacyPolicy.shouldHoldLocationItem()
         val mustKeep = privacyList.filter {
-            it.privacyType != PrivacyType.TYPE_LOCATION &&
+            (holdLocation || it.privacyType != PrivacyType.TYPE_LOCATION) &&
                 it.timeStampElapsed > removeBeforeTime && !(it isIn list) &&
                 privacyItemMonitors.none { monitor -> monitor.isPrivacyItemExcluded(it) }
         }

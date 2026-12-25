@@ -22,17 +22,15 @@ import android.content.Context
 import android.content.PermissionChecker
 import android.content.pm.PackageManager
 import android.content.pm.UserInfo
-import android.database.ContentObserver
 import android.os.UserHandle
-import android.provider.Settings
 import com.android.internal.annotations.GuardedBy
 import com.android.internal.annotations.VisibleForTesting
 import com.android.internal.logging.UiEvent
 import com.android.internal.logging.UiEventLogger
-import com.android.internal.util.PrivacyIndicatorUtils
 import com.android.systemui.appops.AppOpItem
 import com.android.systemui.appops.AppOpsController
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.hooks.SysUIHooks
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.privacy.logging.PrivacyLogger
 import com.android.systemui.settings.UserTracker
@@ -142,9 +140,14 @@ constructor(
                     if (code in OPS_LOCATION && !locationAvailable) {
                         return
                     }
-                    // Hide incoming chip from sense caller package unless explicitly enabled.
-                    if (packageName == "co.aospa.sense" && code !in OPS_LOCATION &&
-                        !showSystemApps) {
+                    if (
+                        SysUIHooks.privacyPolicy.shouldHideFromAppOps(
+                            context,
+                            packageName,
+                            code,
+                            showSystemApps,
+                        )
+                    ) {
                         return
                     }
                     if (
@@ -179,7 +182,7 @@ constructor(
     internal val userTrackerCallback =
         object : UserTracker.Callback {
             override fun onUserChanged(newUser: Int, userContext: Context) {
-                showSystemApps = PrivacyIndicatorUtils.showSystemApps(context)
+                showSystemApps = SysUIHooks.privacyPolicy.isShowSystemAppsEnabled(context)
                 onCurrentProfilesChanged()
             }
 
@@ -188,12 +191,10 @@ constructor(
             }
         }
 
-    private val systemAppsObserver = object : ContentObserver(null) {
-        override fun onChange(selfChange: Boolean) {
-            bgExecutor.execute {
-                showSystemApps = PrivacyIndicatorUtils.showSystemApps(context)
-                dispatchOnPrivacyItemsChanged()
-            }
+    private val showSystemAppsListener = Runnable {
+        bgExecutor.execute {
+            showSystemApps = SysUIHooks.privacyPolicy.isShowSystemAppsEnabled(context)
+            dispatchOnPrivacyItemsChanged()
         }
     }
 
@@ -270,16 +271,14 @@ constructor(
                 return
             }
             if (shouldListen) {
-                context.contentResolver.registerContentObserver(
-                    Settings.System.getUriFor(PrivacyIndicatorUtils.SHOW_SYSTEM_APPS),
-                    false,
-                    systemAppsObserver,
-                    UserHandle.USER_ALL,
+                SysUIHooks.privacyPolicy.registerShowSystemAppsObserver(
+                    context,
+                    showSystemAppsListener,
                 )
                 systemAppsObserverRegistered = true
-                showSystemApps = PrivacyIndicatorUtils.showSystemApps(context)
+                showSystemApps = SysUIHooks.privacyPolicy.isShowSystemAppsEnabled(context)
             } else {
-                context.contentResolver.unregisterContentObserver(systemAppsObserver)
+                SysUIHooks.privacyPolicy.unregisterShowSystemAppsObserver(showSystemAppsListener)
                 systemAppsObserverRegistered = false
             }
         }
@@ -287,8 +286,10 @@ constructor(
 
     override fun isPrivacyItemExcluded(item: PrivacyItem): Boolean {
         if (item.privacyType == PrivacyType.TYPE_MEDIA_PROJECTION) return false
-        return !PrivacyIndicatorUtils.shouldShowApplication(
-            context, item.application.packageName, item.application.uid, showSystemApps
+        return !SysUIHooks.privacyPolicy.shouldShowApplication(
+            context,
+            item.application.packageName,
+            item.application.uid,
         )
     }
 
@@ -302,7 +303,7 @@ constructor(
         val showSys = if (systemAppsObserverRegistered) {
             showSystemApps
         } else {
-            PrivacyIndicatorUtils.showSystemApps(context).also { showSystemApps = it }
+            SysUIHooks.privacyPolicy.isShowSystemAppsEnabled(context).also { showSystemApps = it }
         }
         val (micCamEnabled, locEnabled) = synchronized(lock) {
             micCameraAvailable to locationAvailable
@@ -447,11 +448,10 @@ constructor(
         }
         if (
             appOpItem.code !in USER_INDEPENDENT_OPS &&
-                !PrivacyIndicatorUtils.shouldShowApplication(
+                !SysUIHooks.privacyPolicy.shouldShowApplication(
                     context,
                     appOpItem.packageName,
                     appOpItem.uid,
-                    showSys,
                 )
         ) {
             return null
@@ -470,9 +470,14 @@ constructor(
                 AppOpsManager.OP_RECORD_AUDIO -> PrivacyType.TYPE_MICROPHONE
                 else -> return null
             }
-        // Hide incoming chip from sense caller package
-        if (appOpItem.packageName == "co.aospa.sense" && appOpItem.code !in OPS_LOCATION &&
-            !showSys) {
+        if (
+            SysUIHooks.privacyPolicy.shouldHideFromAppOps(
+                context,
+                appOpItem.packageName,
+                appOpItem.code,
+                showSys,
+            )
+        ) {
             return null
         }
         val app = PrivacyApplication(appOpItem.packageName, appOpItem.uid)
@@ -522,9 +527,7 @@ constructor(
             if (result) {
                 synchronized(lock) { hasNonSystemForegroundLocationAccess = true }
             }
-            // Current-profile location access remains visible even for background/system
-            // clients. The status icon independently indicates precise/high-power use.
-            return true
+            return if (SysUIHooks.privacyPolicy.shouldAlwaysDisplayLocationOp()) true else result
         }
         if (item.code == AppOpsManager.OP_MONITOR_HIGH_POWER_LOCATION) {
             synchronized(lock) { hasHighPowerLocationAccess = true }

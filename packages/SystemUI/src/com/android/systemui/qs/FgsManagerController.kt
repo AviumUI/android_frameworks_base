@@ -60,6 +60,7 @@ import com.android.systemui.animation.DialogTransitionAnimator
 import com.android.systemui.animation.Expandable
 import com.android.systemui.broadcast.BroadcastDispatcher
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.hooks.SysUIHooks
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.dump.DumpManager
@@ -230,12 +231,6 @@ constructor(
 
     private val vendorStoppableApps by lazy {
         resources.getStringArray(com.android.internal.R.array.vendor_stoppable_fgs_system_apps)
-    }
-
-    //Ext add
-    private val hideSysAppNotifs by lazy {
-        resources.getString(com.android.internal.R.string.config_avium_hide_sysapp_notifs_default)
-            .split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
     }
 
     override fun init() {
@@ -733,7 +728,8 @@ constructor(
             private set
 
         fun updateUiControl() {
-            if (hideSysAppNotifs.contains(packageName)) {
+            val ctx: Context? = shadeDialogContextRepository.context
+            if (ctx != null && SysUIHooks.privacyPolicy.shouldHideFgsPackage(ctx, packageName)) {
                 uiControl = UIControl.HIDE_ENTRY
                 uiControlInitialized = true
                 return

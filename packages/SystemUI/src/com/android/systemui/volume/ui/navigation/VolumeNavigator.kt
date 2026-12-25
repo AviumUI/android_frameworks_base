@@ -18,9 +18,7 @@ package com.android.systemui.volume.ui.navigation
 
 import android.app.Dialog
 import android.content.Intent
-import android.os.UserHandle
 import android.provider.Settings
-import android.util.Log
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -31,6 +29,7 @@ import com.android.systemui.compose.modifiers.sysUiResTagContainer
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Main
+import com.android.systemui.hooks.VolumeDialogExtensionHook
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.statusbar.phone.SystemUIDialogFactory
 import com.android.systemui.statusbar.phone.createBottomSheet
@@ -41,6 +40,7 @@ import com.android.systemui.volume.panel.domain.interactor.VolumePanelGlobalStat
 import com.android.systemui.volume.panel.ui.VolumePanelUiEvent
 import com.android.systemui.volume.panel.ui.composable.VolumePanelRoot
 import com.android.systemui.volume.panel.ui.viewmodel.VolumePanelViewModel
+import java.util.Optional
 import javax.inject.Inject
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
@@ -64,6 +64,7 @@ constructor(
     private val dialogFactory: SystemUIDialogFactory,
     private val uiEventLogger: UiEventLogger,
     private val volumePanelGlobalStateInteractor: VolumePanelGlobalStateInteractor,
+    private val extensionHook: Optional<VolumeDialogExtensionHook> = Optional.empty(),
 ) {
 
     init {
@@ -96,33 +97,11 @@ constructor(
                 )
             VolumePanelRoute.SYSTEM_UI_VOLUME_PANEL ->
                 volumePanelFactory.create(aboveStatusBar = true, view = null)
-            VolumePanelRoute.APP_VOLUME_PANEL -> showAppVolumePanel()
+            VolumePanelRoute.APP_VOLUME_PANEL ->
+                extensionHook.ifPresent {
+                    it.openAppVolumePanel(dialogFactory.applicationContext, activityStarter)
+                }
         }
-    }
-
-    private fun showAppVolumePanel() {
-        val serviceIntent =
-            Intent(Settings.Panel.ACTION_APP_VOLUME)
-                .setClassName(
-                    "com.android.settings",
-                    "com.android.settings.media.AppVolumePanelService",
-                )
-        try {
-            if (
-                dialogFactory.applicationContext.startServiceAsUser(
-                    serviceIntent,
-                    UserHandle.CURRENT,
-                ) != null
-            ) {
-                return
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to start AppVolumePanelService, falling back to activity", e)
-        }
-        activityStarter.startActivity(
-            /* intent= */ Intent(Settings.Panel.ACTION_APP_VOLUME),
-            /* dismissShade= */ true,
-        )
     }
 
     private fun showNewVolumePanel() {
@@ -149,9 +128,5 @@ constructor(
             // TODO(b/337205027) change maxWidth
             maxWidth = 800.dp,
         )
-    }
-
-    private companion object {
-        const val TAG = "VolumeNavigator"
     }
 }

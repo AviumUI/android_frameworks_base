@@ -27,6 +27,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextStyle
 import com.android.systemui.Flags
 import com.android.systemui.SysuiTestCase
+import com.android.systemui.hooks.SysUIHooks
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.core.StatusBarConnectedDisplays
 import com.google.common.truth.Truth.assertThat
@@ -48,7 +49,7 @@ class BatteryViewModelTest : SysuiTestCase() {
 
         val height = BatteryViewModel.getStatusBarBatteryHeight(context)
 
-        assertThat(height.value).isEqualTo(12f)
+        assertThat(height.value).isEqualTo(13f)
     }
 
     @Test
@@ -58,7 +59,7 @@ class BatteryViewModelTest : SysuiTestCase() {
 
         val height = BatteryViewModel.getStatusBarBatteryHeight(context)
 
-        assertThat(height.value).isEqualTo(12f)
+        assertThat(height.value).isEqualTo(13f)
     }
 
     @Test
@@ -68,7 +69,7 @@ class BatteryViewModelTest : SysuiTestCase() {
 
         val height = BatteryViewModel.getStatusBarBatteryHeight(context)
 
-        assertThat(height.value).isEqualTo(12f)
+        assertThat(height.value).isEqualTo(13f)
     }
 
     @Test
@@ -78,7 +79,26 @@ class BatteryViewModelTest : SysuiTestCase() {
 
         val height = BatteryViewModel.getStatusBarBatteryHeight(context)
 
-        assertThat(height.value).isEqualTo(24f)
+        assertThat(height.value).isEqualTo(26f)
+    }
+
+    @Test
+    @EnableFlags(StatusBarConnectedDisplays.FLAG_NAME)
+    fun getStatusBarBatteryHeight_withLayoutHookOverride_usesHookHeight() {
+        val previousHook = SysUIHooks.statusBarLayout
+        SysUIHooks.statusBarLayout =
+            object : SysUIHooks.StatusBarLayoutHook {
+                override fun getStatusBarBatteryHeightSp(): Float = 12f
+            }
+        try {
+            overrideResource(R.dimen.status_bar_icon_scale_factor, 1.0f)
+            assertThat(BatteryViewModel.getStatusBarBatteryHeight(context).value).isEqualTo(12f)
+
+            overrideResource(R.dimen.status_bar_icon_scale_factor, 2.0f)
+            assertThat(BatteryViewModel.getStatusBarBatteryHeight(context).value).isEqualTo(24f)
+        } finally {
+            SysUIHooks.statusBarLayout = previousHook
+        }
     }
 
     @Test

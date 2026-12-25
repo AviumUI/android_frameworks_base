@@ -38,7 +38,7 @@ import com.android.systemui.settings.UserTracker;
 import com.android.systemui.statusbar.phone.DozeParameters;
 import com.android.systemui.util.Assert;
 import com.android.systemui.util.wakelock.WakeLock;
-import org.avium.systemui.aod.AviumAodController;
+import com.android.systemui.hooks.AodPolicyHook;
 
 import java.io.PrintWriter;
 import java.util.ArrayList;
@@ -175,7 +175,7 @@ public class DozeMachine {
     private final Optional<MinModeManager> mMinModeManager;
     private final Part[] mParts;
     private final UserTracker mUserTracker;
-    private final AviumAodController mAviumAodController;
+    private final Optional<AodPolicyHook> mAodPolicyHook;
     private final ArrayList<State> mQueuedRequests = new ArrayList<>();
     private State mState = State.UNINITIALIZED;
     private int mPulseReason;
@@ -187,7 +187,7 @@ public class DozeMachine {
             DozeLog dozeLog, DockManager dockManager, Optional<MinModeManager> minModeManager,
             DozeHost dozeHost, Part[] parts, UserTracker userTracker) {
         this(service, ambientDisplayConfig, wakeLock, wakefulnessLifecycle, dozeLog, dockManager,
-                minModeManager, dozeHost, parts, userTracker, null);
+                minModeManager, dozeHost, parts, userTracker, Optional.empty());
     }
 
     @Inject
@@ -196,7 +196,7 @@ public class DozeMachine {
             WakeLock wakeLock, WakefulnessLifecycle wakefulnessLifecycle,
             DozeLog dozeLog, DockManager dockManager, Optional<MinModeManager> minModeManager,
             DozeHost dozeHost, Part[] parts, UserTracker userTracker,
-            AviumAodController aviumAodController) {
+            Optional<AodPolicyHook> aodPolicyHook) {
         mDozeService = service;
         mAmbientDisplayConfig = ambientDisplayConfig;
         mWakefulnessLifecycle = wakefulnessLifecycle;
@@ -207,7 +207,7 @@ public class DozeMachine {
         mDozeHost = dozeHost;
         mParts = parts;
         mUserTracker = userTracker;
-        mAviumAodController = aviumAodController;
+        mAodPolicyHook = aodPolicyHook != null ? aodPolicyHook : Optional.empty();
         for (Part part : parts) {
             part.setDozeMachine(this);
         }
@@ -430,8 +430,9 @@ public class DozeMachine {
             mDozeLog.traceAlwaysOnSuppressed(requestedState, "batterySaver");
             return State.DOZE;
         }
-        if (requestedState.isAlwaysOn() && !isAviumAodAllowed(isBaseAlwaysOnAllowed(
-                requestedState))) {
+        if (requestedState.isAlwaysOn() && mAodPolicyHook.isPresent()
+                && !mAodPolicyHook.get().shouldShowAodForBaseConfig(
+                        isBaseAlwaysOnAllowed(requestedState))) {
             return State.DOZE;
         }
         if ((mState == State.DOZE_AOD_PAUSED || mState == State.DOZE_AOD_PAUSING
@@ -482,7 +483,7 @@ public class DozeMachine {
                     nextState = State.FINISH;
                 } else if (mDockManager.isDocked()) {
                     nextState = mDockManager.isHidden() ? State.DOZE : State.DOZE_AOD_DOCKED;
-                } else if (isAviumAodAllowed(
+                } else if (isAodAllowedByPolicy(
                         mAmbientDisplayConfig.alwaysOnEnabled(mUserTracker.getUserId()))) {
                     nextState = State.DOZE_AOD;
                 } else {
@@ -496,9 +497,10 @@ public class DozeMachine {
         }
     }
 
-    private boolean isAviumAodAllowed(boolean baseAlwaysOn) {
-        return mAviumAodController == null
-                || mAviumAodController.shouldShowAodForBaseConfig(baseAlwaysOn);
+    private boolean isAodAllowedByPolicy(boolean baseAlwaysOn) {
+        return mAodPolicyHook
+                .map(hook -> hook.shouldShowAodForBaseConfig(baseAlwaysOn))
+                .orElse(baseAlwaysOn);
     }
 
     /** Dumps the current state */

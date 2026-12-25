@@ -31,6 +31,7 @@ import com.android.systemui.accessibility.domain.interactor.AccessibilityInterac
 import com.android.systemui.animation.DialogTransitionAnimator
 import com.android.systemui.animation.Expandable
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.hooks.SysUIHooks
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.devicepolicy.areKeyguardShortcutsDisabled
 import com.android.systemui.dock.DockManager
@@ -200,7 +201,7 @@ constructor(
      * @param slotId The id of the lockscreen slot that the affordance is in
      */
     fun onQuickAffordanceTriggered(configKey: String, expandable: Expandable?, slotId: String) {
-        org.avium.systemui.mistouch.MistouchInteractor.get().handleAffordanceLongClick()
+        SysUIHooks.mistouch.onQuickAffordanceTriggered()
         val (decodedSlotId, decodedConfigKey) = configKey.decode()
         val config =
             repository.get().selections.value[decodedSlotId]?.find { it.key == decodedConfigKey }

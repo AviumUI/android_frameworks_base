@@ -60,7 +60,7 @@ import com.android.systemui.tuner.TunerService;
 import com.android.systemui.unfold.FoldAodAnimationController;
 import com.android.systemui.unfold.SysUIUnfoldComponent;
 import com.android.systemui.util.settings.SecureSettings;
-import org.avium.systemui.aod.AviumAodController;
+import com.android.systemui.hooks.AodPolicyHook;
 
 import java.io.PrintWriter;
 import java.util.Optional;
@@ -96,7 +96,7 @@ public class DozeParameters implements
     private final UserTracker mUserTracker;
     private final SecureSettings mSecureSettings;
     private final Optional<MinModeManager> mMinModeManager;
-    private final AviumAodController mAviumAodController;
+    private final Optional<AodPolicyHook> mAodPolicyHook;
 
     private boolean mDozeAlwaysOn;
     private boolean mControlScreenOffAnimation;
@@ -145,7 +145,7 @@ public class DozeParameters implements
             KeyguardTransitionInteractor transitionInteractor,
             SecureSettings secureSettings,
             Optional<MinModeManager> minModeManager,
-            AviumAodController aviumAodController) {
+            Optional<AodPolicyHook> aodPolicyHook) {
         mResources = resources;
         mAmbientDisplayConfiguration = ambientDisplayConfiguration;
         mAlwaysOnPolicy = alwaysOnDisplayPolicy;
@@ -162,7 +162,7 @@ public class DozeParameters implements
         mTransitionInteractor = transitionInteractor;
         mSecureSettings = secureSettings;
         mMinModeManager = minModeManager;
-        mAviumAodController = aviumAodController;
+        mAodPolicyHook = aodPolicyHook != null ? aodPolicyHook : Optional.empty();
 
         keyguardUpdateMonitor.registerCallback(mKeyguardVisibilityCallback);
         tunerService.addTunable(
@@ -293,12 +293,11 @@ public class DozeParameters implements
      * @return {@code true} if enabled and available.
      */
     public boolean getAlwaysOn() {
-        return isAviumAodAllowed(
-                (mDozeAlwaysOn && !mBatteryController.isAodPowerSave()) || isMinModeActive());
-    }
-
-    private boolean isAviumAodAllowed(boolean baseAlwaysOn) {
-        return mAviumAodController == null || mAviumAodController.isAodAllowed(baseAlwaysOn);
+        boolean baseAlwaysOn =
+                (mDozeAlwaysOn && !mBatteryController.isAodPowerSave()) || isMinModeActive();
+        return mAodPolicyHook
+                .map(hook -> hook.isAodAllowed(baseAlwaysOn))
+                .orElse(baseAlwaysOn);
     }
 
     /**
@@ -492,7 +491,7 @@ public class DozeParameters implements
                 screenOffAnimationController, sysUiUnfoldComponent,
                 unlockedScreenOffAnimationController, keyguardUpdateMonitor,
                 configurationController, statusBarStateController, userTracker, dozeInteractor,
-                transitionInteractor, secureSettings, minModeManager, null);
+                transitionInteractor, secureSettings, minModeManager, Optional.empty());
     }
 
     @Override

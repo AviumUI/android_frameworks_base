@@ -17,7 +17,6 @@
 package com.android.systemui.statusbar.phone;
 
 import static android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED;
-import static android.app.WindowConfiguration.WINDOWING_MODE_MINI_WINDOW_EXT;
 import static android.service.notification.NotificationListenerService.REASON_CLICK;
 
 import static com.android.systemui.statusbar.phone.ActivityStarterUtilsKt.addCookieIfNeeded;
@@ -85,6 +84,7 @@ import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRowDragController;
 import com.android.systemui.statusbar.notification.row.OnUserInteractionCallback;
 import com.android.systemui.statusbar.policy.KeyguardStateController;
+import com.android.systemui.hooks.NotificationLaunchHook;
 import com.android.systemui.wmshell.BubblesManager;
 
 import dagger.Lazy;
@@ -128,13 +128,7 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
 
     private final NotificationVisibilityProvider mVisibilityProvider;
     private final HeadsUpManager mHeadsUpManager;
-    private final org.avium.systemui.popupview.PopUpViewController mPopUpViewController;
-    private final UserTracker.Callback mPopUpUserChangedCallback = new UserTracker.Callback() {
-        @Override
-        public void onUserChanged(int newUser, @NonNull Context userContext) {
-            mPopUpViewController.onUserChanged(newUser);
-        }
-    };
+    private final Optional<NotificationLaunchHook> mNotificationLaunchHook;
     private final ActivityStarter mActivityStarter;
     private final CommandQueue mCommandQueue;
     private final NotificationClickNotifier mClickNotifier;
@@ -165,6 +159,79 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
     private final OnUserInteractionCallback mOnUserInteractionCallback;
 
     private boolean mIsCollapsingToShowActivityOverLockscreen;
+
+    StatusBarNotificationActivityStarter(
+            @ShadeDisplayAware Context context,
+            ShadeDialogContextInteractor contextInteractor,
+            @Main Handler mainThreadHandler,
+            @Background Executor uiBgExecutor,
+            @Application CoroutineScope applicationScope,
+            NotificationVisibilityProvider visibilityProvider,
+            HeadsUpManager headsUpManager,
+            ActivityStarter activityStarter,
+            CommandQueue commandQueue,
+            NotificationClickNotifier clickNotifier,
+            StatusBarKeyguardViewManager statusBarKeyguardViewManager,
+            KeyguardManager keyguardManager,
+            IDreamManager dreamManager,
+            Optional<BubblesManager> bubblesManagerOptional,
+            Lazy<AssistManager> assistManagerLazy,
+            NotificationRemoteInputManager remoteInputManager,
+            NotificationLockscreenUserManager lockscreenUserManager,
+            ShadeController shadeController,
+            KeyguardStateController keyguardStateController,
+            LockPatternUtils lockPatternUtils,
+            StatusBarRemoteInputCallback remoteInputCallback,
+            ActivityIntentHelper activityIntentHelper,
+            MetricsLogger metricsLogger,
+            StatusBarNotificationActivityStarterLogger logger,
+            OnUserInteractionCallback onUserInteractionCallback,
+            NotificationPresenter presenter,
+            PanelExpansionInteractor panelExpansionInteractor,
+            NotificationShadeWindowController notificationShadeWindowController,
+            ActivityTransitionAnimator activityTransitionAnimator,
+            ShadeAnimationInteractor shadeAnimationInteractor,
+            NotificationLaunchAnimatorControllerProvider notificationAnimationProvider,
+            LaunchFullScreenIntentProvider launchFullScreenIntentProvider,
+            PowerInteractor powerInteractor,
+            UserTracker userTracker) {
+        this(
+                context,
+                contextInteractor,
+                mainThreadHandler,
+                uiBgExecutor,
+                applicationScope,
+                visibilityProvider,
+                headsUpManager,
+                activityStarter,
+                commandQueue,
+                clickNotifier,
+                statusBarKeyguardViewManager,
+                keyguardManager,
+                dreamManager,
+                bubblesManagerOptional,
+                assistManagerLazy,
+                remoteInputManager,
+                lockscreenUserManager,
+                shadeController,
+                keyguardStateController,
+                lockPatternUtils,
+                remoteInputCallback,
+                activityIntentHelper,
+                metricsLogger,
+                logger,
+                onUserInteractionCallback,
+                presenter,
+                panelExpansionInteractor,
+                notificationShadeWindowController,
+                activityTransitionAnimator,
+                shadeAnimationInteractor,
+                notificationAnimationProvider,
+                launchFullScreenIntentProvider,
+                powerInteractor,
+                userTracker,
+                Optional.empty());
+    }
 
     @Inject
     StatusBarNotificationActivityStarter(
@@ -201,7 +268,8 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
             NotificationLaunchAnimatorControllerProvider notificationAnimationProvider,
             LaunchFullScreenIntentProvider launchFullScreenIntentProvider,
             PowerInteractor powerInteractor,
-            UserTracker userTracker) {
+            UserTracker userTracker,
+            Optional<NotificationLaunchHook> notificationLaunchHook) {
         mContext = context;
         mContextInteractor = contextInteractor;
         mMainThreadHandler = mainThreadHandler;
@@ -209,9 +277,8 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
         mApplicationScope = applicationScope;
         mVisibilityProvider = visibilityProvider;
         mHeadsUpManager = headsUpManager;
-        mPopUpViewController = new org.avium.systemui.popupview.PopUpViewController(
-                context, mainThreadHandler, userTracker.getUserId());
-        userTracker.addCallback(mPopUpUserChangedCallback, mainThreadHandler::post);
+        mNotificationLaunchHook = notificationLaunchHook != null
+                ? notificationLaunchHook : Optional.empty();
         mActivityStarter = activityStarter;
         mCommandQueue = commandQueue;
         mClickNotifier = clickNotifier;
@@ -511,14 +578,17 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
             boolean animate,
             boolean isActivityIntent) {
         mLogger.logStartNotificationIntent(entry);
-        mPopUpViewController.onConfigChanged(mContext.getResources().getConfiguration());
-        final boolean usePopup = isActivityIntent && !mKeyguardStateController.isShowing()
-                && mPopUpViewController.shouldJumpNotificationWithPopUp(entry.getSbn().getPackageName());
-        // TaskView cannot forward a remote-input draft; retain the normal send path for it.
-        if (usePopup && fillInIntent == null && "bubble".equals(android.os.SystemProperties.get(
-                "persist.avium.popup_view", "bubble")) && mBubblesManagerOptional.isPresent()) {
-            mBubblesManagerOptional.get().showNotificationAppBubble(intent);
-            mShadeController.collapseShade();
+        final String packageName = entry.getSbn().getPackageName() != null
+                ? entry.getSbn().getPackageName() : "";
+        final boolean keyguardShowing = mKeyguardStateController.isShowing();
+        if (isActivityIntent
+                && mNotificationLaunchHook.isPresent()
+                && mNotificationLaunchHook.get().maybeHandleAsBubble(
+                        packageName,
+                        intent,
+                        fillInIntent,
+                        keyguardShowing,
+                        mShadeController::collapseShade)) {
             return;
         }
         final int displayId = mContextInteractor.getContext().getDisplayId();
@@ -554,14 +624,14 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
                                     mKeyguardStateController.isShowing(),
                                     eventTime)
                                     : createActivityOptions(displayId, transition, cookie);
-                            if (usePopup) {
+                            if (isActivityIntent && mNotificationLaunchHook.isPresent()) {
                                 ActivityOptions popupOptions = options != null
                                         ? ActivityOptions.fromBundle(options)
                                         : ActivityOptions.makeBasic();
-                                popupOptions.setRemoteTransition(null);
-                                popupOptions.setRemoteAnimationAdapter(null);
-                                popupOptions.setLaunchWindowingMode(WINDOWING_MODE_MINI_WINDOW_EXT);
-                                options = popupOptions.toBundle();
+                                if (mNotificationLaunchHook.get().customizeActivityOptions(
+                                        packageName, popupOptions, keyguardShowing)) {
+                                    options = popupOptions.toBundle();
+                                }
                             }
                             int result = intent.sendAndReturnResult(mContext, 0, fillInIntent, null,
                                     null, null, options);
@@ -582,15 +652,16 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
                                     mKeyguardStateController.isShowing(),
                                     eventTime)
                                     : getActivityOptions(displayId, adapter);
-                            boolean useMiniWindow = usePopup;
-                            if (useMiniWindow) {
+                            boolean useMiniWindow = false;
+                            if (isActivityIntent && mNotificationLaunchHook.isPresent()) {
                                 ActivityOptions newOptions = options != null
                                         ? ActivityOptions.fromBundle(options)
                                         : ActivityOptions.makeBasic();
-                                newOptions.setRemoteTransition(null);
-                                newOptions.setRemoteAnimationAdapter(null);
-                                newOptions.setLaunchWindowingMode(WINDOWING_MODE_MINI_WINDOW_EXT);
-                                options = newOptions.toBundle();
+                                if (mNotificationLaunchHook.get().customizeActivityOptions(
+                                        packageName, newOptions, keyguardShowing)) {
+                                    options = newOptions.toBundle();
+                                    useMiniWindow = true;
+                                }
                             }
                             int result = intent.sendAndReturnResult(mContext, 0, fillInIntent, null,
                                     null, null, options);

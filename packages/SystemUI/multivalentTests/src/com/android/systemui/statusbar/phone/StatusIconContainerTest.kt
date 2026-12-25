@@ -10,12 +10,14 @@ import android.view.ViewGroup
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.systemui.SysuiTestCase
+import com.android.systemui.hooks.SysUIHooks
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.StatusBarIconView.STATE_HIDDEN
 import com.android.systemui.statusbar.StatusBarIconView.STATE_ICON
 import com.android.systemui.statusbar.pipeline.shared.ui.binder.ModernStatusBarViewBinding
 import com.android.systemui.statusbar.pipeline.shared.ui.view.ModernStatusBarView
 import com.google.common.truth.Truth.assertThat
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,11 +29,24 @@ import org.mockito.kotlin.whenever
 @RunWithLooper
 class StatusIconContainerTest : SysuiTestCase() {
     private lateinit var container: StatusIconContainer
+    private lateinit var previousLayoutHook: SysUIHooks.StatusBarLayoutHook
 
     @Before
     fun setUp() {
+        previousLayoutHook = SysUIHooks.statusBarLayout
+        SysUIHooks.statusBarLayout =
+            object : SysUIHooks.StatusBarLayoutHook {
+                override fun shouldDisableOverflowDot(): Boolean = true
+
+                override fun shouldUseAdaptiveIconSpacing(): Boolean = true
+            }
         context.orCreateTestableResources.addOverride(R.dimen.status_bar_system_icon_spacing, 4)
         container = StatusIconContainer(context)
+    }
+
+    @After
+    fun tearDown() {
+        SysUIHooks.statusBarLayout = previousLayoutHook
     }
 
     @Test

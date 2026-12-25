@@ -85,6 +85,7 @@ import com.android.systemui.communal.domain.interactor.CommunalSceneInteractor;
 import com.android.systemui.communal.widgets.CommunalTransitionAnimatorController;
 import com.android.systemui.dagger.qualifiers.Background;
 import com.android.systemui.dagger.qualifiers.Main;
+import com.android.systemui.hooks.SysUIHooks;
 import com.android.systemui.media.controls.domain.pipeline.MediaDataManager;
 import com.android.systemui.media.controls.shared.model.MediaAction;
 import com.android.systemui.media.controls.shared.model.MediaButton;
@@ -194,6 +195,7 @@ public class MediaControlPanel {
     private MediaViewController mMediaViewController;
     private MediaSession.Token mToken;
     private MediaController mController;
+    @Nullable private MediaController.Callback mMetadataCallback;
     private Lazy<MediaDataManager> mMediaDataManagerLazy;
     // Uid for the media app.
     protected int mUid = Process.INVALID_UID;
@@ -320,6 +322,7 @@ public class MediaControlPanel {
      * Clean up seekbar and controller when panel is destroyed
      */
     public void onDestroy() {
+        unregisterMetadataCallback();
         if (mSeekBarObserver != null) {
             mSeekBarViewModel.getProgress().removeObserver(mSeekBarObserver);
         }
@@ -507,9 +510,14 @@ public class MediaControlPanel {
             mToken = token;
         }
 
+        unregisterMetadataCallback();
         if (mToken != null) {
             mController = new MediaController(mContext, mToken);
-            mController.registerCallback(mCb);
+            mMetadataCallback = SysUIHooks.getMediaControl()
+                    .createMetadataCallback(this::onMetadataChangedFromController);
+            if (mMetadataCallback != null) {
+                mController.registerCallback(mMetadataCallback);
+            }
         } else {
             mController = null;
         }
@@ -1560,20 +1568,24 @@ public class MediaControlPanel {
         set.setAlpha(actionId, visible ? 1.0f : 0.0f);
     }
 
-    /**
-      * Here is to solve the problem that the panel title and artist are not syncing in time 
-      * @author alphi-wang-cn
-      */ 
-     private final MediaController.Callback mCb = new MediaController.Callback() { 
-         @Override 
-         public void onMetadataChanged(MediaMetadata metadata) { 
-            if (metadata != null) { 
-                 String title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE); 
-                 String artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST); 
-                 mMediaViewHolder.getTitleText().setText(title); 
-                 mMediaViewHolder.getArtistText().setText(artist); 
-                 mMediaViewController.refreshState();        // measure view and refresh the state 
-            }
-         } 
-     };
+    private void unregisterMetadataCallback() {
+        if (mController != null && mMetadataCallback != null) {
+            mController.unregisterCallback(mMetadataCallback);
+        }
+        mMetadataCallback = null;
+    }
+
+    private void onMetadataChangedFromController() {
+        if (mController == null || mMediaViewHolder == null) {
+            return;
+        }
+        MediaMetadata metadata = mController.getMetadata();
+        if (metadata != null) {
+            String title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE);
+            String artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST);
+            mMediaViewHolder.getTitleText().setText(title);
+            mMediaViewHolder.getArtistText().setText(artist);
+            mMediaViewController.refreshState();
+        }
+    }
 }

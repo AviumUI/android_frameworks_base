@@ -22,8 +22,9 @@ import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventType
 import com.android.internal.logging.UiEventLogger
 import com.android.systemui.util.time.SystemClock
+import com.android.systemui.hooks.VolumeDialogExtensionHook
 import com.android.systemui.volume.Events
-import com.android.systemui.volume.dialog.appvolume.domain.VolumeDialogAppVolumeButtonInteractor
+import java.util.Optional
 import com.android.systemui.volume.dialog.dagger.scope.VolumeDialog
 import com.android.systemui.volume.dialog.domain.interactor.VolumeDialogVisibilityInteractor
 import com.android.systemui.volume.dialog.shared.VolumeDialogLogger
@@ -79,11 +80,11 @@ constructor(
     private val uiEventLogger: UiEventLogger,
 ) {
 
-    private var appVolumeButtonInteractor: VolumeDialogAppVolumeButtonInteractor? = null
+    private var extensionSession: Optional<VolumeDialogExtensionHook.Session> = Optional.empty()
 
     @Inject
-    fun setAppVolumeButtonInteractor(interactor: VolumeDialogAppVolumeButtonInteractor) {
-        appVolumeButtonInteractor = interactor
+    fun setVolumeDialogExtensionSession(session: Optional<VolumeDialogExtensionHook.Session>) {
+        extensionSession = session
     }
 
     private val userVolumeUpdates = MutableStateFlow<VolumeUpdate?>(null)
@@ -159,7 +160,7 @@ constructor(
 
     fun setStreamVolume(volume: Float, fromUser: Boolean) {
         if (fromUser) {
-            appVolumeButtonInteractor?.onSystemSliderInteracted()
+            extensionSession.ifPresent { it.onSystemSliderInteracted() }
             visibilityInteractor.resetDismissTimeout()
             userVolumeUpdates.value =
                 VolumeUpdate(volume = volume, timestampMillis = getTimestampMillis())
@@ -167,7 +168,7 @@ constructor(
     }
 
     fun onSliderDragStarted() {
-        appVolumeButtonInteractor?.onSystemSliderInteracted()
+        extensionSession.ifPresent { it.onSystemSliderInteracted() }
         uiEventLogger.log(VolumeDialogUiEvent.VOLUME_DIALOG_SLIDER_STARTED_TRACKING_TOUCH)
     }
 
@@ -186,7 +187,7 @@ constructor(
         val position: Offset = pointerEvent.changes.first().position
         when (pointerEvent.type) {
             PointerEventType.Press -> {
-                appVolumeButtonInteractor?.onSystemSliderInteracted()
+                extensionSession.ifPresent { it.onSystemSliderInteracted() }
                 inputEventsInteractor.onTouchEvent(
                     SliderInputEvent.Touch.Start(position.x, position.y)
                 )

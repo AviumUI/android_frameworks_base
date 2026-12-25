@@ -22,6 +22,7 @@ import android.view.View
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.android.app.tracing.coroutines.launchTraced as launch
+import com.android.systemui.hooks.SysUIHooks
 import com.android.systemui.keyguard.ui.view.DeviceEntryIconView
 import com.android.systemui.keyguard.ui.viewmodel.AlternateBouncerUdfpsIconViewModel
 import com.android.systemui.lifecycle.repeatWhenAttached
@@ -81,7 +82,12 @@ object AlternateBouncerUdfpsViewBinder {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch("$TAG#viewModel.bgColor") {
                     viewModel.bgColor.collect { color ->
-                        bgView.imageTintList = null
+                        bgView.imageTintList =
+                            if (SysUIHooks.deviceEntryIconStyle.useCustomUdfpsIcon()) {
+                                null
+                            } else {
+                                ColorStateList.valueOf(color)
+                            }
                     }
                 }
                 launch("$TAG#viewModel.bgAlpha") {

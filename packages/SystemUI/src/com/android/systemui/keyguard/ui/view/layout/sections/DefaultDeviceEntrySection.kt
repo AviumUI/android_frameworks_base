@@ -43,6 +43,7 @@ import com.android.systemui.log.core.Logger
 import com.android.systemui.log.dagger.KeyguardBlueprintLog
 import com.android.systemui.log.dagger.LongPressTouchLog
 import com.android.systemui.plugins.FalsingManager
+import com.android.systemui.hooks.SysUIHooks
 import com.android.systemui.res.R
 import com.android.systemui.shade.NotificationPanelView
 import com.android.systemui.shade.ShadeDisplayAware
@@ -138,7 +139,7 @@ constructor(
                     str2 = "(${udfpsLocation.centerX}, ${udfpsLocation.centerY})"
                     str3 = "${authController.udfpsLocation}"
                 }
-                val iconScaleFactor = 1.5f
+                val iconScaleFactor = SysUIHooks.deviceEntryIconStyle.getUdfpsIconScaleFactor(context)
                 centerIcon(
                     Point(udfpsLocation.centerX.toInt(), udfpsLocation.centerY.toInt()),
                     udfpsLocation.radius * iconScaleFactor,

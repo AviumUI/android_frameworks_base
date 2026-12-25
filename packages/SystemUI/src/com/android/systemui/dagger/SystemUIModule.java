@@ -83,6 +83,7 @@ import com.android.systemui.keyguard.data.quickaffordance.KeyguardDataQuickAffor
 import com.android.systemui.keyguard.shared.quickaffordance.KeyguardQuickAffordancesMetricsLogger;
 import com.android.systemui.keyguard.shared.quickaffordance.KeyguardQuickAffordancesMetricsLoggerImpl;
 import com.android.systemui.keyguard.ui.composable.LockscreenContent;
+import com.android.systemui.hooks.SysUIHooksModule;
 import com.android.systemui.lineage.LineageModule;
 import com.android.systemui.log.dagger.LogModule;
 import com.android.systemui.log.dagger.MonitorLog;
@@ -265,6 +266,7 @@ import javax.inject.Named;
         KeyguardDataQuickAffordanceModule.class,
         LetterboxModule.class,
         LineageModule.class,
+        SysUIHooksModule.class,
         LogModule.class,
         MediaProjectionActivitiesModule.class,
         MediaProjectionModule.class,

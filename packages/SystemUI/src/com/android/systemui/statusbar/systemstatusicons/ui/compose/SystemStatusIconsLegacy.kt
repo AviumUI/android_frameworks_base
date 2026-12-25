@@ -25,6 +25,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
+import com.android.systemui.hooks.SysUIHooks
 import com.android.systemui.statusbar.phone.StatusIconContainer
 import com.android.systemui.statusbar.phone.ui.StatusBarIconController
 import com.android.systemui.statusbar.phone.ui.TintedIconManager
@@ -72,6 +73,7 @@ fun SystemStatusIconsLegacy(
     val isSingleCarrier by rememberUpdatedState(isSingleCarrier)
     val isMicCameraIndicationEnabled by rememberUpdatedState(isMicCameraIndicationEnabled)
     val isPrivacyChipEnabled by rememberUpdatedState(isPrivacyChipEnabled)
+    val isLocationIndicationEnabled by rememberUpdatedState(isLocationIndicationEnabled)
 
     val update =
         remember(
@@ -99,8 +101,12 @@ fun SystemStatusIconsLegacy(
                         container.removeIgnoredSlot(cameraSlot)
                         container.removeIgnoredSlot(micSlot)
                     }
-                    // Keep the precise-location status icon alongside the privacy chip.
-                    container.removeIgnoredSlot(locationSlot)
+                    if (isLocationIndicationEnabled &&
+                            SysUIHooks.privacyPolicy.shouldHideLocationSlotInQs()) {
+                        container.addIgnoredSlot(locationSlot)
+                    } else {
+                        container.removeIgnoredSlot(locationSlot)
+                    }
                 } else {
                     container.removeIgnoredSlot(cameraSlot)
                     container.removeIgnoredSlot(micSlot)

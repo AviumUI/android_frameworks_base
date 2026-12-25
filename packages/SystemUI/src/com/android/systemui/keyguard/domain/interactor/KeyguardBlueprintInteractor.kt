@@ -39,7 +39,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
-import org.avium.systemui.lockscreen.CustomLockscreenRepository
+import com.android.systemui.hooks.KeyguardBlueprintHook
+import com.android.systemui.keyguard.shared.model.KeyguardSection
+import java.util.Optional
+import kotlin.jvm.optionals.getOrNull
+import kotlinx.coroutines.flow.MutableStateFlow
 
 @SysUISingleton
 class KeyguardBlueprintInteractor
@@ -51,7 +55,7 @@ constructor(
     @ShadeDisplayAware private val configurationInteractor: ConfigurationInteractor,
     private val fingerprintPropertyInteractor: FingerprintPropertyInteractor,
     private val smartspaceSection: SmartspaceSection,
-    private val customLockscreenRepository: CustomLockscreenRepository,
+    private val keyguardBlueprintHook: Optional<KeyguardBlueprintHook> = Optional.empty(),
 ) : CoreStartable {
     /** The current blueprint for the lockscreen. */
     val blueprint: StateFlow<KeyguardBlueprint> = keyguardBlueprintRepository.blueprint
@@ -64,7 +68,11 @@ constructor(
 
     // Keep configuration invalidation as state: refreshTransition is an event and
     // may have no view collector while keyguard is detached.
-    val customLockscreenSettingsVersion = customLockscreenRepository.settingsVersion
+    val blueprintInvalidationVersion: StateFlow<Long> =
+        keyguardBlueprintHook.getOrNull()?.invalidationVersion ?: MutableStateFlow(0L)
+
+    fun sectionsToRebuildOnInvalidation(sections: List<KeyguardSection>): List<KeyguardSection> =
+        keyguardBlueprintHook.getOrNull()?.sectionsToRebuildOnInvalidation(sections) ?: emptyList()
 
     /** Current BlueprintId */
     val blueprintId =

@@ -21,13 +21,9 @@ import android.app.Notification.MessagingStyle
 import android.app.Person
 import android.content.Context
 import android.content.pm.LauncherApps
-import android.database.ContentObserver
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.UserHandle
-import android.provider.Settings
 import android.util.Log
 import android.view.View
 import android.widget.ImageView
@@ -48,8 +44,8 @@ import com.android.systemui.statusbar.notification.collection.BundleEntry
 import com.android.systemui.statusbar.notification.collection.NotificationEntry
 import com.android.systemui.statusbar.notification.collection.PipelineEntry
 import com.android.systemui.statusbar.notification.collection.notifcollection.CommonNotifCollection
+import com.android.systemui.hooks.SysUIHooks
 import com.android.systemui.statusbar.notification.collection.notifcollection.NotifCollectionListener
-import com.android.systemui.util.settings.SystemSettings
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import kotlin.coroutines.CoroutineContext
@@ -78,9 +74,6 @@ constructor(
     @Background private val bgCoroutineContext: CoroutineContext,
     @Main private val mainCoroutineContext: CoroutineContext,
     @ShadeDisplayAware private val shadeContext: Context,
-    private val context: Context,
-    private val systemSettings: SystemSettings,
-    @Main handler: Handler,
 ) : ConversationIconManager {
 
     /**
@@ -113,21 +106,23 @@ constructor(
 
     fun attach() {
         notifCollection.addCollectionListener(entryListener)
-        systemSettings.registerContentObserverForUserSync(
-            Settings.System.STATUSBAR_COLORED_ICONS,
-            settingsObserver, UserHandle.USER_CURRENT
-        )
-        systemSettings.registerContentObserverForUserSync(
-            Settings.System.STATUSBAR_NOTIF_COUNT,
-            settingsObserver, UserHandle.USER_CURRENT
+        SysUIHooks.statusBarNotificationIcon.registerSettingsListener(
+            shadeContext,
+            settingsListener,
         )
     }
 
-    private val settingsObserver = object : ContentObserver(handler) {
-        override fun onChange(selfChange: Boolean) {
+    private val settingsListener = Runnable {
+        val updateAll = Runnable {
             for (entry in notifCollection.allNotifs) {
                 updateIconsSafe(entry, true)
             }
+        }
+        val mainExecutor = shadeContext.mainExecutor
+        if (mainExecutor != null) {
+            mainExecutor.execute(updateAll)
+        } else {
+            updateAll.run()
         }
     }
 
@@ -170,10 +165,9 @@ constructor(
         traceSection("IconManager.createSbIconView") {
             StatusBarConnectedDisplays.unsafeAssertInNewMode()
 
-            val iconStyle = Settings.System.getIntForUser(context.contentResolver,
-                Settings.System.STATUSBAR_COLORED_ICONS, 0, UserHandle.USER_CURRENT) == 1
-            val showCount = Settings.System.getIntForUser(context.contentResolver,
-                Settings.System.STATUSBAR_NOTIF_COUNT, 0, UserHandle.USER_CURRENT) == 1
+            val iconHook = SysUIHooks.statusBarNotificationIcon
+            val iconStyle = iconHook.isColoredIconsEnabled(context)
+            val showCount = iconHook.isNotificationCountEnabled(context)
             val sbIcon = iconBuilder.createIconView(entry, context)
             sbIcon.scaleType = ImageView.ScaleType.CENTER_INSIDE
             val (normalIconDescriptor, _) = getIconDescriptors(entry)
@@ -219,10 +213,9 @@ constructor(
             // Set the icon views' icons
             val (normalIconDescriptor, sensitiveIconDescriptor) = getIconDescriptors(entry)
 
-            val iconStyle = Settings.System.getIntForUser(context.contentResolver,
-                Settings.System.STATUSBAR_COLORED_ICONS, 0, UserHandle.USER_CURRENT) == 1
-            val showCount = Settings.System.getIntForUser(context.contentResolver,
-                Settings.System.STATUSBAR_NOTIF_COUNT, 0, UserHandle.USER_CURRENT) == 1
+            val iconHook = SysUIHooks.statusBarNotificationIcon
+            val iconStyle = iconHook.isColoredIconsEnabled(shadeContext)
+            val showCount = iconHook.isNotificationCountEnabled(shadeContext)
 
             try {
                 if (
@@ -253,10 +246,9 @@ constructor(
         traceSection("IconManager.updateSbIcon") {
             StatusBarConnectedDisplays.unsafeAssertInNewMode()
 
-            val iconStyle = Settings.System.getIntForUser(context.contentResolver,
-                Settings.System.STATUSBAR_COLORED_ICONS, 0, UserHandle.USER_CURRENT) == 1
-            val showCount = Settings.System.getIntForUser(context.contentResolver,
-                Settings.System.STATUSBAR_NOTIF_COUNT, 0, UserHandle.USER_CURRENT) == 1
+            val iconHook = SysUIHooks.statusBarNotificationIcon
+            val iconStyle = iconHook.isColoredIconsEnabled(shadeContext)
+            val showCount = iconHook.isNotificationCountEnabled(shadeContext)
             val (normalIconDescriptor, _) = getIconDescriptors(entry)
             val notificationContentDescription =
                 entry.sbn.notification?.let { iconBuilder.getIconContentDescription(it) }
@@ -271,6 +263,7 @@ constructor(
      * @param usingCache whether to fetch the icon from cache if present
      * @throws InflationException Exception if required icons are not valid or specified
      */
+    @JvmOverloads
     @Throws(InflationException::class)
     fun updateIcons(entry: NotificationEntry, usingCache: Boolean = false, forceUpdate: Boolean = false) =
         traceSection("IconManager.updateIcons") {
@@ -291,10 +284,9 @@ constructor(
             val notificationContentDescription =
                 entry.sbn.notification?.let { iconBuilder.getIconContentDescription(it) }
 
-            val iconStyle = Settings.System.getIntForUser(context.contentResolver,
-                Settings.System.STATUSBAR_COLORED_ICONS, 0, UserHandle.USER_CURRENT) == 1
-            val showCount = Settings.System.getIntForUser(context.contentResolver,
-                Settings.System.STATUSBAR_NOTIF_COUNT, 0, UserHandle.USER_CURRENT) == 1
+            val iconHook = SysUIHooks.statusBarNotificationIcon
+            val iconStyle = iconHook.isColoredIconsEnabled(shadeContext)
+            val showCount = iconHook.isNotificationCountEnabled(shadeContext)
 
             entry.icons.statusBarIcon?.let {
                 it.setNotification(entry.sbn, notificationContentDescription)
@@ -493,11 +485,7 @@ constructor(
         iconView.setTag(R.id.icon_is_pre_L, entry.targetSdk < Build.VERSION_CODES.LOLLIPOP)
         iconView.setIconStyle(iconStyle)
         iconView.setShowCount(showCount)
-        if (forceUpdate) {
-            iconView.updateDrawable();
-            iconView.updateIconForced();
-        }
-        if (!iconView.set(iconDescriptor)) {
+        if (!iconView.set(iconDescriptor, forceUpdate)) {
             throw InflationException("Couldn't create icon $iconDescriptor")
         }
     }

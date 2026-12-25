@@ -37,13 +37,14 @@ import com.android.systemui.doze.DozeWallpaperState;
 import com.android.systemui.statusbar.phone.DozeParameters;
 import com.android.systemui.util.wakelock.DelayedWakeLock;
 import com.android.systemui.util.wakelock.WakeLock;
-import org.avium.systemui.aod.AviumAodDozePart;
+import com.android.systemui.hooks.AodPolicyHook;
 
 import dagger.Module;
 import dagger.Provides;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /** Dagger module for use with {@link com.android.systemui.doze.dagger.DozeComponent}. */
 @Module
@@ -77,7 +78,7 @@ public abstract class DozeModule {
             DozeDockHandler dozeDockHandler, DozeMinMode dozeMinMode,
             DozeAuthRemover dozeAuthRemover,
             DozeSuppressor dozeSuppressor, DozeTransitionListener dozeTransitionListener,
-            AviumAodDozePart aviumAodDozePart) {
+            Optional<AodPolicyHook> aodPolicyHook) {
         List<DozeMachine.Part> parts = new ArrayList<>();
         parts.add(dozePauser);
         parts.add(dozeFalsingManagerAdapter);
@@ -90,7 +91,12 @@ public abstract class DozeModule {
         parts.add(dozeAuthRemover);
         parts.add(dozeSuppressor);
         parts.add(dozeTransitionListener);
-        parts.add(aviumAodDozePart);
+        if (aodPolicyHook.isPresent()) {
+            DozeMachine.Part policyPart = aodPolicyHook.get().createDozePart();
+            if (policyPart != null) {
+                parts.add(policyPart);
+            }
+        }
 
         if (Flags.enableMinmode()) {
             parts.add(dozeMinMode);

@@ -41,9 +41,7 @@ import com.android.systemui.util.kotlin.getOrNull
 import java.util.Optional
 import javax.inject.Inject
 import javax.inject.Named
-import org.avium.systemui.lockscreen.CustomLockscreenRepository
-import org.avium.systemui.lockscreen.sections.CustomClockSection
-import org.avium.systemui.lockscreen.sections.NotificationIconsSection
+import com.android.systemui.hooks.KeyguardBlueprintHook
 
 /**
  * Split-shade layout, mostly used for larger devices like foldables and tablets when in landscape
@@ -71,9 +69,7 @@ constructor(
     smartspaceSection: SmartspaceSection,
     mediaSection: SplitShadeMediaSection,
     keyguardSliceViewSection: KeyguardSliceViewSection,
-    private val customLockscreenRepository: CustomLockscreenRepository,
-    private val customClockSection: CustomClockSection,
-    private val notificationIconsSection: NotificationIconsSection,
+    private val keyguardBlueprintHook: Optional<KeyguardBlueprintHook> = Optional.empty(),
 ) : KeyguardBlueprint {
     override val id: String = ID
 
@@ -100,15 +96,9 @@ constructor(
     override val sections: List<KeyguardSection>
         get() {
             SceneContainerFlag.assertInLegacyMode()
-            return if (customLockscreenRepository.isEnabled.value) {
-                allSections.filterNot {
-                    it is ClockSection || it is SmartspaceSection ||
-                        it is KeyguardSliceViewSection || it is AodNotificationIconsSection ||
-                        it is AodPromotedNotificationSection
-                } + customClockSection + notificationIconsSection
-            } else {
-                allSections
-            }
+            return keyguardBlueprintHook
+                .getOrNull()
+                ?.transformSections(id, allSections) ?: allSections
         }
 
     companion object {

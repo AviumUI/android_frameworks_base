@@ -32,6 +32,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.systemui.Flags
 import com.android.systemui.common.ui.view.TouchHandlingView
+import com.android.systemui.hooks.SysUIHooks
 import com.android.systemui.keyguard.ui.view.DeviceEntryIconView
 import com.android.systemui.keyguard.ui.viewmodel.DeviceEntryBackgroundViewModel
 import com.android.systemui.keyguard.ui.viewmodel.DeviceEntryForegroundViewModel
@@ -109,7 +110,14 @@ object DeviceEntryIconViewBinder {
                 repeatOnLifecycle(Lifecycle.State.CREATED) {
                     launch("$TAG#viewModel.useBackgroundProtection") {
                         viewModel.useBackgroundProtection.collect { useBackgroundProtection ->
-                            bgView.visibility = View.GONE
+                            if (
+                                useBackgroundProtection &&
+                                    !SysUIHooks.deviceEntryIconStyle.useCustomUdfpsIcon()
+                            ) {
+                                bgView.visibility = View.VISIBLE
+                            } else {
+                                bgView.visibility = View.GONE
+                            }
                         }
                     }
                     launch("$TAG#viewModel.burnInOffsets") {
@@ -224,14 +232,24 @@ object DeviceEntryIconViewBinder {
                                         viewModel.type.contentDescriptionResId
                                     )
                             }
+                            val useCustomUdfpsIcon =
+                                SysUIHooks.deviceEntryIconStyle.useCustomUdfpsIcon()
                             fgIconView.imageTintList =
-                                viewModel.tint?.let { ColorStateList.valueOf(it) }
-                            fgIconView.scaleType =
-                                if (viewModel.type == DeviceEntryIconView.IconType.FINGERPRINT) {
-                                    ImageView.ScaleType.CENTER_CROP
+                                if (useCustomUdfpsIcon) {
+                                    viewModel.tint?.let { ColorStateList.valueOf(it) }
                                 } else {
-                                    ImageView.ScaleType.FIT_CENTER
+                                    (overrideColor?.toArgb() ?: viewModel.tint)?.let {
+                                        ColorStateList.valueOf(it)
+                                    }
                                 }
+                            if (useCustomUdfpsIcon) {
+                                fgIconView.scaleType =
+                                    if (viewModel.type == DeviceEntryIconView.IconType.FINGERPRINT) {
+                                        ImageView.ScaleType.CENTER_CROP
+                                    } else {
+                                        ImageView.ScaleType.FIT_CENTER
+                                    }
+                            }
                             fgIconView.setPadding(
                                 viewModel.padding,
                                 viewModel.padding,
@@ -259,7 +277,12 @@ object DeviceEntryIconViewBinder {
                     }
                     launch("$TAG#bgViewModel.color") {
                         bgViewModel.color.collect { color ->
-                            bgView.imageTintList = null
+                            bgView.imageTintList =
+                                if (SysUIHooks.deviceEntryIconStyle.useCustomUdfpsIcon()) {
+                                    null
+                                } else {
+                                    ColorStateList.valueOf(color)
+                                }
                         }
                     }
                 }

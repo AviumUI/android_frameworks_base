@@ -46,7 +46,7 @@ import androidx.annotation.VisibleForTesting;
 
 import com.android.internal.config.sysui.SystemUiDeviceConfigFlags;
 import com.android.internal.logging.UiEventLogger;
-import com.android.internal.util.PrivacyIndicatorUtils;
+import com.android.systemui.hooks.SysUIHooks;
 import com.android.systemui.BootCompleteCache;
 import com.android.systemui.appops.AppOpItem;
 import com.android.systemui.appops.AppOpsController;
@@ -132,9 +132,8 @@ public class LocationControllerImpl extends BroadcastReceiver implements Locatio
         mSecureSettings.registerContentObserverForUserSync(
                 Settings.Secure.LOCATION_SHOW_SYSTEM_OPS, mContentObserver, UserHandle.USER_ALL);
 
-        mContext.getContentResolver().registerContentObserver(
-                Settings.System.getUriFor(PrivacyIndicatorUtils.SHOW_SYSTEM_APPS), false,
-                mContentObserver, UserHandle.USER_ALL);
+        SysUIHooks.getPrivacyPolicy().registerShowSystemAppsObserver(
+                mContext, () -> mBackgroundHandler.post(this::updateActiveLocationRequests));
 
         // Register to listen for changes in DeviceConfig settings.
         mDeviceConfigProxy.addOnPropertiesChangedListener(
@@ -232,7 +231,7 @@ public class LocationControllerImpl extends BroadcastReceiver implements Locatio
                     && item.getCode() != OP_MONITOR_HIGH_POWER_LOCATION)) {
                 continue;
             }
-            if (!PrivacyIndicatorUtils.shouldShowApplication(
+            if (!SysUIHooks.getPrivacyPolicy().shouldShowApplication(
                     mContext, item.getPackageName(), item.getUid())) {
                 continue;
             }

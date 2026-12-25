@@ -31,7 +31,7 @@ import androidx.annotation.MainThread
 import androidx.annotation.WorkerThread
 import androidx.core.view.isVisible
 import com.android.internal.logging.UiEventLogger
-import com.android.internal.util.PrivacyIndicatorUtils
+import com.android.systemui.hooks.SysUIHooks
 import com.android.systemui.animation.DialogTransitionAnimator
 import com.android.systemui.appops.AppOpsController
 import com.android.systemui.dagger.SysUISingleton
@@ -132,6 +132,10 @@ class PrivacyDialogControllerV2(
             packageName
         )
         privacyLogger.logCloseAppFromDialog(packageName, userId)
+        if (!SysUIHooks.privacyPolicy.shouldForceStopOnClose()) {
+            ActivityManager.getService().stopAppForUser(packageName, userId)
+            return
+        }
         val forceStop = Runnable {
             backgroundExecutor.execute {
                 try {
@@ -264,7 +268,7 @@ class PrivacyDialogControllerV2(
                         isAvailable(it.permissionGroupName) &&
                             (userInfo != null || it.isPhoneCall) &&
                             (it.isPhoneCall ||
-                                PrivacyIndicatorUtils.shouldShowApplication(
+                                SysUIHooks.privacyPolicy.shouldShowApplication(
                                     context,
                                     it.packageName,
                                     it.uid,

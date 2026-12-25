@@ -283,6 +283,7 @@ public class KeyguardIndicationController {
 
         @Override
         public void onScreenTurnedOff() {
+            mHandler.removeMessages(MSG_SHOW_RECOGNIZING_FACE);
             if (mFaceDetectionRunning) {
                 mFaceDetectionRunning = false;
                 mBiometricErrorMessageToShowOnScreenOn = null;
@@ -1094,16 +1095,23 @@ public class KeyguardIndicationController {
         }
     }
 
+    private String getFaceUnlockRecognizingMessage() {
+        int resId = mContext.getResources().getIdentifier(
+                "face_unlock_recognizing", "string", mContext.getPackageName());
+        return resId != 0 ? mContext.getResources().getString(resId) : null;
+    }
+
     private void showFaceUnlockRecognizingMessage() {
-        String faceUnlockMessage = mContext.getResources().getString(
-            R.string.face_unlock_recognizing);
-        showBiometricMessage(faceUnlockMessage, FACE);
+        String faceUnlockMessage = getFaceUnlockRecognizingMessage();
+        if (faceUnlockMessage != null) {
+            showBiometricMessage(faceUnlockMessage, FACE);
+        }
     }
 
     private void hideFaceUnlockRecognizingMessage() {
-        String faceUnlockMessage = mContext.getResources().getString(
-            R.string.face_unlock_recognizing);
-        if (mBiometricMessage != null && mBiometricMessage == faceUnlockMessage) {
+        String faceUnlockMessage = getFaceUnlockRecognizingMessage();
+        if (faceUnlockMessage != null && mBiometricMessage != null
+                && faceUnlockMessage.equals(mBiometricMessage.toString())) {
             mBiometricMessage = null;
             hideBiometricMessage();
         }
@@ -1634,6 +1642,7 @@ public class KeyguardIndicationController {
                     mHandler.removeMessages(MSG_SHOW_RECOGNIZING_FACE);
                     mHandler.removeMessages(MSG_HIDE_RECOGNIZING_FACE);
                     mHandler.sendEmptyMessageDelayed(MSG_HIDE_RECOGNIZING_FACE, 100);
+                    showTrustAgentErrorMessage(mTrustAgentErrorMessage);
                 }
             }
         }

@@ -39,9 +39,7 @@ import java.util.Optional
 import javax.inject.Inject
 import javax.inject.Named
 import kotlin.jvm.optionals.getOrNull
-import org.avium.systemui.lockscreen.sections.CustomClockSection
-import org.avium.systemui.lockscreen.sections.NotificationIconsSection
-import org.avium.systemui.lockscreen.CustomLockscreenRepository
+import com.android.systemui.hooks.KeyguardBlueprintHook
 
 /**
  * Positions elements of the lockscreen to the default position.
@@ -69,9 +67,7 @@ constructor(
     private val smartspaceSection: SmartspaceSection,
     private val keyguardSliceViewSection: KeyguardSliceViewSection,
     private val udfpsAccessibilityOverlaySection: DefaultUdfpsAccessibilityOverlaySection,
-    private val customClockSection: CustomClockSection,
-    private val notificationIconsSection: NotificationIconsSection,
-    private val customLockscreenRepository: CustomLockscreenRepository,
+    private val keyguardBlueprintHook: Optional<KeyguardBlueprintHook> = Optional.empty(),
 ) : KeyguardBlueprint {
     override val id: String = DEFAULT
 
@@ -96,15 +92,9 @@ constructor(
                     udfpsAccessibilityOverlaySection, // Add LAST: Intentionally has z-order above others
                 )
 
-            return if (customLockscreenRepository.isEnabled.value) {
-                allSections.filterNot {
-                    it is ClockSection || it is SmartspaceSection ||
-                        it is KeyguardSliceViewSection || it is AodNotificationIconsSection ||
-                        it is AodPromotedNotificationSection
-                } + customClockSection + notificationIconsSection
-            } else {
-                allSections
-            }
+            return keyguardBlueprintHook
+                .getOrNull()
+                ?.transformSections(id, allSections) ?: allSections
         }
 
     companion object {

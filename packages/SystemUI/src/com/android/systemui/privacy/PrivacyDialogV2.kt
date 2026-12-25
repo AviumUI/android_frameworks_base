@@ -43,7 +43,9 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.Accessibilit
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_COLLAPSE
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_EXPAND
 import androidx.core.view.accessibility.AccessibilityViewCommand
+import com.android.systemui.Flags
 import com.android.systemui.animation.ViewHierarchyAnimator
+import com.android.systemui.hooks.SysUIHooks
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.phone.SystemUIDialog
 import com.android.systemui.util.maybeForceFullscreen
@@ -301,16 +303,59 @@ class PrivacyDialogV2(
             // Stop clicks from propagating
         }
 
-        updateExpansion(ACTION_COLLAPSE, itemCard, expandedLayout, expandToggle)
+        val enableExpandCollapse =
+            SysUIHooks.privacyPolicy.shouldEnableExpandCollapseAnimation()
+                ?: Flags.expandCollapsePrivacyDialog()
+        if (enableExpandCollapse) {
+            updateExpansion(ACTION_COLLAPSE, itemCard, expandedLayout, expandToggle)
 
-        itemCard.setOnClickListener {
-            ViewHierarchyAnimator.animateNextUpdate(
-                rootView = window!!.decorView,
-                excludedViews = setOf(expandedLayout),
+            itemCard.setOnClickListener {
+                ViewHierarchyAnimator.animateNextUpdate(
+                    rootView = window!!.decorView,
+                    excludedViews = setOf(expandedLayout),
+                )
+                val action =
+                    if (expandedLayout.visibility == View.VISIBLE) {
+                        ACTION_COLLAPSE
+                    } else {
+                        ACTION_EXPAND
+                    }
+                updateExpansion(action, itemCard, expandedLayout, expandToggle)
+            }
+        } else {
+            expandToggle.setImageResource(R.drawable.privacy_dialog_expand_toggle_down)
+            ViewCompat.replaceAccessibilityAction(
+                itemCard,
+                AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK,
+                context.getString(R.string.privacy_dialog_expand_action),
+                null,
             )
-            val action =
-                if (expandedLayout.visibility == View.VISIBLE) ACTION_COLLAPSE else ACTION_EXPAND
-            updateExpansion(action, itemCard, expandedLayout, expandToggle)
+
+            itemCard.setOnClickListener {
+                if (expandedLayout.visibility == View.VISIBLE) {
+                    expandedLayout.visibility = View.GONE
+                    expandToggle.setImageResource(R.drawable.privacy_dialog_expand_toggle_down)
+                    ViewCompat.replaceAccessibilityAction(
+                        it!!,
+                        AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK,
+                        context.getString(R.string.privacy_dialog_expand_action),
+                        null,
+                    )
+                } else {
+                    expandedLayout.visibility = View.VISIBLE
+                    expandToggle.setImageResource(R.drawable.privacy_dialog_expand_toggle_up)
+                    ViewCompat.replaceAccessibilityAction(
+                        it!!,
+                        AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK,
+                        context.getString(R.string.privacy_dialog_collapse_action),
+                        null,
+                    )
+                }
+                ViewHierarchyAnimator.animateNextUpdate(
+                    rootView = window!!.decorView,
+                    excludedViews = setOf(expandedLayout),
+                )
+            }
         }
     }
 

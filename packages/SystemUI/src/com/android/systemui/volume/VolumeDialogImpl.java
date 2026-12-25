@@ -65,7 +65,6 @@ import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RotateDrawable;
 import android.graphics.drawable.ShapeDrawable;
 import android.graphics.drawable.shapes.RoundRectShape;
-import android.media.AppVolume;
 import android.media.AudioManager;
 import android.media.AudioSystem;
 import android.os.Debug;
@@ -74,7 +73,6 @@ import android.os.Looper;
 import android.os.Message;
 import android.os.SystemClock;
 import android.os.Trace;
-import android.os.UserHandle;
 import android.os.VibrationEffect;
 import android.provider.Settings;
 import android.provider.Settings.Global;
@@ -117,7 +115,7 @@ import com.android.internal.graphics.drawable.BackgroundBlurDrawable;
 import com.android.internal.jank.InteractionJankMonitor;
 import com.android.internal.view.RotationPolicy;
 import com.android.settingslib.Utils;
-import com.android.systemui.Dependency;
+import com.android.systemui.hooks.VolumeDialogExtensionHook;
 import com.android.systemui.Dumpable;
 import com.android.systemui.Flags;
 import com.android.systemui.Prefs;
@@ -271,8 +269,6 @@ public class VolumeDialogImpl implements VolumeDialog, Dumpable,
     private CaptionsToggleImageButton mODICaptionsIcon;
     private View mSettingsView;
     private ImageButton mSettingsIcon;
-    private View mAppVolumeView;
-    private ImageButton mAppVolumeIcon;
     private final List<VolumeRow> mRows = new ArrayList<>();
     private ConfigurableTexts mConfigurableTexts;
     private final SparseBooleanArray mDynamic = new SparseBooleanArray();
@@ -329,6 +325,7 @@ public class VolumeDialogImpl implements VolumeDialog, Dumpable,
     private final com.android.systemui.util.time.SystemClock mSystemClock;
     private final VolumePanelFlag mVolumePanelFlag;
     private final VolumeDialogInteractor mInteractor;
+    private final Optional<VolumeDialogExtensionHook> mExtensionHook;
     // Optional actions for soundDose
     private Optional<List<CsdWarningAction>>
             mCsdWarningNotificationActions = Optional.of(Collections.emptyList());
@@ -354,6 +351,53 @@ public class VolumeDialogImpl implements VolumeDialog, Dumpable,
             MSDLPlayer msdlPlayer,
             com.android.systemui.util.time.SystemClock systemClock,
             VolumeDialogInteractor interactor) {
+        this(
+                context,
+                volumeDialogController,
+                accessibilityManagerWrapper,
+                deviceProvisionedController,
+                configurationController,
+                mediaOutputDialogManager,
+                interactionJankMonitor,
+                volumePanelNavigationInteractor,
+                volumeNavigator,
+                shouldListenForJank,
+                csdWarningDialogFactory,
+                devicePostureController,
+                looper,
+                volumePanelFlag,
+                dumpManager,
+                secureSettings,
+                vibratorHelper,
+                msdlPlayer,
+                systemClock,
+                interactor,
+                Optional.empty());
+    }
+
+    public VolumeDialogImpl(
+            Context context,
+            VolumeDialogController volumeDialogController,
+            AccessibilityManagerWrapper accessibilityManagerWrapper,
+            DeviceProvisionedController deviceProvisionedController,
+            ConfigurationController configurationController,
+            MediaOutputDialogManager mediaOutputDialogManager,
+            InteractionJankMonitor interactionJankMonitor,
+            VolumePanelNavigationInteractor volumePanelNavigationInteractor,
+            VolumeNavigator volumeNavigator,
+            boolean shouldListenForJank,
+            CsdWarningDialog.Factory csdWarningDialogFactory,
+            DevicePostureController devicePostureController,
+            Looper looper,
+            VolumePanelFlag volumePanelFlag,
+            DumpManager dumpManager,
+            Lazy<SecureSettings> secureSettings,
+            VibratorHelper vibratorHelper,
+            MSDLPlayer msdlPlayer,
+            com.android.systemui.util.time.SystemClock systemClock,
+            VolumeDialogInteractor interactor,
+            Optional<VolumeDialogExtensionHook> extensionHook) {
+        mExtensionHook = extensionHook != null ? extensionHook : Optional.empty();
         mContext =
                 new ContextThemeWrapper(context, R.style.volume_dialog_theme);
         mHandler = new H(looper);
@@ -703,9 +747,6 @@ public class VolumeDialogImpl implements VolumeDialog, Dumpable,
 
         mSettingsView = mDialog.findViewById(R.id.settings_container);
         mSettingsIcon = mDialog.findViewById(R.id.settings);
-
-        mAppVolumeView = mDialog.findViewById(R.id.app_volume_container);
-        mAppVolumeIcon = mDialog.findViewById(R.id.app_volume);
 
         if (mRows.isEmpty()) {
             if (!AudioSystem.isSingleVolume(mContext)) {
@@ -1260,35 +1301,17 @@ public class VolumeDialogImpl implements VolumeDialog, Dumpable,
         }
     }
 
-    private boolean shouldShowAppVolume() {
-        ContentResolver cr = mContext.getContentResolver();
-        int showAppVolume = Settings.System.getIntForUser(mContext.getContentResolver(),
-                 Settings.System.SHOW_APP_VOLUME,
-                 0, UserHandle.USER_CURRENT);
-        if (showAppVolume == 1) {
-            AudioManager audioManager = mController.getAudioManager();
-            for (AppVolume av : audioManager.listAppVolumes()) {
-                if (av.isActive() || av.isMuted() || av.getVolume() < 0.99f) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
     public void initAppVolumeH() {
-        if (mAppVolumeView != null) {
-            mAppVolumeView.setVisibility(shouldShowAppVolume() ? VISIBLE : GONE);
+        if (mDialogView == null) {
+            return;
         }
-        if (mAppVolumeIcon != null) {
-            mAppVolumeIcon.setOnClickListener(v -> {
-                Events.writeEvent(Events.EVENT_SETTINGS_CLICK);
-                dismissH(DISMISS_REASON_SETTINGS_CLICKED);
-                mMediaOutputDialogManager.dismiss();
-                mVolumeNavigator.openVolumePanel(
-                        mVolumePanelNavigationInteractor.getAppVolumePanelRoute());
-            });
-        }
+        mExtensionHook.ifPresent(hook -> hook.initLegacyDialog(mDialogView, () -> {
+            Events.writeEvent(Events.EVENT_SETTINGS_CLICK);
+            dismissH(DISMISS_REASON_SETTINGS_CLICKED);
+            mMediaOutputDialogManager.dismiss();
+            mVolumeNavigator.openVolumePanel(
+                    mVolumePanelNavigationInteractor.getAppVolumePanelRoute());
+        }));
     }
 
     public void initRingerH() {

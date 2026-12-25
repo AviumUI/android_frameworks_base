@@ -24,6 +24,7 @@ import com.android.systemui.biometrics.domain.interactor.FingerprintPropertyInte
 import com.android.systemui.biometrics.domain.interactor.UdfpsOverlayInteractor
 import com.android.systemui.common.ui.domain.interactor.ConfigurationInteractor
 import com.android.systemui.deviceentry.domain.interactor.DeviceEntryUdfpsInteractor
+import com.android.systemui.hooks.SysUIHooks
 import com.android.systemui.keyguard.ui.view.DeviceEntryIconView
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.shade.ShadeDisplayAware
@@ -100,8 +101,22 @@ constructor(
 
     private val fgIconColor: Flow<Int?> =
         configurationInteractor.onAnyConfigurationChange
-            .map { null }
-            .onStart { emit(null) }
+            .map {
+                if (SysUIHooks.deviceEntryIconStyle.useCustomUdfpsIcon()) {
+                    null
+                } else {
+                    Utils.getColorAttrDefaultColor(context, android.R.attr.textColorPrimary)
+                }
+            }
+            .onStart {
+                emit(
+                    if (SysUIHooks.deviceEntryIconStyle.useCustomUdfpsIcon()) {
+                        null
+                    } else {
+                        Utils.getColorAttrDefaultColor(context, android.R.attr.textColorPrimary)
+                    }
+                )
+            }
     private val fgIconPadding: Flow<Int> = udfpsOverlayInteractor.iconPadding
     val fgViewModel: Flow<DeviceEntryForegroundViewModel.ForegroundIconViewModel> =
         combine(fgIconColor, fgIconPadding) { color, padding ->

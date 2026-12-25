@@ -25,6 +25,7 @@ import com.android.internal.jank.InteractionJankMonitor;
 import com.android.systemui.CoreStartable;
 import com.android.systemui.Flags;
 import com.android.systemui.dump.DumpManager;
+import com.android.systemui.hooks.VolumeDialogExtensionHook;
 import com.android.systemui.media.dialog.MediaOutputDialogManager;
 import com.android.systemui.plugins.VolumeDialog;
 import com.android.systemui.plugins.VolumeDialogController;
@@ -51,6 +52,8 @@ import com.android.systemui.volume.panel.dagger.factory.VolumePanelComponentFact
 import com.android.systemui.volume.panel.shared.flag.VolumePanelFlag;
 import com.android.systemui.volume.ui.navigation.VolumeNavigator;
 import com.google.android.msdl.domain.MSDLPlayer;
+
+import java.util.Optional;
 
 import dagger.Binds;
 import dagger.Lazy;
@@ -129,7 +132,8 @@ public interface VolumeModule {
             VibratorHelper vibratorHelper,
             MSDLPlayer msdlPlayer,
             SystemClock systemClock,
-            VolumeDialogInteractor interactor) {
+            VolumeDialogInteractor interactor,
+            Optional<VolumeDialogExtensionHook> volumeDialogExtensionHook) {
         if (Flags.volumeRedesign()) {
             return volumeDialogProvider.get();
         } else {
@@ -153,7 +157,8 @@ public interface VolumeModule {
                     vibratorHelper,
                     msdlPlayer,
                     systemClock,
-                    interactor);
+                    interactor,
+                    volumeDialogExtensionHook);
             impl.setStreamImportant(AudioManager.STREAM_SYSTEM, false);
             impl.setAutomute(true);
             impl.setSilentMode(false);

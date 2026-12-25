@@ -34,6 +34,7 @@ import com.airbnb.lottie.LottieCompositionFactory
 import com.airbnb.lottie.LottieDrawable
 import com.android.systemui.common.ui.view.TouchHandlingView
 import com.android.systemui.log.TouchHandlingViewLogger
+import com.android.systemui.hooks.SysUIHooks
 import com.android.systemui.res.R
 
 class DeviceEntryIconView
@@ -125,9 +126,16 @@ constructor(
             R.id.unlocked,
         )
         // FINGERPRINT
+        val iconStyleHook = SysUIHooks.deviceEntryIconStyle
+        val customFpDrawable =
+            if (iconStyleHook.useCustomUdfpsIcon()) {
+                iconStyleHook.getCustomUdfpsDrawable(context)
+            } else {
+                null
+            }
         animatedIconDrawable.addState(
             getIconState(IconType.FINGERPRINT, false),
-            context.getDrawable(R.drawable.icon_fp)!!,
+            customFpDrawable ?: context.getDrawable(R.drawable.ic_fingerprint)!!,
             R.id.locked_fp,
         )
 
@@ -145,11 +153,28 @@ constructor(
             R.id.unlocked_aod,
         )
         // FINGERPRINT
-        animatedIconDrawable.addState(
-            getIconState(IconType.FINGERPRINT, true),
-            context.getDrawable(R.drawable.icon_fp)!!,
-            R.id.udfps_aod_fp,
-        )
+        val customAodFpDrawable =
+            if (iconStyleHook.useCustomUdfpsIcon()) {
+                iconStyleHook.getCustomUdfpsDrawable(context)
+            } else {
+                null
+            }
+        if (customAodFpDrawable != null) {
+            animatedIconDrawable.addState(
+                getIconState(IconType.FINGERPRINT, true),
+                customAodFpDrawable,
+                R.id.udfps_aod_fp,
+            )
+        } else {
+            LottieCompositionFactory.fromRawRes(mContext, R.raw.udfps_aod_fp).addListener { result ->
+                aodFpDrawable.setComposition(result)
+            }
+            animatedIconDrawable.addState(
+                getIconState(IconType.FINGERPRINT, true),
+                aodFpDrawable,
+                R.id.udfps_aod_fp,
+            )
+        }
 
         // WILDCARD: should always be the last state added since any states will match with this
         // and therefore won't get matched with subsequent states.
@@ -161,20 +186,22 @@ constructor(
     }
 
     private fun setupIconTransitions() {
-        /*
-        // LockscreenFp <=> LockscreenUnlocked
-        animatedIconDrawable.addTransition(
-            R.id.locked_fp,
-            R.id.unlocked,
-            context.getDrawable(R.drawable.fp_to_unlock) as AnimatedVectorDrawable,
-            /* reversible */ false,
-        )
-        animatedIconDrawable.addTransition(
-            R.id.unlocked,
-            R.id.locked_fp,
-            context.getDrawable(R.drawable.unlock_to_fp) as AnimatedVectorDrawable,
-            /* reversible */ false,
-        )*/
+        val useCustomUdfpsIcon = SysUIHooks.deviceEntryIconStyle.useCustomUdfpsIcon()
+        if (!useCustomUdfpsIcon) {
+            // LockscreenFp <=> LockscreenUnlocked
+            animatedIconDrawable.addTransition(
+                R.id.locked_fp,
+                R.id.unlocked,
+                context.getDrawable(R.drawable.fp_to_unlock) as AnimatedVectorDrawable,
+                /* reversible */ false,
+            )
+            animatedIconDrawable.addTransition(
+                R.id.unlocked,
+                R.id.locked_fp,
+                context.getDrawable(R.drawable.unlock_to_fp) as AnimatedVectorDrawable,
+                /* reversible */ false,
+            )
+        }
 
         // LockscreenLocked <=> AodLocked
         animatedIconDrawable.addTransition(
@@ -219,13 +246,14 @@ constructor(
         )
 
         // LockscreenFingerprint => LockscreenLocked
-        /*
-        animatedIconDrawable.addTransition(
-            R.id.locked_fp,
-            R.id.locked,
-            context.getDrawable(R.drawable.fp_to_locked) as AnimatedVectorDrawable,
-            /* reversible */ false,
-        )*/
+        if (!useCustomUdfpsIcon) {
+            animatedIconDrawable.addTransition(
+                R.id.locked_fp,
+                R.id.locked,
+                context.getDrawable(R.drawable.fp_to_locked) as AnimatedVectorDrawable,
+                /* reversible */ false,
+            )
+        }
 
         // LockscreenUnlocked <=> AodLocked
         animatedIconDrawable.addTransition(

@@ -26,8 +26,6 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.drawable.Icon;
-import android.os.UserHandle;
-import android.provider.Settings;
 import android.util.AttributeSet;
 import android.util.Property;
 import android.view.ContextThemeWrapper;
@@ -42,6 +40,7 @@ import androidx.collection.ArrayMap;
 import com.android.app.animation.Interpolators;
 import com.android.internal.statusbar.StatusBarIcon;
 import com.android.settingslib.Utils;
+import com.android.systemui.hooks.SysUIHooks;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.StatusBarIconView;
 import com.android.systemui.statusbar.headsup.shared.StatusBarNoHunBehavior;
@@ -834,9 +833,10 @@ public class NotificationIconContainer extends ViewGroup {
                     }
                 }
                 icon.setVisibleState(visibleState, animationsAllowed);
-                boolean newIconStyle = Settings.System.getIntForUser(getContext().getContentResolver(),
-                            Settings.System.STATUSBAR_COLORED_ICONS, 0, UserHandle.USER_CURRENT) == 1;
-                if (icon.getStatusBarIcon().pkg.contains("systemui") || !newIconStyle) {
+                String pkg = icon.getStatusBarIcon() != null && icon.getStatusBarIcon().pkg != null
+                        ? icon.getStatusBarIcon().pkg : "";
+                if (!SysUIHooks.getStatusBarNotificationIcon()
+                        .shouldSuppressNotificationTint(getContext(), pkg)) {
                     if (mOverrideIconColor) {
                         int overrideIconColor = mUseInverseOverrideIconColor
                                 ? mThemedTextColorPrimaryInverse : mThemedTextColorPrimary;
@@ -886,10 +886,11 @@ public class NotificationIconContainer extends ViewGroup {
             super.initFrom(view);
             if (view instanceof StatusBarIconView) {
                 StatusBarIconView icon = (StatusBarIconView) view;
-                boolean newIconStyle = Settings.System.getIntForUser(getContext().getContentResolver(),
-                            Settings.System.STATUSBAR_COLORED_ICONS, 0, UserHandle.USER_CURRENT) == 1;
-                if (icon.getStatusBarIcon().pkg.contains("systemui") || !newIconStyle) {
-                    iconColor = ((StatusBarIconView) view).getStaticDrawableColor();
+                String pkg = icon.getStatusBarIcon() != null && icon.getStatusBarIcon().pkg != null
+                        ? icon.getStatusBarIcon().pkg : "";
+                if (!SysUIHooks.getStatusBarNotificationIcon()
+                        .shouldSuppressNotificationTint(getContext(), pkg)) {
+                    iconColor = icon.getStaticDrawableColor();
                 } else {
                     iconColor = StatusBarIconView.NO_COLOR;
                 }

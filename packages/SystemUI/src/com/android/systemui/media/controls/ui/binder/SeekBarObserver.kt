@@ -24,6 +24,7 @@ import androidx.lifecycle.Observer
 import com.android.app.animation.Interpolators
 import com.android.app.tracing.TraceStateLogger
 import com.android.internal.annotations.VisibleForTesting
+import com.android.systemui.hooks.SysUIHooks
 import com.android.systemui.media.controls.ui.drawable.SquigglyProgress
 import com.android.systemui.media.controls.ui.view.MediaViewHolder
 import com.android.systemui.media.controls.ui.viewmodel.SeekBarViewModel
@@ -118,8 +119,11 @@ open class SeekBarObserver(private val holder: MediaViewHolder) :
         holder.seekBar.thumb.alpha = if (data.seekAvailable) 255 else 0
         holder.seekBar.isEnabled = data.seekAvailable
         progressDrawable?.animate =
-            data.playing && !data.scrubbing && animationEnabled && data.listening
-            && data.enableSquiggle
+            data.playing &&
+                !data.scrubbing &&
+                animationEnabled &&
+                data.listening &&
+                SysUIHooks.mediaControl.isSquiggleAnimationEnabled(holder.seekBar.context)
         progressDrawable?.transitionEnabled = !data.seekAvailable
 
         if (holder.seekBar.maxHeight != seekBarEnabledMaxHeight) {

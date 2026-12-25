@@ -45,6 +45,12 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         // that [textTruncationHelper.shouldShowText] works correctly.
         super.onMeasure(textTruncationHelper.unlimitedWidthMeasureSpec.specInt, heightMeasureSpec)
 
+        // Compute the bounded widthMeasureSpec without hiding the text so marquee scrolling works.
+        textTruncationHelper.shouldShowText(
+            desiredTextWidthPx = measuredWidth,
+            widthMeasureSpec = SysuiMeasureSpec(widthMeasureSpec),
+        )
+
         // Show the text with the width spec specified by the helper
         super.onMeasure(textTruncationHelper.widthMeasureSpec.specInt, heightMeasureSpec)
     }

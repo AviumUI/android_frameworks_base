@@ -424,7 +424,6 @@ android_library {
         "SystemUICustomizationLib",
         "SettingsLib",
         "WindowManager-Shell",
-        "avium-popupview-shell",
         "androidx.leanback_leanback",
         "androidx.slice_slice-core",
         "androidx.slice_slice-view",
@@ -518,7 +517,6 @@ android_library {
     static_libs: [
         "//frameworks/libs/systemui:compilelib",
         "com.android.systemui.pods-api-aosp-handheld",
-        "smart-sidebar-api",
         "SystemUI-res",
         "WifiTrackerLib",
         "WindowManager-Shell",

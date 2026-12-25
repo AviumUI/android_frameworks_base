@@ -104,10 +104,9 @@ import java.util.function.Consumer;
 
 import javax.inject.Inject;
 
-/*
- * Ext add
- */
-import android.os.SystemProperties;
+import com.android.systemui.hooks.ScrimPolicyHook;
+
+import java.util.Optional;
 
 /**
  * Controls both the scrim behind the notifications and in front of the notifications (when a
@@ -382,6 +381,40 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
     Consumer<TransitionStep> mBouncerToGoneTransition;
 
     private boolean mViewsAttached;
+    private final Optional<ScrimPolicyHook> mScrimPolicyHook;
+
+    public ScrimController(
+            LightBarController lightBarController,
+            DozeParameters dozeParameters,
+            KeyguardStateController keyguardStateController,
+            DelayedWakeLock.Factory delayedWakeLockFactory,
+            @Main Handler handler,
+            KeyguardUpdateMonitor keyguardUpdateMonitor,
+            DockManager dockManager,
+            ConfigurationController configurationController,
+            ScreenOffAnimationController screenOffAnimationController,
+            KeyguardUnlockAnimationController keyguardUnlockAnimationController,
+            StatusBarKeyguardViewManager statusBarKeyguardViewManager,
+            PrimaryBouncerToDreamingTransitionViewModel primaryBouncerToDreamingTransitionViewModel,
+            PrimaryBouncerToGoneTransitionViewModel primaryBouncerToGoneTransitionViewModel,
+            AlternateBouncerToGoneTransitionViewModel alternateBouncerToGoneTransitionViewModel,
+            LockscreenToDreamingTransitionViewModel lockscreenToDreamingTransitionViewModel,
+            KeyguardTransitionInteractor keyguardTransitionInteractor,
+            KeyguardInteractor keyguardInteractor,
+            @Main CoroutineDispatcher mainDispatcher,
+            LargeScreenShadeInterpolator largeScreenShadeInterpolator,
+            BlurConfig blurConfig,
+            @Main Context context,
+            Lazy<WindowRootViewBlurInteractor> windowRootViewBlurInteractor) {
+        this(lightBarController, dozeParameters, keyguardStateController, delayedWakeLockFactory,
+                handler, keyguardUpdateMonitor, dockManager, configurationController,
+                screenOffAnimationController, keyguardUnlockAnimationController,
+                statusBarKeyguardViewManager, primaryBouncerToDreamingTransitionViewModel,
+                primaryBouncerToGoneTransitionViewModel, alternateBouncerToGoneTransitionViewModel,
+                lockscreenToDreamingTransitionViewModel, keyguardTransitionInteractor,
+                keyguardInteractor, mainDispatcher, largeScreenShadeInterpolator, blurConfig,
+                context, windowRootViewBlurInteractor, Optional.empty());
+    }
 
     @Inject
     public ScrimController(
@@ -406,7 +439,8 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
             LargeScreenShadeInterpolator largeScreenShadeInterpolator,
             BlurConfig blurConfig,
             @Main Context context,
-            Lazy<WindowRootViewBlurInteractor> windowRootViewBlurInteractor) {
+            Lazy<WindowRootViewBlurInteractor> windowRootViewBlurInteractor,
+            Optional<ScrimPolicyHook> scrimPolicyHook) {
         SceneContainerFlag.assertInLegacyMode();
         mContext = context;
         mScrimStateListener = lightBarController::setScrimState;
@@ -453,6 +487,7 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
         mKeyguardTransitionInteractor = keyguardTransitionInteractor;
         mKeyguardInteractor = keyguardInteractor;
         mMainDispatcher = mainDispatcher;
+        mScrimPolicyHook = scrimPolicyHook != null ? scrimPolicyHook : Optional.empty();
     }
 
     /**
@@ -1048,11 +1083,8 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
         mInFrontAlpha = mState.getFrontAlpha();
         mBehindAlpha = mState.getBehindAlpha();
         mNotificationsAlpha = mState.getNotifAlpha();
-        /*
-         * Ext add
-         * disable to view scrim
-         */
-        boolean isViewScrim = SystemProperties.getBoolean("persist.avium.lockscreendim", false);
+        boolean disableKeyguardBehindDim =
+                mScrimPolicyHook.map(ScrimPolicyHook::shouldDisableKeyguardBehindDim).orElse(false);
 
         assertAlphasValid();
 
@@ -1120,11 +1152,7 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
             int behindTint = result.first;
             float behindAlpha = result.second;
 
-            /*
-             * Ext add
-             * Remove the scrimView on lock screen
-             */
-            if (mState == ScrimState.KEYGUARD && isViewScrim) {
+            if (mState == ScrimState.KEYGUARD && disableKeyguardBehindDim) {
                 behindAlpha = 0.0f;
                 behindTint = Color.TRANSPARENT;
             }

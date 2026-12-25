@@ -16,10 +16,12 @@
 
 package com.android.systemui.volume.dialog.dagger.module
 
-import com.android.systemui.volume.dialog.appvolume.ui.binder.VolumeDialogAppVolumeButtonViewBinder
-import com.android.systemui.volume.dialog.appvolume.ui.binder.VolumeDialogAppVolumeDrawerViewBinder
+import com.android.systemui.hooks.VolumeDialogExtensionHook
 import com.android.systemui.volume.dialog.captions.ui.binder.VolumeDialogCaptionsButtonViewBinder
 import com.android.systemui.volume.dialog.dagger.scope.VolumeDialog
+import com.android.systemui.volume.dialog.dagger.scope.VolumeDialogScope
+import com.android.systemui.volume.dialog.domain.interactor.VolumeDialogCallbacksInteractor
+import com.android.systemui.volume.dialog.domain.interactor.VolumeDialogVisibilityInteractor
 import com.android.systemui.volume.dialog.ringer.data.repository.VolumeDialogRingerFeedbackRepository
 import com.android.systemui.volume.dialog.ringer.data.repository.VolumeDialogRingerFeedbackRepositoryImpl
 import com.android.systemui.volume.dialog.ringer.ui.binder.VolumeDialogRingerViewBinder
@@ -27,9 +29,12 @@ import com.android.systemui.volume.dialog.settings.ui.binder.VolumeDialogSetting
 import com.android.systemui.volume.dialog.sliders.dagger.VolumeDialogSliderComponent
 import com.android.systemui.volume.dialog.sliders.ui.VolumeDialogSlidersViewBinder
 import com.android.systemui.volume.dialog.ui.binder.ViewBinder
+import com.android.systemui.volume.dialog.ui.viewmodel.VolumeDialogViewModel
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
+import java.util.Optional
+import kotlinx.coroutines.CoroutineScope
 
 /** Dagger module for volume dialog code in the volume package */
 @Module(subcomponents = [VolumeDialogSliderComponent::class])
@@ -43,22 +48,39 @@ interface VolumeDialogModule {
     companion object {
 
         @Provides
+        @VolumeDialogScope
+        fun provideExtensionSession(
+            extensionHook: Optional<VolumeDialogExtensionHook>,
+            @VolumeDialog dialogScope: CoroutineScope,
+            callbacksInteractor: VolumeDialogCallbacksInteractor,
+            visibilityInteractor: VolumeDialogVisibilityInteractor,
+            dialogViewModel: VolumeDialogViewModel,
+        ): Optional<VolumeDialogExtensionHook.Session> =
+            extensionHook.flatMap { hook ->
+                Optional.ofNullable(
+                    hook.createSession(
+                        dialogScope = dialogScope,
+                        callbacksInteractor = callbacksInteractor,
+                        visibilityInteractor = visibilityInteractor,
+                        dialogViewModel = dialogViewModel,
+                    )
+                )
+            }
+
+        @Provides
         @VolumeDialog
         fun provideViewBinders(
             slidersViewBinder: VolumeDialogSlidersViewBinder,
             ringerViewBinder: VolumeDialogRingerViewBinder,
             settingsButtonViewBinder: VolumeDialogSettingsButtonViewBinder,
             captionsButtonViewBinder: VolumeDialogCaptionsButtonViewBinder,
-            appVolumeButtonViewBinder: VolumeDialogAppVolumeButtonViewBinder,
-            appVolumeDrawerViewBinder: VolumeDialogAppVolumeDrawerViewBinder,
+            extensionSession: Optional<VolumeDialogExtensionHook.Session>,
         ): List<ViewBinder> =
             listOf(
                 slidersViewBinder,
                 ringerViewBinder,
                 settingsButtonViewBinder,
                 captionsButtonViewBinder,
-                appVolumeButtonViewBinder,
-                appVolumeDrawerViewBinder,
-            )
+            ) + extensionSession.map { it.viewBinders }.orElse(emptyList())
     }
 }

@@ -28,6 +28,7 @@ import androidx.test.filters.SmallTest
 import com.android.internal.logging.testing.UiEventLoggerFake
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.appops.AppOpItem
+import com.android.systemui.hooks.SysUIHooks
 import com.android.systemui.appops.AppOpsController
 import com.android.systemui.privacy.logging.PrivacyLogger
 import com.android.systemui.settings.UserTracker
@@ -535,7 +536,7 @@ class AppOpsPrivacyItemMonitorTest : SysuiTestCase() {
             .`when`(appOpsController)
             .getActiveAppOps(anyBoolean())
 
-        assertEquals(appOpsPrivacyItemMonitor.getActivePrivacyItems().size, 1)
+        assertEquals(appOpsPrivacyItemMonitor.getActivePrivacyItems().size, 0)
         // Expect logs for SYSTEM_APP and ALL_APP when location is first used by a system app.
         assertEquals(uiEventLogger.numLogs(), 2)
         Truth.assertThat(
@@ -593,7 +594,7 @@ class AppOpsPrivacyItemMonitorTest : SysuiTestCase() {
             .`when`(appOpsController)
             .getActiveAppOps(anyBoolean())
 
-        assertEquals(appOpsPrivacyItemMonitor.getActivePrivacyItems().size, 1)
+        assertEquals(appOpsPrivacyItemMonitor.getActivePrivacyItems().size, 0)
         // Expect logs for SYSTEM_APP and ALL_APP.
         assertEquals(uiEventLogger.numLogs(), 2)
         Truth.assertThat(
@@ -647,7 +648,7 @@ class AppOpsPrivacyItemMonitorTest : SysuiTestCase() {
             .`when`(appOpsController)
             .getActiveAppOps(anyBoolean())
 
-        assertEquals(appOpsPrivacyItemMonitor.getActivePrivacyItems().size, 1)
+        assertEquals(appOpsPrivacyItemMonitor.getActivePrivacyItems().size, 0)
         // Expect logs for BACKGROUND_APP and ALL_APP when location is first used by a background app.
         assertEquals(uiEventLogger.numLogs(), 2)
         Truth.assertThat(
@@ -725,7 +726,7 @@ class AppOpsPrivacyItemMonitorTest : SysuiTestCase() {
             .`when`(appOpsController)
             .getActiveAppOps(anyBoolean())
 
-        assertEquals(appOpsPrivacyItemMonitor.getActivePrivacyItems().size, 1)
+        assertEquals(appOpsPrivacyItemMonitor.getActivePrivacyItems().size, 0)
         // Expect logs for BACKGROUND_APP and ALL_APP.
         assertEquals(uiEventLogger.numLogs(), 2)
         Truth.assertThat(
@@ -745,6 +746,54 @@ class AppOpsPrivacyItemMonitorTest : SysuiTestCase() {
                 }
             )
             .isTrue()
+    }
+
+    @Test
+    fun locationOpSystemAndBackground_whenHookAlwaysDisplaysLocationOp_returnsPrivacyItem() {
+        val previousHook = SysUIHooks.privacyPolicy
+        SysUIHooks.privacyPolicy =
+            object : SysUIHooks.PrivacyPolicyHook {
+                override fun shouldAlwaysDisplayLocationOp(): Boolean = true
+            }
+        try {
+            doReturn(
+                    listOf(
+                        AppOpItem(AppOpsManager.OP_FINE_LOCATION, TEST_UID, "com.google.android.gms", 0)
+                    )
+                )
+                .`when`(appOpsController)
+                .getActiveAppOps(anyBoolean())
+
+            assertEquals(1, appOpsPrivacyItemMonitor.getActivePrivacyItems().size)
+
+            doReturn(512)
+                .`when`(packageManager)
+                .getPermissionFlags(
+                    "android.permission.ACCESS_FINE_LOCATION",
+                    "com.google.android.apps.maps",
+                    UserHandle.getUserHandleForUid(TEST_UID),
+                )
+            val process = ActivityManager.RunningAppProcessInfo()
+            process.uid = TEST_UID
+            process.importance = IMPORTANCE_CACHED
+            doReturn(listOf(process)).`when`(activityManager).runningAppProcesses
+            doReturn(
+                    listOf(
+                        AppOpItem(
+                            AppOpsManager.OP_FINE_LOCATION,
+                            TEST_UID,
+                            "com.google.android.apps.maps",
+                            0,
+                        )
+                    )
+                )
+                .`when`(appOpsController)
+                .getActiveAppOps(anyBoolean())
+
+            assertEquals(1, appOpsPrivacyItemMonitor.getActivePrivacyItems().size)
+        } finally {
+            SysUIHooks.privacyPolicy = previousHook
+        }
     }
 
     @Test

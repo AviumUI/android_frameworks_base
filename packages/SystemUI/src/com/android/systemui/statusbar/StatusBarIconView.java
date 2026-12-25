@@ -30,7 +30,6 @@ import android.content.pm.ActivityInfo;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.content.res.Resources;
-import android.database.ContentObserver;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorMatrixColorFilter;
@@ -39,11 +38,8 @@ import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
-import android.net.Uri;
-import android.os.Handler;
 import android.os.Trace;
 import android.os.UserHandle;
-import android.provider.Settings;
 import android.service.notification.StatusBarNotification;
 import android.text.TextUtils;
 import android.util.FloatProperty;
@@ -64,6 +60,7 @@ import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.statusbar.StatusBarIcon;
 import com.android.internal.statusbar.StatusBarIcon.Shape;
 import com.android.internal.util.ContrastColorUtil;
+import com.android.systemui.hooks.SysUIHooks;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.statusbar.notification.NotificationContentDescription;
@@ -198,7 +195,24 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
     private final NotificationDozeHelper mDozer;
     private boolean mNewIconStyle;
     private boolean mShowNotificationCount;
-    private SettingsObserver mSettingsObserver;
+    private boolean mSettingsListenerRegistered;
+    private final Runnable mSettingsListener = () -> {
+        boolean oldIconStyle = mNewIconStyle;
+        boolean oldShowCount = mShowNotificationCount;
+
+        updateSettings();
+
+        if (oldIconStyle != mNewIconStyle) {
+            post(() -> {
+                updateDrawable();
+                setStaticDrawableColor(mDrawableColor);
+            });
+        }
+
+        if (oldShowCount != mShowNotificationCount && mIcon != null) {
+            post(() -> set(mIcon, true));
+        }
+    };
 
     public StatusBarIconView(Context context, String slot, StatusBarNotification sbn) {
         this(context, slot, sbn, false);
@@ -217,10 +231,10 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
         mBlocked = blocked;
         mSlot = slot;
         updateSettings();
-        setupSettingsObserver();
         mNumberPain = new Paint();
         mNumberPain.setTextAlign(Paint.Align.CENTER);
-        mNumberPain.setColor(context.getColor(R.color.notification_number_text_color));
+        mNumberPain.setColor(SysUIHooks.getStatusBarNotificationIcon()
+                .getNotificationNumberTextColor(context));
         mNumberPain.setAntiAlias(true);
         mNumberPain.setTypeface(Typeface.DEFAULT_BOLD);
         mNumberPain.setTextSize(8 * getResources().getDisplayMetrics().density);
@@ -237,54 +251,41 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
     }
 
     private void updateSettings() {
-        mNewIconStyle = Settings.System.getIntForUser(getContext().getContentResolver(),
-            Settings.System.STATUSBAR_COLORED_ICONS, 0, UserHandle.USER_CURRENT) == 1;
-        mShowNotificationCount = Settings.System.getIntForUser(getContext().getContentResolver(),
-            Settings.System.STATUSBAR_NOTIF_COUNT, 0, UserHandle.USER_CURRENT) == 1;
+        SysUIHooks.StatusBarNotificationIconHook hook = SysUIHooks.getStatusBarNotificationIcon();
+        mNewIconStyle = hook.isColoredIconsEnabled(getContext());
+        mShowNotificationCount = hook.isNotificationCountEnabled(getContext());
     }
 
-    private void setupSettingsObserver() {
-        if (mSettingsObserver == null) {
-            mSettingsObserver = new SettingsObserver(new Handler());
-            getContext().getContentResolver().registerContentObserver(
-                Settings.System.getUriFor(Settings.System.STATUSBAR_COLORED_ICONS),
-                false, mSettingsObserver, UserHandle.USER_ALL);
-            getContext().getContentResolver().registerContentObserver(
-                Settings.System.getUriFor(Settings.System.STATUSBAR_NOTIF_COUNT),
-                false, mSettingsObserver, UserHandle.USER_ALL);
+    private void registerSettingsListener() {
+        if (!mSettingsListenerRegistered) {
+            SysUIHooks.getStatusBarNotificationIcon()
+                    .registerSettingsListener(getContext(), mSettingsListener);
+            mSettingsListenerRegistered = true;
         }
     }
 
-    private class SettingsObserver extends ContentObserver {
-        public SettingsObserver(Handler handler) {
-            super(handler);
+    @Override
+    public void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        boolean oldIconStyle = mNewIconStyle;
+        boolean oldShowCount = mShowNotificationCount;
+        updateSettings();
+        registerSettingsListener();
+        if (oldIconStyle != mNewIconStyle && mIcon != null) {
+            updateDrawable();
+            setStaticDrawableColor(mDrawableColor);
         }
-
-        @Override
-        public void onChange(boolean selfChange, Uri uri) {
-            boolean oldIconStyle = mNewIconStyle;
-            boolean oldShowCount = mShowNotificationCount;
-
-            updateSettings();
-
-            if (oldIconStyle != mNewIconStyle) {
-                post(() -> {
-                    updateDrawable();
-                    setStaticDrawableColor(mDrawableColor);
-                });
-            }
-
-            if (oldShowCount != mShowNotificationCount && mIcon != null) {
-                post(() -> set(mIcon, true));
-            }
+        if (oldShowCount != mShowNotificationCount && mIcon != null) {
+            set(mIcon, true);
         }
     }
 
+    @Override
     public void onDetachedFromWindow() {
         super.onDetachedFromWindow();
-        if (mSettingsObserver != null) {
-            getContext().getContentResolver().unregisterContentObserver(mSettingsObserver);
-            mSettingsObserver = null;
+        if (mSettingsListenerRegistered) {
+            SysUIHooks.getStatusBarNotificationIcon().unregisterSettingsListener(mSettingsListener);
+            mSettingsListenerRegistered = false;
         }
     }
 
@@ -293,7 +294,8 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
     public void maybeUpdateIconScaleDimens() {
         if (isFixedSpaceSystemIcon()) {
             updateIconScaleForFixedSpaceSystemIcon();
-        } else if (isShownWithNotifications()) {
+        } else if (isShownWithNotifications()
+                || (mIcon != null && mIcon.shape == Shape.FIXED_SPACE)) {
             updateIconScaleForNonSystemIcons();
         } else {
             updateIconScaleForSystemIcons();
@@ -303,7 +305,9 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
     private boolean isFixedSpaceSystemIcon() {
         return !isShownWithNotifications()
                 && mIcon != null
-                && mIcon.shape == Shape.FIXED_SPACE;
+                && mIcon.shape == Shape.FIXED_SPACE
+                && mFixedSpaceSystemIconSize > 0
+                && SysUIHooks.getStatusBarLayout().isFixedSpaceSystemIcon(mSlot);
     }
 
     private int getFixedSpaceSystemIconDrawingSize() {
@@ -460,7 +464,7 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
         mStatusBarIconDrawingSize =
                 res.getDimensionPixelSize(R.dimen.status_bar_icon_drawing_size);
         mFixedSpaceSystemIconSize =
-                res.getDimensionPixelSize(R.dimen.status_bar_fixed_space_system_icon_size);
+                SysUIHooks.getStatusBarLayout().getFixedSpaceSystemIconSizePx(getContext());
         if (applyRadius) {
             mDotRadius = mStaticDotRadius;
         }
@@ -533,7 +537,10 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
         return set(mIcon, true);
     }
 
-    private boolean set(StatusBarIcon icon, boolean force) {
+    public boolean set(StatusBarIcon icon, boolean force) {
+        if (icon == null) {
+            return false;
+        }
         final boolean iconEquals = mIcon != null && equalIcons(mIcon.icon, icon.icon);
         final boolean levelEquals = iconEquals
                 && mIcon.iconLevel == icon.iconLevel;
@@ -541,9 +548,6 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
                 && mIcon.visible == icon.visible;
         final boolean numberEquals = mIcon != null
                 && mIcon.number == icon.number;
-        if (icon == null) {
-            return false;
-        }
         final boolean shapeChanged = mIcon == null || mIcon.shape != icon.shape;
         mIcon = icon.clone();
         setContentDescription(icon.contentDescription);
@@ -570,10 +574,14 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
         if (!numberEquals || force) {
             if (icon.number > 0 && mShowNotificationCount) {
                 if (mNumberBackground == null) {
-                    mNumberBackground = getContext().getResources().getDrawable(
-                            R.drawable.ic_notification_overlay);
+                    mNumberBackground = SysUIHooks.getStatusBarNotificationIcon()
+                            .getNotificationOverlayDrawable(getContext());
                 }
-                placeNumber();
+                if (mNumberBackground != null) {
+                    placeNumber();
+                } else {
+                    mNumberText = null;
+                }
             } else {
                 mNumberBackground = null;
                 mNumberText = null;
@@ -669,16 +677,14 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
 
     @Nullable
     private Drawable loadDrawable(Context context, StatusBarIcon statusBarIcon) {
-        Drawable icon;
-        String pkgName = statusBarIcon.pkg;
-        try {
-            icon = pkgName.contains("systemui") || !mNewIconStyle ?
-                                getIcon(context, statusBarIcon)
-                               : context.getPackageManager().getApplicationIcon(pkgName);
-        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
-            icon = getIcon(context, statusBarIcon);
+        if (mNewIconStyle && statusBarIcon.pkg != null) {
+            Drawable colored = SysUIHooks.getStatusBarNotificationIcon()
+                    .resolveColoredAppIcon(context, statusBarIcon.pkg);
+            if (colored != null) {
+                return colored;
+            }
         }
-        return icon;
+        return getIcon(context, statusBarIcon);
     }
 
     private Drawable getIcon(Context context, StatusBarIcon statusBarIcon) {
@@ -812,11 +818,11 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
 
     void placeNumber() {
         final String str;
-        final int tooBig = getContext().getResources().getInteger(
-                R.integer.status_bar_notification_info_maxnum);
+        final SysUIHooks.StatusBarNotificationIconHook hook =
+                SysUIHooks.getStatusBarNotificationIcon();
+        final int tooBig = hook.getNotificationMaxNum(getContext());
         if (mIcon.number > tooBig) {
-            str = getContext().getResources().getString(
-                        R.string.status_bar_notification_info_overflow);
+            str = hook.getNotificationOverflowText(getContext());
         } else {
             NumberFormat f = NumberFormat.getIntegerInstance();
             str = f.format(mIcon.number);
@@ -835,8 +841,8 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
         }
         mNumberX = w-r.right-((dw-r.right-r.left)/2);
         int dh = r.top + th + r.bottom;
-        if (dh < mNumberBackground.getMinimumWidth()) {
-            dh = mNumberBackground.getMinimumWidth();
+        if (dh < mNumberBackground.getMinimumHeight()) {
+            dh = mNumberBackground.getMinimumHeight();
         }
         mNumberY = h-r.bottom-((dh-r.top-th-r.bottom)/2);
         mNumberBackground.setBounds(w-dw, h-dh, w, h);
@@ -896,8 +902,9 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
      * transitioning this also immediately sets the color.
      */
     public void setStaticDrawableColor(int color) {
-        if (isNotification() && mNewIconStyle &&
-                (mIcon != null && !mIcon.pkg.contains("systemui"))) {
+        if (isNotification() && mNewIconStyle && mIcon != null && mIcon.pkg != null
+                && SysUIHooks.getStatusBarNotificationIcon()
+                        .shouldSuppressNotificationTint(getContext(), mIcon.pkg)) {
             color = NO_COLOR;
         }
         mDrawableColor = color;

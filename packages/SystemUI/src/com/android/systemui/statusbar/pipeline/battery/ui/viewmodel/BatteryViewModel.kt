@@ -25,6 +25,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import com.android.systemui.Flags
+import com.android.systemui.hooks.SysUIHooks
 import com.android.systemui.common.shared.model.ContentDescription
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.lifecycle.ExclusiveActivatable
@@ -336,10 +337,12 @@ sealed class BatteryViewModel(
          * bar icons)
          */
         fun getStatusBarBatteryHeight(context: Context): TextUnit {
+            val hookHeight = SysUIHooks.statusBarLayout.getStatusBarBatteryHeightSp()
+            val baseHeight = if (hookHeight > 0f) hookHeight else 13f
             return if (StatusBarConnectedDisplays.isEnabled) {
-                (12 * getScaleFactor(context)).sp
+                (baseHeight * getScaleFactor(context)).sp
             } else {
-                12.sp
+                baseHeight.sp
             }
         }
 

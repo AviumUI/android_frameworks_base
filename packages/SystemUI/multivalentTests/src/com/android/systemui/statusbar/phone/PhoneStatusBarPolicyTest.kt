@@ -36,6 +36,7 @@ import com.android.internal.statusbar.StatusBarIcon
 import com.android.settingslib.notification.modes.TestModeBuilder
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.broadcast.BroadcastDispatcher
+import com.android.systemui.hooks.SysUIHooks
 import com.android.systemui.display.domain.interactor.ConnectedDisplayInteractor
 import com.android.systemui.display.domain.interactor.ConnectedDisplayInteractor.PendingDisplay
 import com.android.systemui.display.domain.interactor.ConnectedDisplayInteractor.State
@@ -359,41 +360,57 @@ class PhoneStatusBarPolicyTest : SysuiTestCase() {
             .setResourceIcon(eq(ZEN_SLOT), any(), any(), any(), any(), any())
     }
 
-    @Test
-    fun locationActive_privacyChipAvailable_stillShowsLocationIcon() {
-        whenever(privacyItemController.locationAvailable).thenReturn(true)
-        whenever(locationController.isPreciseLocationActive).thenReturn(true)
-
-        statusBarPolicy.onPreciseLocationActiveChanged(true)
-
-        verify(iconController).setIconVisibility(
-            context.getString(com.android.internal.R.string.status_bar_location), true
-        )
+    private inline fun withLocationSlotVisibleInQs(block: () -> Unit) {
+        val previousHook = SysUIHooks.privacyPolicy
+        SysUIHooks.privacyPolicy =
+            object : SysUIHooks.PrivacyPolicyHook {
+                override fun shouldHideLocationSlotInQs(): Boolean = false
+            }
+        try {
+            block()
+        } finally {
+            SysUIHooks.privacyPolicy = previousHook
+        }
     }
 
     @Test
-    fun locationInactive_hidesLocationIcon() {
-        whenever(privacyItemController.locationAvailable).thenReturn(true)
-        whenever(locationController.isPreciseLocationActive).thenReturn(false)
+    fun locationActive_privacyChipAvailable_stillShowsLocationIcon() =
+        withLocationSlotVisibleInQs {
+            whenever(privacyItemController.locationAvailable).thenReturn(true)
+            whenever(locationController.isPreciseLocationActive).thenReturn(true)
 
-        statusBarPolicy.onPreciseLocationActiveChanged(false)
+            statusBarPolicy.onPreciseLocationActiveChanged(true)
 
-        verify(iconController).setIconVisibility(
-            context.getString(com.android.internal.R.string.status_bar_location), false
-        )
-    }
+            verify(iconController).setIconVisibility(
+                context.getString(com.android.internal.R.string.status_bar_location), true
+            )
+        }
 
     @Test
-    fun coarseLocation_doesNotShowStatusIcon() {
-        whenever(locationController.isLocationActive).thenReturn(true)
-        whenever(locationController.isPreciseLocationActive).thenReturn(false)
+    fun locationInactive_hidesLocationIcon() =
+        withLocationSlotVisibleInQs {
+            whenever(privacyItemController.locationAvailable).thenReturn(true)
+            whenever(locationController.isPreciseLocationActive).thenReturn(false)
 
-        statusBarPolicy.onPreciseLocationActiveChanged(false)
+            statusBarPolicy.onPreciseLocationActiveChanged(false)
 
-        verify(iconController).setIconVisibility(
-            context.getString(com.android.internal.R.string.status_bar_location), false
-        )
-    }
+            verify(iconController).setIconVisibility(
+                context.getString(com.android.internal.R.string.status_bar_location), false
+            )
+        }
+
+    @Test
+    fun coarseLocation_doesNotShowStatusIcon() =
+        withLocationSlotVisibleInQs {
+            whenever(locationController.isLocationActive).thenReturn(true)
+            whenever(locationController.isPreciseLocationActive).thenReturn(false)
+
+            statusBarPolicy.onPreciseLocationActiveChanged(false)
+
+            verify(iconController).setIconVisibility(
+                context.getString(com.android.internal.R.string.status_bar_location), false
+            )
+        }
 
     private fun createAlarmInfo(): AlarmManager.AlarmClockInfo {
         return AlarmManager.AlarmClockInfo(10L, null)

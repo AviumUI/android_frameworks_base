@@ -22,6 +22,7 @@ import com.android.internal.annotations.WeaklyReferencedCallback
 import com.android.internal.config.sysui.SystemUiDeviceConfigFlags
 import com.android.systemui.Dumpable
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.hooks.SysUIHooks
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.dump.DumpManager
 import com.android.systemui.res.R
@@ -47,7 +48,10 @@ constructor(
         const val TAG = "PrivacyConfig"
 
         // Keep chip rendering, animation and the usage dialog on the same product policy.
-        @JvmStatic fun locationIndicatorsEnabled(): Boolean = true
+        @JvmStatic
+        fun locationIndicatorsEnabled(): Boolean =
+            SysUIHooks.privacyPolicy.isLocationIndicatorsEnabled()
+                ?: android.location.flags.Flags.locationIndicatorsEnabled()
         private const val MIC_CAMERA = SystemUiDeviceConfigFlags.PROPERTY_MIC_CAMERA_ENABLED
         private const val MEDIA_PROJECTION =
             SystemUiDeviceConfigFlags.PROPERTY_MEDIA_PROJECTION_INDICATORS_ENABLED

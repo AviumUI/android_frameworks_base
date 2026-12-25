@@ -27,6 +27,7 @@ import com.android.systemui.common.coroutine.ChannelExt.trySendWithFailureLoggin
 import com.android.systemui.common.coroutine.ConflatedCallbackFlow
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.hooks.SysUIHooks
 import com.android.systemui.res.R
 import com.android.systemui.user.domain.interactor.SelectedUserInteractor
 import javax.inject.Inject
@@ -128,7 +129,7 @@ constructor(
         udfpsOverlayParams
             .map { params ->
                 val sensorWidth = params.nativeSensorBounds.right - params.nativeSensorBounds.left
-                val iconScaleFactor = 1.5f
+                val iconScaleFactor = SysUIHooks.deviceEntryIconStyle.getUdfpsIconScaleFactor(context)
                 val scaledIconSize = (iconSize * iconScaleFactor).toInt()
                 val nativePadding = (sensorWidth - scaledIconSize) / 2
                 // padding can be negative when udfpsOverlayParams has not been initialized yet.

@@ -157,7 +157,11 @@ constructor(
                     1
                 else 0
             tunerService.addTunable(
-                { key, _ -> bypassEnabledBiometric = tunerService.getValue(key, dismissByDefault) != 0 },
+                { key, _ ->
+                    val enabled = tunerService.getValue(key, dismissByDefault) != 0
+                    bypassEnabledBiometric = enabled
+                    bypassEnabled = enabled
+                },
                 Settings.Secure.FACE_UNLOCK_DISMISSES_KEYGUARD,
             )
             lockscreenUserManager.addUserChangedListener(

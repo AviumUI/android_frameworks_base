@@ -26,16 +26,14 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.database.ContentObserver;
+import com.android.systemui.hooks.SysUIHooks;
 import com.android.systemui.privacy.PrivacyConfig;
-import com.android.internal.util.PrivacyIndicatorUtils;
 import android.media.AudioManager;
 import android.media.AudioRecordingConfiguration;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.UserHandle;
 import android.permission.PermissionManager;
-import android.provider.Settings;
 import android.util.ArraySet;
 import android.util.Log;
 import android.util.SparseArray;
@@ -80,7 +78,7 @@ public class AppOpsControllerImpl extends BroadcastReceiver implements AppOpsCon
     // notified to listeners.
     private static final long NOTED_OP_TIME_DELAY_MS = 5000;
     // This is the minimum time that we will keep AppOps that are noted on record for location only.
-    private static final long NOTED_OP_TIME_LOCATION_ONLY_DELAY_MS = 1_000;
+    private static final long NOTED_OP_TIME_LOCATION_ONLY_DELAY_MS = 10_000;
     // LINT.ThenChange(/packages/SystemUI/src/com/android/systemui/privacy/PrivacyItemController.kt, /core/java/android/permission/PermissionUsageHelper.java)
     private static final String TAG = "AppOpsControllerImpl";
     private static final boolean DEBUG = false;
@@ -100,7 +98,7 @@ public class AppOpsControllerImpl extends BroadcastReceiver implements AppOpsCon
     private boolean mMicMuted;
     private boolean mCameraDisabled;
     private volatile boolean mShowSystemApps;
-    private final ContentObserver mShowSystemAppsObserver;
+    private final Runnable mShowSystemAppsListener = this::updateShowSystemApps;
 
     @GuardedBy("mActiveItems")
     private final List<AppOpItem> mActiveItems = new ArrayList<>();
@@ -187,18 +185,12 @@ public class AppOpsControllerImpl extends BroadcastReceiver implements AppOpsCon
         mCameraDisabled = mSensorPrivacyController.isSensorBlocked(CAMERA);
         mContext = context;
         mClock = clock;
-        mShowSystemAppsObserver = new ContentObserver(mBGHandler) {
-            @Override
-            public void onChange(boolean selfChange) {
-                updateShowSystemApps();
-            }
-        };
         mBgExecutor.execute(this::updateShowSystemApps);
         dumpManager.registerDumpable(TAG, this);
     }
 
     private void updateShowSystemApps() {
-        mShowSystemApps = PrivacyIndicatorUtils.showSystemApps(mContext);
+        mShowSystemApps = SysUIHooks.getPrivacyPolicy().isShowSystemAppsEnabled(mContext);
     }
 
     @VisibleForTesting
@@ -227,21 +219,17 @@ public class AppOpsControllerImpl extends BroadcastReceiver implements AppOpsCon
 
                 mBGHandler.post(() -> mAudioRecordingCallback.onRecordingConfigChanged(
                         mAudioManager.getActiveRecordingConfigurations()));
-                updateShowSystemApps();
-                mContext.getContentResolver().registerContentObserver(
-                        Settings.System.getUriFor(PrivacyIndicatorUtils.SHOW_SYSTEM_APPS),
-                        false,
-                        mShowSystemAppsObserver,
-                        UserHandle.USER_ALL);
-                IntentFilter filter = new IntentFilter(ACTION_MICROPHONE_MUTE_CHANGED);
-                filter.addAction(Intent.ACTION_USER_SWITCHED);
-                mDispatcher.registerReceiverWithHandler(this, filter, mBGHandler);
+                mBgExecutor.execute(this::updateShowSystemApps);
+                SysUIHooks.getPrivacyPolicy().registerShowSystemAppsObserver(
+                        mContext, mShowSystemAppsListener);
+                mDispatcher.registerReceiverWithHandler(this,
+                        new IntentFilter(ACTION_MICROPHONE_MUTE_CHANGED), mBGHandler);
             } else {
                 mAppOps.stopWatchingActive(this);
                 mAppOps.stopWatchingNoted(this);
                 mAudioManager.unregisterAudioRecordingCallback(mAudioRecordingCallback);
                 mSensorPrivacyController.removeCallback(this);
-                mContext.getContentResolver().unregisterContentObserver(mShowSystemAppsObserver);
+                SysUIHooks.getPrivacyPolicy().unregisterShowSystemAppsObserver(mShowSystemAppsListener);
 
                 mBGHandler.removeCallbacksAndMessages(null); // null removes all
                 mDispatcher.unregisterReceiver(this);
@@ -399,7 +387,8 @@ public class AppOpsControllerImpl extends BroadcastReceiver implements AppOpsCon
         mBGHandler.removeCallbacksAndMessages(item);
         final long delay =
                 (PrivacyConfig.locationIndicatorsEnabled() && isOpLocation(code))
-                        ? NOTED_OP_TIME_LOCATION_ONLY_DELAY_MS
+                        ? SysUIHooks.getPrivacyPolicy().getLocationNotedDelayMs(
+                                NOTED_OP_TIME_LOCATION_ONLY_DELAY_MS)
                         : NOTED_OP_TIME_DELAY_MS;
         mBGHandler.scheduleRemoval(item, delay);
         return createdNew;
@@ -499,7 +488,8 @@ public class AppOpsControllerImpl extends BroadcastReceiver implements AppOpsCon
         if (!activeChanged) return; // early return
         // An explicit end of location access supersedes any transient noted record.
         // Otherwise the status icon remains visible after the app releases its request.
-        if (!active && isOpLocation(code)) {
+        if (!active && isOpLocation(code)
+                && !SysUIHooks.getPrivacyPolicy().shouldHoldLocationItem()) {
             synchronized (mNotedItems) {
                 AppOpItem noted = getAppOpItemLocked(mNotedItems, code, uid, packageName);
                 if (noted != null) {
@@ -635,10 +625,6 @@ public class AppOpsControllerImpl extends BroadcastReceiver implements AppOpsCon
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        if (Intent.ACTION_USER_SWITCHED.equals(intent.getAction())) {
-            updateShowSystemApps();
-            return;
-        }
         mMicMuted = mAudioManager.isMicrophoneMute()
                 || mSensorPrivacyController.isSensorBlocked(MICROPHONE);
         updateSensorDisabledStatus();

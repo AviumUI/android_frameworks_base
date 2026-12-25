@@ -37,7 +37,6 @@ import com.android.systemui.log.dagger.KeyguardBlueprintLog
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockViewIds
 import com.android.systemui.shared.R as sharedR
 import kotlinx.coroutines.flow.combine
-import org.avium.systemui.lockscreen.sections.CustomClockSection
 
 object KeyguardBlueprintViewBinder {
     @JvmStatic
@@ -60,7 +59,7 @@ object KeyguardBlueprintViewBinder {
         constraintLayout.repeatWhenAttached {
             repeatOnLifecycle(Lifecycle.State.CREATED) {
                 launch("$TAG#viewModel.blueprint") {
-                    combine(viewModel.blueprint, viewModel.customLockscreenSettingsVersion) {
+                    combine(viewModel.blueprint, viewModel.blueprintInvalidationVersion) {
                             currentBlueprint,
                             _ ->
                             snapshot(currentBlueprint)
@@ -69,7 +68,7 @@ object KeyguardBlueprintViewBinder {
                             val config =
                                 Config.DEFAULT.copy(
                                     rebuildSections =
-                                        blueprint.sections.filterIsInstance<CustomClockSection>()
+                                        viewModel.sectionsToRebuildOnInvalidation(blueprint.sections)
                                 )
                             val transition =
                                 IntraBlueprintTransition(

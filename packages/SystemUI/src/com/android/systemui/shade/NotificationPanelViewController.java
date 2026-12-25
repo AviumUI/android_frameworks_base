@@ -233,14 +233,13 @@ import java.util.function.Consumer;
 import javax.inject.Inject;
 import javax.inject.Provider;
 
-import org.avium.systemui.lockscreen.CustomLockscreenClockManager;
+import com.android.systemui.hooks.KeyguardBlueprintHook;
 
 @SysUISingleton
 public final class NotificationPanelViewController implements
         ShadeSurface, Dumpable, BrightnessMirrorShowingInteractor {
 
     public static final String TAG = NotificationPanelView.class.getSimpleName();
-    private static final String AVIUM_TAG = "AVIUM_LOCKSCREEN";
     private static final boolean DEBUG_LOGCAT = Log.isLoggable(TAG, Log.DEBUG);
     private static final boolean DEBUG_DRAWABLE = false;
     /** The parallax amount of the quick settings translation when dragging down the panel. */
@@ -249,8 +248,7 @@ public final class NotificationPanelViewController implements
     private static final long SHADE_OPEN_SPRING_OUT_DURATION = 350L;
     private static final long SHADE_OPEN_SPRING_BACK_DURATION = 400L;
 
-    //Ext add
-    private final CustomLockscreenClockManager mCustomLockscreenClockManager;
+    private final Optional<KeyguardBlueprintHook> mKeyguardBlueprintHook;
 
     /**
      * The factor of the usual high velocity that is needed in order to reach the maximum overshoot
@@ -592,6 +590,170 @@ public final class NotificationPanelViewController implements
     @Nullable
     private RenderEffect mBlurRenderEffect = null;
 
+    public NotificationPanelViewController(NotificationPanelView view,
+            @Main Handler handler,
+            NotificationWakeUpCoordinator coordinator,
+            PulseExpansionHandler pulseExpansionHandler,
+            DynamicPrivacyController dynamicPrivacyController,
+            KeyguardBypassController bypassController,
+            FalsingManager falsingManager,
+            FalsingCollector falsingCollector,
+            KeyguardStateController keyguardStateController,
+            StatusBarStateController statusBarStateController,
+            NotificationShadeWindowController notificationShadeWindowController,
+            DozeLog dozeLog,
+            DozeParameters dozeParameters,
+            CommandQueue commandQueue,
+            VibratorHelper vibratorHelper,
+            LatencyTracker latencyTracker,
+            PowerManager powerManager,
+            AccessibilityManager accessibilityManager,
+            @DisplayId int displayId,
+            KeyguardUpdateMonitor keyguardUpdateMonitor,
+            MetricsLogger metricsLogger,
+            ShadeLogger shadeLogger,
+            @ShadeDisplayAware ConfigurationController configurationController,
+            Provider<FlingAnimationUtils.Builder> flingAnimationUtilsBuilder,
+            ShadeTouchableRegionManager shadeTouchableRegionManager,
+            ConversationNotificationManager conversationNotificationManager,
+            MediaHierarchyManager mediaHierarchyManager,
+            StatusBarKeyguardViewManager statusBarKeyguardViewManager,
+            NotificationGutsManager gutsManager,
+            NotificationsQSContainerController notificationsQSContainerController,
+            NotificationStackScrollLayoutController notificationStackScrollLayoutController,
+            KeyguardStatusBarViewComponent.Factory keyguardStatusBarViewComponentFactory,
+            LockscreenShadeTransitionController lockscreenShadeTransitionController,
+            ScrimController scrimController,
+            MediaDataManager mediaDataManager,
+            NotificationShadeDepthController notificationShadeDepthController,
+            AmbientState ambientState,
+            KeyguardMediaController keyguardMediaController,
+            TapAgainViewController tapAgainViewController,
+            NavigationModeController navigationModeController,
+            NavigationBarController navigationBarController,
+            QuickSettingsControllerImpl quickSettingsController,
+            FragmentService fragmentService,
+            IStatusBarService statusBarService,
+            ContentResolver contentResolver,
+            ShadeHeaderController shadeHeaderController,
+            ScreenOffAnimationController screenOffAnimationController,
+            LockscreenGestureLogger lockscreenGestureLogger,
+            ShadeExpansionStateManager shadeExpansionStateManager,
+            ShadeRepository shadeRepository,
+            Optional<SysUIUnfoldComponent> unfoldComponent,
+            SysUiState sysUiState,
+            SysUIStateDisplaysInteractor sysUIStateDisplaysInteractor,
+            KeyguardUnlockAnimationController keyguardUnlockAnimationController,
+            KeyguardIndicationController keyguardIndicationController,
+            NotificationListContainer notificationListContainer,
+            UnlockedScreenOffAnimationController unlockedScreenOffAnimationController,
+            SystemClock systemClock,
+            KeyguardClockInteractor keyguardClockInteractor,
+            AlternateBouncerInteractor alternateBouncerInteractor,
+            DreamingToLockscreenTransitionViewModel dreamingToLockscreenTransitionViewModel,
+            @Main CoroutineDispatcher mainDispatcher,
+            KeyguardTransitionInteractor keyguardTransitionInteractor,
+            DumpManager dumpManager,
+            KeyguardTouchHandlingViewModel.Factory keyguardTouchHandlingViewModelFactory,
+            KeyguardInteractor keyguardInteractor,
+            ActivityStarter activityStarter,
+            SharedNotificationContainerInteractor sharedNotificationContainerInteractor,
+            ActiveNotificationsInteractor activeNotificationsInteractor,
+            ShadeAnimationInteractor shadeAnimationInteractor,
+            DeviceEntryFaceAuthInteractor deviceEntryFaceAuthInteractor,
+            SplitShadeStateController splitShadeStateController,
+            PowerInteractor powerInteractor,
+            KeyguardClockPositionAlgorithm keyguardClockPositionAlgorithm,
+            MSDLPlayer msdlPlayer,
+            BrightnessMirrorShowingRepository brightnessMirrorShowingRepository,
+            BlurConfig blurConfig,
+            Lazy<ShadeDisplaysRepository> shadeDisplaysRepository,
+            WindowRootViewBlurInteractor windowRootViewBlurInteractor,
+            Context context) {
+        this(
+                view,
+                handler,
+                coordinator,
+                pulseExpansionHandler,
+                dynamicPrivacyController,
+                bypassController,
+                falsingManager,
+                falsingCollector,
+                keyguardStateController,
+                statusBarStateController,
+                notificationShadeWindowController,
+                dozeLog,
+                dozeParameters,
+                commandQueue,
+                vibratorHelper,
+                latencyTracker,
+                powerManager,
+                accessibilityManager,
+                displayId,
+                keyguardUpdateMonitor,
+                metricsLogger,
+                shadeLogger,
+                configurationController,
+                flingAnimationUtilsBuilder,
+                shadeTouchableRegionManager,
+                conversationNotificationManager,
+                mediaHierarchyManager,
+                statusBarKeyguardViewManager,
+                gutsManager,
+                notificationsQSContainerController,
+                notificationStackScrollLayoutController,
+                keyguardStatusBarViewComponentFactory,
+                lockscreenShadeTransitionController,
+                scrimController,
+                mediaDataManager,
+                notificationShadeDepthController,
+                ambientState,
+                keyguardMediaController,
+                tapAgainViewController,
+                navigationModeController,
+                navigationBarController,
+                quickSettingsController,
+                fragmentService,
+                statusBarService,
+                contentResolver,
+                shadeHeaderController,
+                screenOffAnimationController,
+                lockscreenGestureLogger,
+                shadeExpansionStateManager,
+                shadeRepository,
+                unfoldComponent,
+                sysUiState,
+                sysUIStateDisplaysInteractor,
+                keyguardUnlockAnimationController,
+                keyguardIndicationController,
+                notificationListContainer,
+                unlockedScreenOffAnimationController,
+                systemClock,
+                keyguardClockInteractor,
+                alternateBouncerInteractor,
+                dreamingToLockscreenTransitionViewModel,
+                mainDispatcher,
+                keyguardTransitionInteractor,
+                dumpManager,
+                keyguardTouchHandlingViewModelFactory,
+                keyguardInteractor,
+                activityStarter,
+                sharedNotificationContainerInteractor,
+                activeNotificationsInteractor,
+                shadeAnimationInteractor,
+                deviceEntryFaceAuthInteractor,
+                splitShadeStateController,
+                powerInteractor,
+                keyguardClockPositionAlgorithm,
+                msdlPlayer,
+                brightnessMirrorShowingRepository,
+                blurConfig,
+                shadeDisplaysRepository,
+                Optional.empty(),
+                windowRootViewBlurInteractor,
+                context);
+    }
+
     @Inject
     public NotificationPanelViewController(NotificationPanelView view,
             @Main Handler handler,
@@ -671,7 +833,7 @@ public final class NotificationPanelViewController implements
             BrightnessMirrorShowingRepository brightnessMirrorShowingRepository,
             BlurConfig blurConfig,
             Lazy<ShadeDisplaysRepository> shadeDisplaysRepository,
-            CustomLockscreenClockManager customLockscreenClockManager,
+            Optional<KeyguardBlueprintHook> keyguardBlueprintHook,
             WindowRootViewBlurInteractor windowRootViewBlurInteractor,
             Context context) {
         mBlurConfig = blurConfig;
@@ -683,8 +845,8 @@ public final class NotificationPanelViewController implements
                 updateExpandedHeightToMaxHeight();
             }
         });
-        //Ext add
-        mCustomLockscreenClockManager = customLockscreenClockManager;
+        mKeyguardBlueprintHook = keyguardBlueprintHook != null
+                ? keyguardBlueprintHook : Optional.empty();
         mAmbientState = ambientState;
         mView = view;
         mStatusBarKeyguardViewManager = statusBarKeyguardViewManager;
@@ -3523,7 +3685,7 @@ public final class NotificationPanelViewController implements
             ExpandableView.OnHeightChangedListener {
         @Override
         public void onHeightChanged(ExpandableView view, boolean needsAnimation) {
-            mCustomLockscreenClockManager.onNotificationStateChanged(hasVisibleNotifications());
+            mKeyguardBlueprintHook.ifPresent(h -> h.onNotificationStateChanged(hasVisibleNotifications()));
             // Block update if we are in QS and just the top padding changed (i.e. view == null).
             if (view == null && mQsController.getExpanded()) {
                 return;
@@ -3546,7 +3708,7 @@ public final class NotificationPanelViewController implements
 
         @Override
         public void onReset(ExpandableView view) {
-            mCustomLockscreenClockManager.onNotificationStateChanged(hasVisibleNotifications());
+            mKeyguardBlueprintHook.ifPresent(h -> h.onNotificationStateChanged(hasVisibleNotifications()));
         }
     }
 
@@ -3763,7 +3925,7 @@ public final class NotificationPanelViewController implements
             mConfigurationListener.onThemeChanged();
             mFalsingManager.addTapListener(mFalsingTapListener);
             mKeyguardIndicationController.init();
-            mCustomLockscreenClockManager.onNotificationStateChanged(hasVisibleNotifications());
+            mKeyguardBlueprintHook.ifPresent(h -> h.onNotificationStateChanged(hasVisibleNotifications()));
         }
 
         @Override

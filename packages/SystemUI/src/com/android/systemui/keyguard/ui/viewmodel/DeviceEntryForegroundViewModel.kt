@@ -26,6 +26,7 @@ import com.android.systemui.deviceentry.domain.interactor.DeviceEntryUdfpsIntera
 import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor
 import com.android.systemui.keyguard.shared.model.KeyguardState
 import com.android.systemui.keyguard.ui.view.DeviceEntryIconView
+import com.android.systemui.hooks.SysUIHooks
 import com.android.systemui.res.R
 import com.android.systemui.shade.ShadeDisplayAware
 import javax.inject.Inject
@@ -62,7 +63,14 @@ constructor(
         }
 
     private fun getColor(usingBackgroundProtection: Boolean): Int? {
-        return null
+        if (SysUIHooks.deviceEntryIconStyle.useCustomUdfpsIcon()) {
+            return null
+        }
+        return if (usingBackgroundProtection) {
+            Utils.getColorAttrDefaultColor(context, android.R.attr.textColorPrimary)
+        } else {
+            Utils.getColorAttrDefaultColor(context, R.attr.wallpaperTextColorAccent)
+        }
     }
 
     // While dozing, the display can show the AOD UI; show the AOD udfps when dozing
@@ -92,9 +100,24 @@ constructor(
             .distinctUntilChanged()
 
     private val padding: Flow<Int> =
-        configurationInteractor.scaleForResolution.map { scale ->
-            (context.resources.getDimensionPixelSize(R.dimen.lock_icon_padding) * scale)
-                .roundToInt()
+        if (SysUIHooks.deviceEntryIconStyle.useCustomUdfpsIcon()) {
+            configurationInteractor.scaleForResolution.map { scale ->
+                (context.resources.getDimensionPixelSize(R.dimen.lock_icon_padding) * scale)
+                    .roundToInt()
+            }
+        } else {
+            deviceEntryUdfpsInteractor.isUdfpsSupported.flatMapLatest { udfpsSupported ->
+                if (udfpsSupported) {
+                    udfpsOverlayInteractor.iconPadding.debounce(
+                        udfpsPaddingDebounceDuration.toLong()
+                    )
+                } else {
+                    configurationInteractor.scaleForResolution.map { scale ->
+                        (context.resources.getDimensionPixelSize(R.dimen.lock_icon_padding) * scale)
+                            .roundToInt()
+                    }
+                }
+            }
         }
 
     val viewModel: Flow<ForegroundIconViewModel> =
@@ -107,9 +130,15 @@ constructor(
                 type = iconType,
                 useAodVariant = useAodVariant,
                 tint = color,
-                // Only the custom fingerprint artwork should fill the sensor-sized view.
-                // After reboot (or biometric lockout), keep the lock icon at its normal size.
-                padding = if (iconType == DeviceEntryIconView.IconType.FINGERPRINT) 0 else padding,
+                padding =
+                    if (
+                        SysUIHooks.deviceEntryIconStyle.useCustomUdfpsIcon() &&
+                            iconType == DeviceEntryIconView.IconType.FINGERPRINT
+                    ) {
+                        0
+                    } else {
+                        padding
+                    },
             )
         }
 

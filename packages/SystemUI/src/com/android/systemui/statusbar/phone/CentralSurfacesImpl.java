@@ -218,7 +218,7 @@ import com.android.systemui.statusbar.notification.stack.NotificationStackScroll
 import com.android.systemui.statusbar.phone.dagger.StatusBarPhoneModule;
 import com.android.systemui.statusbar.policy.BatteryController;
 import com.android.systemui.statusbar.policy.BrightnessMirrorController;
-import com.android.systemui.statusbar.policy.BurnInProtectionController;
+import com.android.systemui.hooks.BurnInProtectionHook;
 import com.android.systemui.statusbar.policy.ConfigurationController;
 import com.android.systemui.statusbar.policy.ConfigurationController.ConfigurationListener;
 import com.android.systemui.statusbar.policy.DeviceProvisionedController;
@@ -605,7 +605,7 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
 
     private final QuickAccessWalletController mWalletController;
 
-    private final BurnInProtectionController mBurnInProtectionController;
+    private final Optional<BurnInProtectionHook> mBurnInProtectionHook;
 
     /**
      * Public constructor for CentralSurfaces.
@@ -613,6 +613,226 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
      * CentralSurfaces is considered optional, and therefore can not be marked as @Inject directly.
      * Instead, an @Provide method is included. See {@link StatusBarPhoneModule}.
      */
+    @SuppressWarnings("OptionalUsedAsFieldOrParameterType")
+    public CentralSurfacesImpl(
+            Context context,
+            NotificationsController notificationsController,
+            FragmentService fragmentService,
+            LightBarController lightBarController,
+            AutoHideController autoHideController,
+            StatusBarInitializer statusBarInitializer,
+            StatusBarWindowControllerStore statusBarWindowControllerStore,
+            PerDisplayRepository<SystemUIDisplaySubcomponent> perDisplaySubcomponentRepository,
+            StatusBarModeRepositoryStore statusBarModeRepository,
+            KeyguardUpdateMonitor keyguardUpdateMonitor,
+            StatusBarSignalPolicy statusBarSignalPolicy,
+            PulseExpansionHandler pulseExpansionHandler,
+            NotificationWakeUpCoordinator notificationWakeUpCoordinator,
+            KeyguardBypassController keyguardBypassController,
+            KeyguardStateController keyguardStateController,
+            HeadsUpManager headsUpManager,
+            FalsingManager falsingManager,
+            FalsingCollector falsingCollector,
+            BroadcastDispatcher broadcastDispatcher,
+            NotificationGutsManager notificationGutsManager,
+            ShadeExpansionStateManager shadeExpansionStateManager,
+            KeyguardViewMediator keyguardViewMediator,
+            DisplayMetrics displayMetrics,
+            MetricsLogger metricsLogger,
+            ShadeLogger shadeLogger,
+            JavaAdapter javaAdapter,
+            @UiBackground Executor uiBgExecutor,
+            ShadeSurface shadeSurface,
+            NotificationMediaManager notificationMediaManager,
+            NotificationLockscreenUserManager lockScreenUserManager,
+            NotificationRemoteInputManager remoteInputManager,
+            QuickSettingsController quickSettingsController,
+            BatteryController batteryController,
+            SysuiColorExtractor colorExtractor,
+            ScreenLifecycle screenLifecycle,
+            WakefulnessLifecycle wakefulnessLifecycle,
+            PowerInteractor powerInteractor,
+            CommunalInteractor communalInteractor,
+            SysuiStatusBarStateController statusBarStateController,
+            Optional<Bubbles> bubblesOptional,
+            Lazy<NoteTaskController> noteTaskControllerLazy,
+            DeviceProvisionedController deviceProvisionedController,
+            NavigationBarController navigationBarController,
+            AccessibilityFloatingMenuController accessibilityFloatingMenuController,
+            Lazy<AssistManager> assistManagerLazy,
+            // TODO: b/374267505 - Decouple the config change needed for shade window classes from
+            //  the one for other windows.
+            ConfigurationController configurationController,
+            NotificationShadeWindowController notificationShadeWindowController,
+            Lazy<NotificationShadeWindowViewController> notificationShadeWindowViewControllerLazy,
+            TopUiController topUiController,
+            NotificationStackScrollLayoutController notificationStackScrollLayoutController,
+            // Lazys due to b/298099682.
+            Lazy<NotificationPresenter> notificationPresenterLazy,
+            Lazy<NotificationActivityStarter> notificationActivityStarterLazy,
+            NotificationLaunchAnimatorControllerProvider notifTransitionAnimatorControllerProvider,
+            DozeParameters dozeParameters,
+            Lazy<ScrimController> scrimController,
+            Lazy<BiometricUnlockController> biometricUnlockControllerLazy,
+            AuthRippleController authRippleController,
+            DozeServiceHost dozeServiceHost,
+            BackActionInteractor backActionInteractor,
+            PowerManager powerManager,
+            DozeScrimController dozeScrimController,
+            VolumeComponent volumeComponent,
+            CommandQueue commandQueue,
+            Lazy<CentralSurfacesCommandQueueCallbacks> commandQueueCallbacksLazy,
+            PluginManager pluginManager,
+            ShadeController shadeController,
+            WindowRootViewVisibilityInteractor windowRootViewVisibilityInteractor,
+            StatusBarKeyguardViewManager statusBarKeyguardViewManager,
+            ViewMediatorCallback viewMediatorCallback,
+            InitController initController,
+            @Named(TIME_TICK_HANDLER_NAME) Handler timeTickHandler,
+            PluginDependencyProvider pluginDependencyProvider,
+            ExtensionController extensionController,
+            UserInfoControllerImpl userInfoControllerImpl,
+            PhoneStatusBarPolicy phoneStatusBarPolicy,
+            KeyguardIndicationController keyguardIndicationController,
+            DemoModeController demoModeController,
+            Lazy<NotificationShadeDepthController> notificationShadeDepthControllerLazy,
+            ShadeTouchableRegionManager shadeTouchableRegionManager,
+            BrightnessSliderController.Factory brightnessSliderFactory,
+            ScreenOffAnimationController screenOffAnimationController,
+            WallpaperController wallpaperController,
+            StatusBarHideIconsForBouncerManager statusBarHideIconsForBouncerManager,
+            LockscreenShadeTransitionController lockscreenShadeTransitionController,
+            FeatureFlags featureFlags,
+            KeyguardUnlockAnimationController keyguardUnlockAnimationController,
+            @Main DelayableExecutor delayableExecutor,
+            @Main MessageRouter messageRouter,
+            WallpaperManager wallpaperManager,
+            Optional<StartingSurface> startingSurfaceOptional,
+            ActivityTransitionAnimator activityTransitionAnimator,
+            DeviceStateManager deviceStateManager,
+            WiredChargingRippleController wiredChargingRippleController,
+            IDreamManager dreamManager,
+            Lazy<CameraLauncher> cameraLauncherLazy,
+            LightRevealScrim lightRevealScrim,
+            AlternateBouncerInteractor alternateBouncerInteractor,
+            UserTracker userTracker,
+            ActivityStarter activityStarter,
+            BrightnessMirrorShowingRepository brightnessMirrorShowingRepository,
+            GlanceableHubContainerController glanceableHubContainerController,
+            EmergencyGestureIntentFactory emergencyGestureIntentFactory,
+            QuickAccessWalletController walletController,
+            WindowManager windowManager,
+            WindowManagerProvider windowManagerProvider
+    ) {
+        this(
+                context,
+                notificationsController,
+                fragmentService,
+                lightBarController,
+                autoHideController,
+                statusBarInitializer,
+                statusBarWindowControllerStore,
+                perDisplaySubcomponentRepository,
+                statusBarModeRepository,
+                keyguardUpdateMonitor,
+                statusBarSignalPolicy,
+                pulseExpansionHandler,
+                notificationWakeUpCoordinator,
+                keyguardBypassController,
+                keyguardStateController,
+                headsUpManager,
+                falsingManager,
+                falsingCollector,
+                broadcastDispatcher,
+                notificationGutsManager,
+                shadeExpansionStateManager,
+                keyguardViewMediator,
+                displayMetrics,
+                metricsLogger,
+                shadeLogger,
+                javaAdapter,
+                uiBgExecutor,
+                shadeSurface,
+                notificationMediaManager,
+                lockScreenUserManager,
+                remoteInputManager,
+                quickSettingsController,
+                batteryController,
+                colorExtractor,
+                screenLifecycle,
+                wakefulnessLifecycle,
+                powerInteractor,
+                communalInteractor,
+                statusBarStateController,
+                bubblesOptional,
+                noteTaskControllerLazy,
+                deviceProvisionedController,
+                navigationBarController,
+                accessibilityFloatingMenuController,
+                assistManagerLazy,
+                configurationController,
+                notificationShadeWindowController,
+                notificationShadeWindowViewControllerLazy,
+                topUiController,
+                notificationStackScrollLayoutController,
+                notificationPresenterLazy,
+                notificationActivityStarterLazy,
+                notifTransitionAnimatorControllerProvider,
+                dozeParameters,
+                scrimController,
+                biometricUnlockControllerLazy,
+                authRippleController,
+                dozeServiceHost,
+                backActionInteractor,
+                powerManager,
+                dozeScrimController,
+                volumeComponent,
+                commandQueue,
+                commandQueueCallbacksLazy,
+                pluginManager,
+                shadeController,
+                windowRootViewVisibilityInteractor,
+                statusBarKeyguardViewManager,
+                viewMediatorCallback,
+                initController,
+                timeTickHandler,
+                pluginDependencyProvider,
+                extensionController,
+                userInfoControllerImpl,
+                phoneStatusBarPolicy,
+                keyguardIndicationController,
+                demoModeController,
+                notificationShadeDepthControllerLazy,
+                shadeTouchableRegionManager,
+                brightnessSliderFactory,
+                screenOffAnimationController,
+                wallpaperController,
+                statusBarHideIconsForBouncerManager,
+                lockscreenShadeTransitionController,
+                featureFlags,
+                keyguardUnlockAnimationController,
+                delayableExecutor,
+                messageRouter,
+                wallpaperManager,
+                startingSurfaceOptional,
+                activityTransitionAnimator,
+                deviceStateManager,
+                wiredChargingRippleController,
+                dreamManager,
+                cameraLauncherLazy,
+                lightRevealScrim,
+                alternateBouncerInteractor,
+                userTracker,
+                activityStarter,
+                brightnessMirrorShowingRepository,
+                glanceableHubContainerController,
+                emergencyGestureIntentFactory,
+                walletController,
+                windowManager,
+                windowManagerProvider,
+                Optional.empty());
+    }
+
     @SuppressWarnings("OptionalUsedAsFieldOrParameterType")
     @Inject
     public CentralSurfacesImpl(
@@ -724,7 +944,7 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
             QuickAccessWalletController walletController,
             WindowManager windowManager,
             WindowManagerProvider windowManagerProvider,
-            BurnInProtectionController burnInProtectionController
+            Optional<BurnInProtectionHook> burnInProtectionHook
     ) {
         mContext = context;
         mNotificationsController = notificationsController;
@@ -825,7 +1045,8 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
         }
         mEmergencyGestureIntentFactory = emergencyGestureIntentFactory;
         mWalletController = walletController;
-        mBurnInProtectionController = burnInProtectionController;
+        mBurnInProtectionHook = burnInProtectionHook != null
+                ? burnInProtectionHook : Optional.empty();
 
         mLockscreenShadeTransitionController = lockscreenShadeTransitionController;
         mStartingSurfaceOptional = startingSurfaceOptional;
@@ -1239,7 +1460,7 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
                         mShadeSurface.updateExpansionAndVisibility();
                         setBouncerShowingForStatusBarComponents(mBouncerShowing);
                         checkBarModes();
-                        mBurnInProtectionController.setPhoneStatusBarView(mPhoneStatusBarViewController.getPhoneStatusBarView());
+                        mBurnInProtectionHook.ifPresent(h -> h.setPhoneStatusBarView(mPhoneStatusBarViewController.getPhoneStatusBarView()));
                     });
         }
         if (!StatusBarRootModernization.isEnabled() && !StatusBarConnectedDisplays.isEnabled()) {
@@ -1527,7 +1748,7 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
     protected void createNavigationBar(@Nullable RegisterStatusBarResult result) {
         StatusBarConnectedDisplays.assertInLegacyMode();
         mNavigationBarController.createNavigationBars(true /* includeDefaultDisplay */, result);
-        mBurnInProtectionController.setNavigationBarView(getNavigationBarView());
+        mBurnInProtectionHook.ifPresent(h -> h.setNavigationBarView(getNavigationBarView()));
     }
 
     /**
@@ -2559,7 +2780,6 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
 
             updateNotificationPanelTouchState();
             getNotificationShadeWindowViewController().cancelCurrentTouch();
-            mBurnInProtectionController.stopShiftTimer();
 
             if (mLaunchCameraOnFinishedGoingToSleep) {
                 mLaunchCameraOnFinishedGoingToSleep = false;
@@ -2700,7 +2920,6 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
                 }
             }
             updateScrimController();
-            mBurnInProtectionController.startShiftTimer();
         }
     };
 

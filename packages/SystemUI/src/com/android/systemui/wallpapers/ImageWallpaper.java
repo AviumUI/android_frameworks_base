@@ -47,8 +47,7 @@ import com.android.systemui.settings.UserTracker;
 import com.android.systemui.util.concurrency.DelayableExecutor;
 import com.android.systemui.utils.windowmanager.WindowManagerProvider;
 
-import org.avium.systemui.depthwallpaper.DepthWallpaperSwitch;
-import org.avium.systemui.depthwallpaper.DepthWallpaperZoomState;
+import com.android.systemui.hooks.SysUIHooks;
 
 import java.io.FileDescriptor;
 import java.io.PrintWriter;
@@ -203,7 +202,7 @@ public class ImageWallpaper extends WallpaperService {
 
             if (shouldTrackDepthWallpaperZoom(getWallpaperFlags())) {
                 setOffsetNotificationsEnabled(true);
-                DepthWallpaperZoomState.onLockWallpaperZoomChanged(0f);
+                SysUIHooks.getWallpaperZoom().onLockWallpaperZoomChanged(0f);
             }
             getDisplayContext().getSystemService(DisplayManager.class)
                     .registerDisplayListener(this, null);
@@ -211,15 +210,20 @@ public class ImageWallpaper extends WallpaperService {
             Trace.endSection();
         }
 
+        private static boolean isLockscreenEngine(int wallpaperFlags) {
+            return (wallpaperFlags & FLAG_LOCK) != 0;
+        }
+
         private boolean shouldTrackDepthWallpaperZoom(int wallpaperFlags) {
-            return DepthWallpaperZoomState.isLockscreenEngine(wallpaperFlags)
-                    && DepthWallpaperSwitch.INSTANCE.isEnabled(getApplicationContext());
+            return isLockscreenEngine(wallpaperFlags)
+                    && SysUIHooks.getWallpaperZoom()
+                            .isLockscreenZoomTrackingEnabled(getApplicationContext());
         }
 
         @Override
         public void onDestroy() {
-            if (DepthWallpaperZoomState.isLockscreenEngine(getWallpaperFlags())) {
-                DepthWallpaperZoomState.onLockWallpaperZoomChanged(0f);
+            if (isLockscreenEngine(getWallpaperFlags())) {
+                SysUIHooks.getWallpaperZoom().onLockWallpaperZoomChanged(0f);
             }
             Context context = getDisplayContext();
             if (context != null) {
@@ -510,8 +514,8 @@ public class ImageWallpaper extends WallpaperService {
         @Override
         public void onZoomChanged(float zoom) {
             super.onZoomChanged(zoom);
-            if (DepthWallpaperZoomState.isLockscreenEngine(getWallpaperFlags())) {
-                DepthWallpaperZoomState.onLockWallpaperZoomChanged(zoom);
+            if (isLockscreenEngine(getWallpaperFlags())) {
+                SysUIHooks.getWallpaperZoom().onLockWallpaperZoomChanged(zoom);
             }
         }
 

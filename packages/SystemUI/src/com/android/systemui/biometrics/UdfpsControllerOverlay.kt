@@ -19,7 +19,6 @@ package com.android.systemui.biometrics
 import android.annotation.SuppressLint
 import android.annotation.UiThread
 import android.content.Context
-import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.hardware.biometrics.BiometricRequestConstants.REASON_AUTH_BP
@@ -52,6 +51,7 @@ import com.android.systemui.biometrics.ui.viewmodel.DefaultUdfpsTouchOverlayView
 import com.android.systemui.biometrics.ui.viewmodel.DeviceEntryUdfpsTouchOverlayViewModel
 import com.android.systemui.biometrics.ui.viewmodel.PromptUdfpsTouchOverlayViewModel
 import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.hooks.UdfpsOverlayHook
 import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor
 import com.android.systemui.keyguard.shared.model.KeyguardState
 import com.android.systemui.power.domain.interactor.PowerInteractor
@@ -74,6 +74,7 @@ private const val TAG = "UdfpsControllerOverlay"
  */
 @UiThread
 class UdfpsControllerOverlay
+@JvmOverloads
 constructor(
     private val context: Context,
     private val inflater: LayoutInflater,
@@ -95,6 +96,7 @@ constructor(
     private val powerInteractor: PowerInteractor,
     private val brightnessMirrorShowingInteractor: BrightnessMirrorShowingInteractor,
     @Application private val scope: CoroutineScope,
+    private val overlayHook: UdfpsOverlayHook? = null,
 ) {
     private val currentStateUpdatedToOffAodOrDozing: Flow<Unit> =
         transitionInteractor.currentKeyguardState
@@ -132,54 +134,11 @@ constructor(
         null
     }
 
-    private val useMtkGhbmDimming = context.resources.getBoolean(
-        com.android.systemui.res.R.bool.config_udfpsMtkGhbmDimming
-    )
+    private val overlayHookSession: UdfpsOverlayHook.Session? =
+        overlayHook?.createSession(context, requestReason)
 
-    private val hbmDimLayerName = context.resources.getString(
-        com.android.systemui.res.R.string.config_udfpsHbmDimLayer
-    )
-
-    val hbmView: View? = if (useMtkGhbmDimming) {
-        View(context).apply {
-            setBackgroundColor(Color.BLACK)
-            visibility = View.INVISIBLE
-        }
-    } else null
-
-    private val dimView: View? = if (useMtkGhbmDimming) {
-        View(context).apply {
-            setBackgroundColor(Color.TRANSPARENT)
-        }
-    } else null
-
-    private var isAddDimView: Boolean = false
-
-    private val coreLayoutParams: WindowManager.LayoutParams = if (useMtkGhbmDimming) {
-            WindowManager.LayoutParams(
-                WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL,
-                0 /* flags set in computeLayoutParams() */,
-                PixelFormat.TRANSLUCENT
-            ).apply {
-                title = TAG
-                fitInsetsTypes = 0
-                gravity = android.view.Gravity.TOP or android.view.Gravity.LEFT
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-
-                flags = (WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
-                    WindowManager.LayoutParams.FLAG_SPLIT_TOUCH or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-
-                privateFlags = WindowManager.LayoutParams.PRIVATE_FLAG_TRUSTED_OVERLAY
-                // Avoid announcing window title.
-                accessibilityTitle = " "
-
-                inputFeatures = WindowManager.LayoutParams.INPUT_FEATURE_SPY
-            }
-    } else {
-            WindowManager.LayoutParams(
+    private val coreLayoutParams =
+        WindowManager.LayoutParams(
                 WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL,
                 0 /* flags set in computeLayoutParams() */,
                 PixelFormat.TRANSLUCENT,
@@ -192,98 +151,16 @@ constructor(
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
                 flags = Utils.FINGERPRINT_OVERLAY_LAYOUT_PARAM_FLAGS
                 privateFlags =
-                    WindowManager.LayoutParams.PRIVATE_FLAG_TRUSTED_OVERLAY or
-                        WindowManager.LayoutParams.PRIVATE_FLAG_EXCLUDE_FROM_SCREEN_MAGNIFICATION
+                    if (overlayHookSession?.shouldExcludeFromScreenMagnification() == false) {
+                        WindowManager.LayoutParams.PRIVATE_FLAG_TRUSTED_OVERLAY
+                    } else {
+                        WindowManager.LayoutParams.PRIVATE_FLAG_TRUSTED_OVERLAY or
+                            WindowManager.LayoutParams.PRIVATE_FLAG_EXCLUDE_FROM_SCREEN_MAGNIFICATION
+                    }
                 // Avoid announcing window title.
                 accessibilityTitle = " "
                 inputFeatures = WindowManager.LayoutParams.INPUT_FEATURE_SPY
             }
-    }
-
-    // HBM Params (The high brightness layer)
-    private val hbmLayoutParams: WindowManager.LayoutParams? = if (useMtkGhbmDimming) {
-            WindowManager.LayoutParams(
-                WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL,
-                0 /* flags set in computeLayoutParams() */,
-                PixelFormat.TRANSLUCENT
-            ).apply {
-                title = hbmDimLayerName
-                fitInsetsTypes = 0
-                alpha = 0.1f
-                gravity = android.view.Gravity.TOP or android.view.Gravity.LEFT
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-
-                flags = (WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
-                    WindowManager.LayoutParams.FLAG_SPLIT_TOUCH or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-
-                privateFlags = WindowManager.LayoutParams.PRIVATE_FLAG_TRUSTED_OVERLAY
-                // Avoid announcing window title.
-                accessibilityTitle = " "
-
-                inputFeatures = WindowManager.LayoutParams.INPUT_FEATURE_SPY
-            }
-    } else {
-        null
-    }
-
-    // HBM Full Params
-    val hbmLayoutParamsFull: WindowManager.LayoutParams? = if (useMtkGhbmDimming) {
-            WindowManager.LayoutParams(
-                WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL,
-                0 /* flags set in computeLayoutParams() */,
-                PixelFormat.TRANSLUCENT
-            ).apply {
-                title = hbmDimLayerName
-                fitInsetsTypes = 0
-                alpha = 0.1f
-                gravity = android.view.Gravity.TOP or android.view.Gravity.LEFT
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-
-                flags = (WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
-                    WindowManager.LayoutParams.FLAG_SPLIT_TOUCH or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-
-                privateFlags = WindowManager.LayoutParams.PRIVATE_FLAG_TRUSTED_OVERLAY
-                // Avoid announcing window title.
-                accessibilityTitle = " "
-
-                inputFeatures = WindowManager.LayoutParams.INPUT_FEATURE_SPY
-            }
-    } else {
-        null
-    }
-
-    // Dim Params
-    private val dimLayoutParams: WindowManager.LayoutParams? = if (useMtkGhbmDimming) {
-            WindowManager.LayoutParams(
-                WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL,
-                0 /* flags set in computeLayoutParams() */,
-                PixelFormat.TRANSLUCENT
-            ).apply {
-                title = "UdfpsDim"
-                fitInsetsTypes = 0
-                gravity = android.view.Gravity.TOP or android.view.Gravity.LEFT
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-
-                flags = (WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
-                    WindowManager.LayoutParams.FLAG_SPLIT_TOUCH or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-
-                privateFlags = WindowManager.LayoutParams.PRIVATE_FLAG_TRUSTED_OVERLAY
-                accessibilityTitle = " "
-
-                inputFeatures = WindowManager.LayoutParams.INPUT_FEATURE_SPY
-            }
-    } else {
-        null
-    }
 
     /** If the overlay is currently showing. */
     val isShowing: Boolean
@@ -400,34 +277,15 @@ constructor(
                     Log.d(TAG, "adding view=$view")
                 }
 
-                if (useMtkGhbmDimming) {
-                    hbmLayoutParams?.updateDimensions(animation)
-                    hbmLayoutParamsFull?.updateDimensions(animation)
-                    dimLayoutParams?.updateDimensions(animation)
-
-                    try {
-                        windowManager.addView(hbmView, hbmLayoutParams)
-                        windowManager.addView(dimView, dimLayoutParams)
-                        isAddDimView = true
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Failed to add vendor HBM/Dim views", e)
-                    }
-
-                    windowManager.addView(view, coreLayoutParams.updateDimensions(animation))
-
-                    if (requestReason == REASON_ENROLL_FIND_SENSOR || requestReason == REASON_ENROLL_ENROLLING) {
-                        val child = view.findViewById<View>(R.id.udfps_enroll_accessibility_view)
-                        child?.let {
-                            val lp = it.layoutParams
-                            lp.width = sensorBounds.width()
-                            lp.height = sensorBounds.height()
-                            it.layoutParams = lp
-                            it.requestLayout()
-                        }
-                    }
-                } else {
-                    windowManager.addView(view, coreLayoutParams.updateDimensions(animation))
-                }
+                val lp = coreLayoutParams.updateDimensions(animation)
+                overlayHookSession?.onShow(
+                    windowManager,
+                    view,
+                    sensorBounds,
+                    overlayParams,
+                    shouldRotate(),
+                )
+                windowManager.addView(view, lp)
             }
         if (powerInteractor.detailedWakefulness.value.isAwake()) {
             // Device is awake, so we add the view immediately.
@@ -459,11 +317,12 @@ constructor(
                 // view is eventually added.
                 windowManager.updateViewLayout(it, coreLayoutParams.updateDimensions(null))
 
-                if (useMtkGhbmDimming && isAddDimView) {
-                    hbmLayoutParamsFull?.updateDimensions(null)
-                    windowManager.updateViewLayout(hbmView, hbmLayoutParams)
-                    windowManager.updateViewLayout(dimView, dimLayoutParams)
-                }
+                overlayHookSession?.onUpdateOverlayParams(
+                windowManager,
+                sensorBounds,
+                overlayParams,
+                shouldRotate(),
+            )
             }
         }
     }
@@ -488,15 +347,7 @@ constructor(
                 windowManager.removeView(this)
             }
 
-            if (useMtkGhbmDimming && isAddDimView) {
-                try {
-                    windowManager.removeView(hbmView)
-                    windowManager.removeView(dimView)
-                } catch (e: Exception) {
-                    Log.w(TAG, "Failed to remove HBM/Dim views", e)
-                }
-                isAddDimView = false
-            }
+            overlayHookSession?.onHide(windowManager)
 
             Trace.setCounter("UdfpsAddView", 0)
             setOnTouchListener(null)
@@ -512,6 +363,14 @@ constructor(
         listenForCurrentKeyguardState?.cancel()
 
         return wasShowing
+    }
+
+    fun onFingerDown() {
+        overlayHookSession?.onFingerDown(windowManager)
+    }
+
+    fun onFingerUp() {
+        overlayHookSession?.onFingerUp(windowManager)
     }
 
     /** Cancel this request. */

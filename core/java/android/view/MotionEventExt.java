@@ -44,8 +44,12 @@ class MotionEventExt {
 
     float covertRawValue(float origin, int type) {
         if (type == GET_RAW_X) {
-            return (origin - mDisplayOffsetX) / mDisplayScaleX;
+            return mDisplayScaleX > 0f
+                    ? (origin - mDisplayOffsetX) / mDisplayScaleX
+                    : (origin - mDisplayOffsetX);
         }
-        return (origin - mDisplayOffsetY) / mDisplayScaleY;
+        return mDisplayScaleY > 0f
+                ? (origin - mDisplayOffsetY) / mDisplayScaleY
+                : (origin - mDisplayOffsetY);
     }
 }

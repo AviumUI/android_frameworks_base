@@ -42,6 +42,7 @@
 #include <nativehelper/JNIHelp.h>
 #include <nativehelper/ScopedLocalRef.h>
 #include <nativehelper/ScopedPrimitiveArray.h>
+#include <nativehelper/ScopedUtfChars.h>
 #include <nativehelper/jni_macros.h>
 #include <sys/system_properties.h>
 #include <system/audio.h>
@@ -969,18 +970,28 @@ android_media_AudioSystem_getMasterBalance(JNIEnv *env, jobject thiz)
 static jint
 android_media_AudioSystem_setAppVolume(JNIEnv *env, jobject thiz, jstring packageName, jfloat value)
 {
-    const jchar* c_packageName = env->GetStringCritical(packageName, 0);
-    String8 package8 = String8(reinterpret_cast<const char16_t*>(c_packageName), env->GetStringLength(packageName));
-    env->ReleaseStringCritical(packageName, c_packageName);
+    if (packageName == nullptr) {
+        return (jint) check_AudioSystem_Command(BAD_VALUE);
+    }
+    ScopedUtfChars pkg(env, packageName);
+    if (pkg.c_str() == nullptr) {
+        return (jint) check_AudioSystem_Command(BAD_VALUE);
+    }
+    String8 package8(pkg.c_str());
     return (jint) check_AudioSystem_Command(AudioSystem::setAppVolume(package8, value));
 }
 
 static jint
 android_media_AudioSystem_setAppMute(JNIEnv *env, jobject thiz, jstring packageName, jboolean mute)
 {
-    const jchar* c_packageName = env->GetStringCritical(packageName, 0);
-    String8 package8 = String8(reinterpret_cast<const char16_t*>(c_packageName), env->GetStringLength(packageName));
-    env->ReleaseStringCritical(packageName, c_packageName);
+    if (packageName == nullptr) {
+        return (jint) check_AudioSystem_Command(BAD_VALUE);
+    }
+    ScopedUtfChars pkg(env, packageName);
+    if (pkg.c_str() == nullptr) {
+        return (jint) check_AudioSystem_Command(BAD_VALUE);
+    }
+    String8 package8(pkg.c_str());
     return (jint) check_AudioSystem_Command(AudioSystem::setAppMute(package8, mute));
 }
 

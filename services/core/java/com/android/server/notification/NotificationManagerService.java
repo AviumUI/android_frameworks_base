@@ -15432,19 +15432,23 @@ public class NotificationManagerService extends SystemService {
     }
     //Ext add
     private void observeShieldedSettings() {
-        Settings.Global.putString(getContext().getContentResolver(),
-                Settings.Global.AVIUM_HIDE_SYSAPP_NOTIFS,
-                getContext().getResources().getString(R.string.config_avium_hide_sysapp_notifs_default));
+        final ContentResolver resolver = getContext().getContentResolver();
+        if (Settings.Global.getString(resolver, Settings.Global.AVIUM_HIDE_SYSAPP_NOTIFS) == null) {
+            Settings.Global.putString(resolver,
+                    Settings.Global.AVIUM_HIDE_SYSAPP_NOTIFS,
+                    getContext().getResources().getString(
+                            R.string.config_avium_hide_sysapp_notifs_default));
+        }
         ContentObserver observer = new ContentObserver(getContext().getMainThreadHandler()) {
             @Override
             public void onChange(boolean selfChange) {
                 updateShieldedPackages();
             }
         };
-        getContext().getContentResolver().registerContentObserver(
+        resolver.registerContentObserver(
                 Settings.Global.getUriFor(Settings.Global.AVIUM_HIDE_SYSAPP_NOTIFS),
                 false, observer);
-        updateShieldedPackages(); 
+        updateShieldedPackages();
     }
 
     private void updateShieldedPackages() {
@@ -15454,7 +15458,10 @@ public class NotificationManagerService extends SystemService {
             mShieldedPackages.clear();
             if (!TextUtils.isEmpty(rawList)) {
                 for (String s : rawList.split(",")) {
-                    mShieldedPackages.add(s.trim());
+                    final String trimmed = s.trim();
+                    if (!trimmed.isEmpty()) {
+                        mShieldedPackages.add(trimmed);
+                    }
                 }
             }
         }

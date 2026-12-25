@@ -40,16 +40,20 @@ public class SwipeToScreenshotListener implements PointerEventListener {
     private int mThreeGestureThreshold;
     private int mThreshold;
     private final Callbacks mCallbacks;
-    DisplayMetrics mDisplayMetrics;
 
     public SwipeToScreenshotListener(Context context, Callbacks callbacks) {
         mPointerIds = new int[3];
         mInitMotionY = new float[3];
         mContext = context;
         mCallbacks = callbacks;
-        mDisplayMetrics = mContext.getResources().getDisplayMetrics();
-        mThreshold = (int) (50.0f * mDisplayMetrics.density);
+        refreshDisplayMetrics();
+    }
+
+    private DisplayMetrics refreshDisplayMetrics() {
+        final DisplayMetrics dm = mContext.getResources().getDisplayMetrics();
+        mThreshold = (int) (50.0f * dm.density);
         mThreeGestureThreshold = mThreshold * 3;
+        return dm;
     }
 
     @Override
@@ -63,8 +67,12 @@ public class SwipeToScreenshotListener implements PointerEventListener {
                 Settings.Global.DEVICE_PROVISIONED, 0) != 0;
             return;
         }
-        if (event.getAction() == 0) {
+        final int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
             changeThreeGestureState(THREE_GESTURE_STATE_NONE);
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            changeThreeGestureState(THREE_GESTURE_STATE_NONE);
+            return;
         } else if (mThreeGestureState == THREE_GESTURE_STATE_NONE && event.getPointerCount() == 3) {
             if (checkIsStartThreeGesture(event)) {
                 changeThreeGestureState(THREE_GESTURE_STATE_DETECTING);
@@ -81,7 +89,7 @@ public class SwipeToScreenshotListener implements PointerEventListener {
                 changeThreeGestureState(THREE_GESTURE_STATE_DETECTED_FALSE);
                 return;
             }
-            if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+            if (action == MotionEvent.ACTION_MOVE) {
                 float distance = 0.0f;
                 int i = 0;
                 while (i < 3) {
@@ -119,8 +127,9 @@ public class SwipeToScreenshotListener implements PointerEventListener {
         if (event.getEventTime() - event.getDownTime() > 500) {
             return false;
         }
-        int height = mDisplayMetrics.heightPixels;
-        int width = mDisplayMetrics.widthPixels;
+        final DisplayMetrics dm = refreshDisplayMetrics();
+        int height = dm.heightPixels;
+        int width = dm.widthPixels;
         float minX = Float.MAX_VALUE;
         float maxX = Float.MIN_VALUE;
         float minY = Float.MAX_VALUE;
@@ -136,7 +145,7 @@ public class SwipeToScreenshotListener implements PointerEventListener {
             maxY = Math.max(maxY, y);
             minY = Math.min(minY, y);
         }
-        if (maxY - minY <= mDisplayMetrics.density * 150.0f) {
+        if (maxY - minY <= dm.density * 150.0f) {
             return maxX - minX <= ((float) (width < height ? width : height));
         }
         return false;

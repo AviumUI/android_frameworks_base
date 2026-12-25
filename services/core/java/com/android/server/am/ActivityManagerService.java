@@ -1625,7 +1625,7 @@ public class ActivityManagerService extends IActivityManager.Stub
             new HostingRecord(HostingRecord.HOSTING_TYPE_EMPTY);
 
     final SwipeToScreenshotObserver mSwipeToScreenshotObserver;
-    private boolean mIsSwipeToScreenshotEnabled;
+    private volatile boolean mIsSwipeToScreenshotEnabled;
 
     /**
      * Used to notify activity lifecycle events.
@@ -9020,8 +9020,8 @@ public class ActivityManagerService extends IActivityManager.Stub
                             .config_backgroundUserConsideredDispensableTimeSecs);
             mUserController.setInitialConfig(userSwitchUiEnabled, maxRunningUsers,
                     delayUserDataLocking, backgroundUserConsideredDispensableTimeSecs);
-            mSwipeToScreenshotObserver.registerObserver();
         }
+        mSwipeToScreenshotObserver.registerObserver();
         mAppErrors.loadAppsNotReportingCrashesFromConfig(res.getString(
                 com.android.internal.R.string.config_appsNotReportingCrashes));
     }
@@ -19381,16 +19381,23 @@ public class ActivityManagerService extends IActivityManager.Stub
             mContext.getContentResolver().registerContentObserver(
                     Settings.System.getUriFor(Settings.System.SWIPE_TO_SCREENSHOT),
                     false, this, UserHandle.USER_ALL);
-            update();
+            mUserController.registerUserSwitchObserver(new android.app.UserSwitchObserver() {
+                @Override
+                public void onUserSwitchComplete(int newUserId) {
+                    mHandler.post(() -> update(newUserId));
+                }
+            }, "SwipeToScreenshotObserver");
+            update(UserHandle.USER_CURRENT);
         }
 
-        private void update() {
+        private void update(int userId) {
             mIsSwipeToScreenshotEnabled = Settings.System.getIntForUser(mContext.getContentResolver(),
-                    Settings.System.SWIPE_TO_SCREENSHOT, 0, UserHandle.USER_CURRENT) == 1;
+                    Settings.System.SWIPE_TO_SCREENSHOT, 0, userId) == 1;
         }
 
+        @Override
         public void onChange(boolean selfChange) {
-            update();
+            update(UserHandle.USER_CURRENT);
         }
     }
 
@@ -19979,8 +19986,6 @@ public class ActivityManagerService extends IActivityManager.Stub
 
     @Override
     public boolean isSwipeToScreenshotGestureActive() {
-        synchronized (this) {
-            return mIsSwipeToScreenshotEnabled && SystemProperties.getBoolean("sys.android.screenshot", false);
-        }
+        return mIsSwipeToScreenshotEnabled && SystemProperties.getBoolean("sys.android.screenshot", false);
     }
 }

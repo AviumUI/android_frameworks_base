@@ -6659,6 +6659,7 @@ public final class Settings {
          * Also known as Three Fingers Screenshot.
          * @hide
          */
+        @Readable
         public static final String SWIPE_TO_SCREENSHOT = "swipe_to_screenshot";
 
         /**
@@ -6769,6 +6770,7 @@ public final class Settings {
          * Show app volume rows in volume panel
          * @hide
          */
+        @Readable
         public static final String SHOW_APP_VOLUME = "show_app_volume";
 
         /**
@@ -6777,6 +6779,7 @@ public final class Settings {
          * 1 = inline sliders expanded beside volume dialog
          * @hide
          */
+        @Readable
         public static final String APP_VOLUME_UI_STYLE = "app_volume_ui_style";
 
         /**
@@ -6784,6 +6787,7 @@ public final class Settings {
          * (used when APP_VOLUME_UI_STYLE == 1).
          * @hide
          */
+        @Readable
         public static final String APP_VOLUME_DEFAULT_EXPANDED = "app_volume_default_expanded";
 
         /**
@@ -6793,6 +6797,7 @@ public final class Settings {
          * 1 = active app volume
          * @hide
          */
+        @Readable
         public static final String APP_VOLUME_KEY_CONTROL_ACTIVE_APP =
                 "app_volume_key_control_active_app";
 
@@ -6801,18 +6806,21 @@ public final class Settings {
          * (used when APP_VOLUME_UI_STYLE == 1).
          * @hide
          */
+        @Readable
         public static final String APP_VOLUME_SHOW_PERCENTAGE = "app_volume_show_percentage";
 
         /**
          * Whether StatusBar icons should use app icon
          * @hide
          */
+        @Readable
         public static final String STATUSBAR_COLORED_ICONS = "statusbar_colored_icons";
 
         /**
          * Show the pending notification counts as overlays on the status bar
          * @hide
          */
+        @Readable
         public static final String STATUSBAR_NOTIF_COUNT = "statusbar_notif_count";
 
         /**
@@ -13874,12 +13882,14 @@ public final class Settings {
          *  0 = 0ff, 1 = on
          * @hide
          */
+        @Readable
         public static final String SHOW_MEDIA_SQUIGGLE_ANIMATION = "show_media_squiggle_animation";
 
         /**
          * Control whether GMS is enabled for this user.
          * @hide
          */
+        @Readable
         public static final String GMS_ENABLED = "gms_enabled";
 
         /**

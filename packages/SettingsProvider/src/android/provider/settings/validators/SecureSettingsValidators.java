@@ -527,5 +527,8 @@ public class SecureSettingsValidators {
                 new InclusiveIntegerRangeValidator(0, 1));
         VALIDATORS.put(Secure.IDENTITY_CHECK_NOTIFICATION_VIEW_DETAILS_CLICKED,
                 new InclusiveIntegerRangeValidator(0, 1));
+        VALIDATORS.put(Secure.SHOW_MEDIA_SQUIGGLE_ANIMATION, BOOLEAN_VALIDATOR);
+        VALIDATORS.put(Secure.GMS_ENABLED, BOOLEAN_VALIDATOR);
+        VALIDATORS.put(Secure.STATUS_BAR_SHOW_LYRIC, BOOLEAN_VALIDATOR);
     }
 }

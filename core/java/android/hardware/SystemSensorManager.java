@@ -149,8 +149,8 @@ public class SystemSensorManager extends SensorManager {
     private final SensorBlockManager mSensorBlockManager;
     private final String mOpPackageName;
     private final boolean mSystemApp;
-    private long mLastSensorBlockCheckTime = -1;
-    private boolean mLastSensorBlockCheckResult = false;
+    private volatile long mLastSensorBlockCheckTime = -1;
+    private volatile boolean mLastSensorBlockCheckResult = false;
 
     private Optional<Boolean> mHasHighSamplingRateSensorsPermission = Optional.empty();
 
@@ -1303,10 +1303,16 @@ public class SystemSensorManager extends SensorManager {
                     <= SensorBlockManager.SHAKE_SENSORS_CHECK_INTERVAL) {
                 return manager.mLastSensorBlockCheckResult;
             }
-            manager.mLastSensorBlockCheckResult = manager.getSensorBlockManager()
-                    .shouldBlockShakeSensorsNow(manager.getPackageName());
+            final SensorBlockManager sbm = manager.getSensorBlockManager();
+            if (sbm == null) {
+                manager.mLastSensorBlockCheckResult = false;
+                manager.mLastSensorBlockCheckTime = now;
+                return false;
+            }
+            final boolean blocked = sbm.shouldBlockShakeSensorsNow(manager.getPackageName());
+            manager.mLastSensorBlockCheckResult = blocked;
             manager.mLastSensorBlockCheckTime = now;
-            return manager.mLastSensorBlockCheckResult;
+            return blocked;
         }
     }
 }

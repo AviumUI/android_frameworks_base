@@ -849,7 +849,7 @@ interface IAudioService {
     boolean isScoManagedByAudio();
 
     @EnforcePermission("MODIFY_AUDIO_ROUTING")
-    oneway void setVolumeControlApp(in @nullable String packageName);
+    void setVolumeControlApp(in @nullable String packageName);
 
     @EnforcePermission("MODIFY_AUDIO_ROUTING")
     @nullable String getVolumeControlApp();

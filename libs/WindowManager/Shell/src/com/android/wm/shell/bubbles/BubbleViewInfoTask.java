@@ -353,14 +353,21 @@ public class BubbleViewInfoTask {
         BubbleAppInfo appInfo = appInfoProvider.resolveAppInfo(c, b);
         Drawable appIcon = null;
         String appName = null;
-        UserHandle user = b.mUser; 
+        UserHandle user = appInfo != null ? appInfo.getUser() : b.mUser;
 
         if (appInfo != null) {
             appIcon = appInfo.getAppIcon();
             appName = appInfo.getAppName();
         } else if (b.isAppBubble()) {
             try {
-                android.content.pm.PackageManager pm = c.getPackageManager();
+                android.content.pm.PackageManager pm;
+                try {
+                    pm = user != null
+                            ? c.createContextAsUser(user, 0).getPackageManager()
+                            : c.getPackageManager();
+                } catch (Exception e) {
+                    pm = c.getPackageManager();
+                }
                 android.content.pm.ApplicationInfo ai = pm.getApplicationInfo(b.getPackageName(), 0);
                 appIcon = pm.getApplicationIcon(ai);
                 appName = String.valueOf(pm.getApplicationLabel(ai));
@@ -397,7 +404,6 @@ public class BubbleViewInfoTask {
                 : badgeBitmapInfo;
 
         info.bubbleBitmap = iconFactory.getBubbleBitmap(bubbleDrawable);
-        info.dotColor = ColorUtils.blendARGB(badgeBitmapInfo.color, Color.WHITE, WHITE_SCRIM_ALPHA);
 
         info.dotColor = ColorUtils.blendARGB(badgeBitmapInfo.color,
                 Color.WHITE, WHITE_SCRIM_ALPHA);

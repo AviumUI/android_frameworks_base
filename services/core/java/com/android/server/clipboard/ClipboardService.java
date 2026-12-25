@@ -368,6 +368,26 @@ public class ClipboardService extends SystemService {
      * </p>
      * @return true if the app granted INTERNAL_SYSTEM_WINDOW permission.
      */
+    private boolean isTrustedUsefulPackage(String callingPackage) {
+        final PackageManagerInternal pmInternal =
+                LocalServices.getService(PackageManagerInternal.class);
+        if (pmInternal == null) {
+            return false;
+        }
+        final com.android.server.pm.pkg.PackageStateInternal ps =
+                pmInternal.getPackageStateInternal(callingPackage);
+        if (ps == null || !(ps.isSystem() || ps.isPrivileged())) {
+            return false;
+        }
+        final long ident = Binder.clearCallingIdentity();
+        try {
+            return mPm.checkSignatures("android", callingPackage)
+                    == PackageManager.SIGNATURE_MATCH;
+        } finally {
+            Binder.restoreCallingIdentity(ident);
+        }
+    }
+
     private boolean isInternalSysWindowAppWithWindowFocus(String callingPackage) {
         // Shell can access the clipboard for testing purposes.
         if (mPm.checkPermission(Manifest.permission.INTERNAL_SYSTEM_WINDOW,
@@ -638,8 +658,8 @@ public class ClipboardService extends SystemService {
             synchronized (mLock) {
                 scheduleAutoClear(userId, intendingUid, intendingDeviceId);
                 setPrimaryClipInternalLocked(clip, intendingUid, intendingDeviceId, sourcePackage);
-                sendClipboardUpdateBroadcast(userId);
             }
+            sendClipboardUpdateBroadcast(userId);
         }
 
         private void scheduleAutoClear(
@@ -1404,12 +1424,12 @@ public class ClipboardService extends SystemService {
         }
 
         /*
-         * Ext add 
-         * Add exthmuseful allow to read and write clipboard
+         * Ext add
+         * Allow privileged platform-signed aviumuseful to read and write clipboard
          */
-        if(EXTHM_USEFUL_PACKAGE.equals(callingPackage)){
-            if(op == AppOpsManager.OP_READ_CLIPBOARD || op == AppOpsManager.OP_WRITE_CLIPBOARD){
-//                Slog.i(TAG, "Allow exthmuseful to read clipboard");
+        if (EXTHM_USEFUL_PACKAGE.equals(callingPackage)
+                && isTrustedUsefulPackage(callingPackage)) {
+            if (op == AppOpsManager.OP_READ_CLIPBOARD || op == AppOpsManager.OP_WRITE_CLIPBOARD) {
                 return true;
             }
         }

@@ -1263,9 +1263,7 @@ public final class PowerManagerService extends SystemService
     private SensorEventListener mProximityListener;
     private PowerManager.WakeLock mProximityWakeLock;
 
-    //Ext add
-    private final HandlerThread mBroadcastThread;
-    private final Handler mBroadcastHandler;
+    //Ext add: uses BackgroundThread.getHandler() for timeout broadcasts
 
     public PowerManagerService(Context context) {
         this(context, new Injector());
@@ -1389,10 +1387,7 @@ public final class PowerManagerService extends SystemService
             mNativeWrapper.nativeSetPowerMode(Mode.DOUBLE_TAP_TO_WAKE, false);
             mInjector.invalidateIsInteractiveCaches();
 
-            //Ext add
-            mBroadcastThread = new HandlerThread("ScreenBroadcastThread");
-            mBroadcastThread.start(); 
-            mBroadcastHandler = new Handler(mBroadcastThread.getLooper());
+            //Ext add: timeout broadcasts reuse BackgroundThread
         }
     }
 
@@ -3267,7 +3262,7 @@ public final class PowerManagerService extends SystemService
      */
 
     private void sendTimeoutBroadcast() {
-        mBroadcastHandler.post(() -> {
+        BackgroundThread.getHandler().post(() -> {
             try {
                 Intent extTimeoutIntent = new Intent("org.avium.action.SCREEN_NEED_RELIGHT");
                 extTimeoutIntent.putExtra("state", 1);
@@ -3481,8 +3476,8 @@ public final class PowerManagerService extends SystemService
             final int oldSummary = powerGroup.getUserActivitySummaryLocked();
             powerGroup.setUserActivitySummaryLocked(groupUserActivitySummary);
 
-            if (oldSummary == USER_ACTIVITY_SCREEN_DIM &&
-                    groupUserActivitySummary == USER_ACTIVITY_SCREEN_BRIGHT) {
+            if ((oldSummary & USER_ACTIVITY_SCREEN_DIM) != 0
+                    && (groupUserActivitySummary & USER_ACTIVITY_SCREEN_BRIGHT) != 0) {
                 sendTimeoutBroadcast();
             }
 

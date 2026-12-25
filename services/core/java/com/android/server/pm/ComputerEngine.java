@@ -994,12 +994,21 @@ public class ComputerEngine implements Computer {
         return null;
     }
 
+    private static boolean isGmsHideExemptCaller(int callingUid) {
+        return callingUid == Process.SYSTEM_UID
+                || callingUid == Process.ROOT_UID
+                || callingUid == Process.PHONE_UID
+                || UserHandle.getAppId(callingUid) < Process.FIRST_APPLICATION_UID;
+    }
+
     public final ApplicationInfo getApplicationInfo(String packageName,
             @PackageManager.ApplicationInfoFlagsBits long flags, int userId) {
-        if (GmsManagerService.shouldHide(userId, packageName)) {
+        final int callingUid = Binder.getCallingUid();
+        if (!isGmsHideExemptCaller(callingUid)
+                && GmsManagerService.shouldHide(userId, packageName)) {
             return null;
         }
-        return getApplicationInfoInternal(packageName, flags, Binder.getCallingUid(), userId);
+        return getApplicationInfoInternal(packageName, flags, callingUid, userId);
     }
 
     /**
@@ -1662,11 +1671,13 @@ public class ComputerEngine implements Computer {
 
     public final PackageInfo getPackageInfo(String packageName,
             @PackageManager.PackageInfoFlagsBits long flags, int userId) {
-        if (GmsManagerService.shouldHide(userId, packageName)) {
+        final int callingUid = Binder.getCallingUid();
+        if (!isGmsHideExemptCaller(callingUid)
+                && GmsManagerService.shouldHide(userId, packageName)) {
             return null;
         }
         return getPackageInfoInternal(packageName, PackageManager.VERSION_CODE_HIGHEST,
-                flags, Binder.getCallingUid(), userId);
+                flags, callingUid, userId);
     }
 
     /**
@@ -1788,9 +1799,11 @@ public class ComputerEngine implements Computer {
         enforceCrossUserPermission(callingUid, userId, false /* requireFullPermission */,
                 false /* checkShell */, "get installed packages");
 
-        final ParceledListSlice<PackageInfo> gmsFiltered =
-                GmsManagerService.recreatePackageList(userId,
-                        getInstalledPackagesBody(flags, userId, callingUid));
+        final ParceledListSlice<PackageInfo> rawPackages =
+                getInstalledPackagesBody(flags, userId, callingUid);
+        final ParceledListSlice<PackageInfo> gmsFiltered = isGmsHideExemptCaller(callingUid)
+                ? rawPackages
+                : GmsManagerService.recreatePackageList(userId, rawPackages);
         return AppListAccessHook.filterInstalledPackages(gmsFiltered, callingUid, userId);
     }
 
@@ -4792,8 +4805,9 @@ public class ComputerEngine implements Computer {
             }
         }
 
-        final List<ApplicationInfo> gmsFiltered =
-                GmsManagerService.recreateApplicationList(userId, list);
+        final List<ApplicationInfo> gmsFiltered = isGmsHideExemptCaller(callingUid)
+                ? list
+                : GmsManagerService.recreateApplicationList(userId, list);
         return AppListAccessHook.filterInstalledApplications(gmsFiltered, callingUid, userId);
     }
 

@@ -81,7 +81,7 @@ public class FaceGetFeatureClient extends HalClientMonitor<ISenseService> {
             mValue = result;
 
             if (getListener() != null) {
-                getListener().onFeatureGet(result, features, featureState);
+                getListener().onFeatureGet(true /* success */, features, featureState);
             }
             mCallback.onClientFinished(this, true /* success */);
         } catch (RemoteException e) {

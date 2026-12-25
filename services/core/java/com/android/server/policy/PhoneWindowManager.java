@@ -443,14 +443,17 @@ public class PhoneWindowManager implements WindowManagerPolicy {
     private static final float TRIGGER_MIN_DISTANCE_DP = 30.0f; 
     private static final float TRIGGER_MAX_ANGLE_RAD = (float) Math.toRadians(80.0); 
 
-    private boolean mIsTrackingSystemGesture = false; 
-    private boolean mIsTrackingSideGesture = false;
-    private boolean mGestureTriggered = false;
+    private volatile boolean mIsTrackingSystemGesture = false;
+    private volatile boolean mIsTrackingSideGesture = false;
+    private volatile boolean mGestureTriggered = false;
     private final PointF mGestureStartPoint = new PointF();
-    private int mDisplayWidth, mDisplayHeight;
-    private float mMinGestureDistancePx;
-    private float mGestureAreaHeightPx;
-    private float mGestureAreaWidthPx;
+    private volatile int mDisplayWidth;
+    private volatile int mDisplayHeight;
+    private volatile float mMinGestureDistancePx;
+    private volatile float mGestureAreaHeightPx;
+    private volatile float mGestureAreaWidthPx;
+    private static final long TOUCH_COORDS_THROTTLE_MS = 16L;
+    private long mLastTouchCoordsDispatchTimeMs = 0L;
 
     /**
      * Keyguard stuff
@@ -6843,12 +6846,22 @@ public class PhoneWindowManager implements WindowManagerPolicy {
     }
 
     private void sendTouchCoordinatesToApp(float x, float y, boolean isUp) {
-        Intent intent = new Intent("org.avium.systemuiex.TOUCH_COORDINATES");
+        if (!isUp) {
+            final long now = SystemClock.uptimeMillis();
+            if (now - mLastTouchCoordsDispatchTimeMs < TOUCH_COORDS_THROTTLE_MS) {
+                return;
+            }
+            mLastTouchCoordsDispatchTimeMs = now;
+        } else {
+            mLastTouchCoordsDispatchTimeMs = 0L;
+        }
+        final Intent intent = new Intent("org.avium.systemuiex.TOUCH_COORDINATES");
+        intent.setPackage("org.avium.systemuiex");
         intent.putExtra("x", x);
         intent.putExtra("y", y);
         intent.putExtra("isUp", isUp);
         intent.addFlags(Intent.FLAG_RECEIVER_INCLUDE_BACKGROUND);
-        mContext.sendBroadcast(intent);
+        mHandler.post(() -> mContext.sendBroadcast(intent));
     }
 
     private void onSideGestureDetected(boolean fromRight, float startX, float startY) {
@@ -6904,10 +6917,20 @@ public class PhoneWindowManager implements WindowManagerPolicy {
             mDisplayHeight = size.y;
         }
         float density = mContext.getResources().getDisplayMetrics().density;
-        GESTURE_AREA_HEIGHT_DP = Float.parseFloat(
-        SystemProperties.get("persist.avium.gesture_area_height_dp", String.valueOf(GESTURE_AREA_HEIGHT_DP)));
-        GESTURE_AREA_WIDTH_DP = Float.parseFloat(
-            SystemProperties.get("persist.avium.gesture_area_width_dp", String.valueOf(GESTURE_AREA_WIDTH_DP)));
+        try {
+            GESTURE_AREA_HEIGHT_DP = Float.parseFloat(
+                    SystemProperties.get("persist.avium.gesture_area_height_dp",
+                            String.valueOf(GESTURE_AREA_HEIGHT_DP)));
+        } catch (NumberFormatException e) {
+            Slog.w(TAG_GESTURE, "Invalid persist.avium.gesture_area_height_dp", e);
+        }
+        try {
+            GESTURE_AREA_WIDTH_DP = Float.parseFloat(
+                    SystemProperties.get("persist.avium.gesture_area_width_dp",
+                            String.valueOf(GESTURE_AREA_WIDTH_DP)));
+        } catch (NumberFormatException e) {
+            Slog.w(TAG_GESTURE, "Invalid persist.avium.gesture_area_width_dp", e);
+        }
         mMinGestureDistancePx = TRIGGER_MIN_DISTANCE_DP * density;
         mGestureAreaHeightPx  = GESTURE_AREA_HEIGHT_DP  * density;
         mGestureAreaWidthPx   = GESTURE_AREA_WIDTH_DP   * density;
@@ -6925,7 +6948,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         updateGestureParams();
         IntentFilter gestureSettingsFilter = new IntentFilter("org.avium.UPDATE_GESTURE_SETTINGS");
         mContext.registerReceiver(mGestureSettingsReceiver, gestureSettingsFilter,
-                Context.RECEIVER_NOT_EXPORTED);
+                android.Manifest.permission.WRITE_SECURE_SETTINGS, mHandler,
+                Context.RECEIVER_EXPORTED);
         mDisplayManager.registerDisplayListener(mDisplayListener, mHandler);
         mVrManagerInternal = LocalServices.getService(VrManagerInternal.class);
         if (mVrManagerInternal != null) {

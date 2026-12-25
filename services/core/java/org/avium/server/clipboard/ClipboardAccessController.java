@@ -175,6 +175,7 @@ public class ClipboardAccessController extends SystemService {
     }
 
     private final Object mLock = new Object();
+    private final Object mRulesWriteLock = new Object();
 
     @GuardedBy("mLock")
     private final SparseArray<ArrayMap<String, RuleEntry>> mRules = new SparseArray<>();
@@ -303,6 +304,26 @@ public class ClipboardAccessController extends SystemService {
             mLogs.remove(userId);
             mLogsLoaded.delete(userId);
             mDirtyLogPersist.delete(userId);
+            removeTransientStateByPrefixLocked(userId + ":");
+        }
+    }
+
+    @GuardedBy("mLock")
+    private void removeTransientStateByPrefixLocked(@NonNull String prefix) {
+        removeKeysWithPrefix(mActivePrompts, prefix);
+        removeKeysWithPrefix(mDenyCooldowns, prefix);
+        removeKeysWithPrefix(mDismissStates, prefix);
+        removeKeysWithPrefix(mLastToastTime, prefix);
+        removeKeysWithPrefix(mLastLogTime, prefix);
+    }
+
+    private static void removeKeysWithPrefix(
+            @NonNull ArrayMap<String, ?> map, @NonNull String prefix) {
+        for (int i = map.size() - 1; i >= 0; i--) {
+            final String key = map.keyAt(i);
+            if (key != null && key.startsWith(prefix)) {
+                map.removeAt(i);
+            }
         }
     }
 
@@ -401,8 +422,16 @@ public class ClipboardAccessController extends SystemService {
         }
     }
 
-    private void loadLogsFromDiskSafe(@UserIdInt int userId) {
+    private boolean isUserCeAvailable(@UserIdInt int userId) {
         if (userId < 0) {
+            return false;
+        }
+        final UserManager um = getContext().getSystemService(UserManager.class);
+        return um == null || um.isUserUnlockingOrUnlocked(userId);
+    }
+
+    private void loadLogsFromDiskSafe(@UserIdInt int userId) {
+        if (!isUserCeAvailable(userId)) {
             return;
         }
         synchronized (mLock) {
@@ -469,6 +498,12 @@ public class ClipboardAccessController extends SystemService {
     }
 
     private void persistLogsToDisk(@UserIdInt int userId) {
+        if (!isUserCeAvailable(userId)) {
+            synchronized (mLock) {
+                mDirtyLogPersist.delete(userId);
+            }
+            return;
+        }
         loadLogsFromDiskSafe(userId);
         final String payload;
         synchronized (mLock) {
@@ -1110,19 +1145,21 @@ public class ClipboardAccessController extends SystemService {
     }
 
     private void persistRulesForUser(@UserIdInt int userId) {
-        final String encoded;
-        synchronized (mLock) {
-            final ArrayMap<String, RuleEntry> map = mRules.get(userId);
-            encoded = map != null ? encodeRules(map) : "{}";
-        }
-        final long token = Binder.clearCallingIdentity();
-        try {
-            Settings.Secure.putStringForUser(
-                    getContext().getContentResolver(), AVIUM_CLIPBOARD_RULES, encoded, userId);
-        } catch (RuntimeException e) {
-            Slog.w(TAG, "Unable to persist clipboard rules for user " + userId, e);
-        } finally {
-            Binder.restoreCallingIdentity(token);
+        synchronized (mRulesWriteLock) {
+            final String encoded;
+            synchronized (mLock) {
+                final ArrayMap<String, RuleEntry> map = mRules.get(userId);
+                encoded = map != null ? encodeRules(map) : "{}";
+            }
+            final long token = Binder.clearCallingIdentity();
+            try {
+                Settings.Secure.putStringForUser(
+                        getContext().getContentResolver(), AVIUM_CLIPBOARD_RULES, encoded, userId);
+            } catch (RuntimeException e) {
+                Slog.w(TAG, "Unable to persist clipboard rules for user " + userId, e);
+            } finally {
+                Binder.restoreCallingIdentity(token);
+            }
         }
     }
 
@@ -1146,38 +1183,41 @@ public class ClipboardAccessController extends SystemService {
 
     private void pruneRemovedPackage(@NonNull String packageName, @UserIdInt int userId) {
         ensureUserSettingsLoaded(userId);
-        boolean rulesChanged = false;
-        boolean sysChanged = false;
-        String encodedRules = null;
-        String encodedSys = null;
-        synchronized (mLock) {
-            final ArrayMap<String, RuleEntry> userRules = mRules.get(userId);
-            if (userRules != null && userRules.remove(packageName) != null) {
-                rulesChanged = true;
-                encodedRules = encodeRules(userRules);
+        synchronized (mRulesWriteLock) {
+            boolean rulesChanged = false;
+            boolean sysChanged = false;
+            String encodedRules = null;
+            String encodedSys = null;
+            synchronized (mLock) {
+                removeTransientStateByPrefixLocked(userId + ":" + packageName + ":");
+                final ArrayMap<String, RuleEntry> userRules = mRules.get(userId);
+                if (userRules != null && userRules.remove(packageName) != null) {
+                    rulesChanged = true;
+                    encodedRules = encodeRules(userRules);
+                }
+                final ArraySet<String> managedSys = mManagedSystemApps.get(userId);
+                if (managedSys != null && managedSys.remove(packageName)) {
+                    sysChanged = true;
+                    encodedSys = encodeManagedSystemApps(managedSys);
+                }
             }
-            final ArraySet<String> managedSys = mManagedSystemApps.get(userId);
-            if (managedSys != null && managedSys.remove(packageName)) {
-                sysChanged = true;
-                encodedSys = encodeManagedSystemApps(managedSys);
+            if (!rulesChanged && !sysChanged) {
+                return;
             }
-        }
-        if (!rulesChanged && !sysChanged) {
-            return;
-        }
-        final long token = Binder.clearCallingIdentity();
-        try {
-            final ContentResolver resolver = getContext().getContentResolver();
-            if (rulesChanged) {
-                Settings.Secure.putStringForUser(
-                        resolver, AVIUM_CLIPBOARD_RULES, encodedRules, userId);
+            final long token = Binder.clearCallingIdentity();
+            try {
+                final ContentResolver resolver = getContext().getContentResolver();
+                if (rulesChanged) {
+                    Settings.Secure.putStringForUser(
+                            resolver, AVIUM_CLIPBOARD_RULES, encodedRules, userId);
+                }
+                if (sysChanged) {
+                    Settings.Secure.putStringForUser(
+                            resolver, AVIUM_CLIPBOARD_MANAGED_SYSTEM_APPS, encodedSys, userId);
+                }
+            } finally {
+                Binder.restoreCallingIdentity(token);
             }
-            if (sysChanged) {
-                Settings.Secure.putStringForUser(
-                        resolver, AVIUM_CLIPBOARD_MANAGED_SYSTEM_APPS, encodedSys, userId);
-            }
-        } finally {
-            Binder.restoreCallingIdentity(token);
         }
     }
 
@@ -1204,14 +1244,11 @@ public class ClipboardAccessController extends SystemService {
     }
 
     private void enforceQueryPermission(int targetUserId) {
-        final Context context = getContext();
-        if (Binder.getCallingUid() != Process.SYSTEM_UID
-                && context.checkCallingOrSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS)
-                != PackageManager.PERMISSION_GRANTED
-                && context.checkCallingOrSelfPermission(Manifest.permission.QUERY_ALL_PACKAGES)
-                != PackageManager.PERMISSION_GRANTED) {
-            throw new SecurityException(
-                    "Querying clipboard permissions requires WRITE_SECURE_SETTINGS or QUERY_ALL_PACKAGES");
+        final int callingUid = Binder.getCallingUid();
+        if (callingUid != Process.SYSTEM_UID && callingUid != Process.ROOT_UID) {
+            getContext().enforceCallingOrSelfPermission(
+                    Manifest.permission.WRITE_SECURE_SETTINGS,
+                    "Querying clipboard permissions requires WRITE_SECURE_SETTINGS");
         }
         enforceCrossUserIfNeeded(targetUserId, "Querying clipboard permissions across users");
     }
@@ -1315,36 +1352,38 @@ public class ClipboardAccessController extends SystemService {
 
                 if (mode == MODE_DENY_ONCE) {
                     // Do not persist permanent deny; set short cooldown and revert policy to ASK.
-                    final String encoded;
-                    synchronized (mLock) {
-                        mActivePrompts.remove(key);
-                        mDismissStates.remove(key);
-                        mDenyCooldowns.put(key, nowElapsed + DENY_ONCE_COOLDOWN_MS);
-                        final ArrayMap<String, RuleEntry> userRules = mRules.get(resolved);
-                        final RuleEntry existing =
-                                userRules != null ? userRules.get(packageName) : null;
-                        if (existing != null) {
-                            if (op == OP_READ) {
-                                existing.readMode = MODE_ASK;
-                                existing.readExpiryMs = 0L;
+                    synchronized (mRulesWriteLock) {
+                        final String encoded;
+                        synchronized (mLock) {
+                            mActivePrompts.remove(key);
+                            mDismissStates.remove(key);
+                            mDenyCooldowns.put(key, nowElapsed + DENY_ONCE_COOLDOWN_MS);
+                            final ArrayMap<String, RuleEntry> userRules = mRules.get(resolved);
+                            final RuleEntry existing =
+                                    userRules != null ? userRules.get(packageName) : null;
+                            if (existing != null) {
+                                if (op == OP_READ) {
+                                    existing.readMode = MODE_ASK;
+                                    existing.readExpiryMs = 0L;
+                                } else {
+                                    existing.writeMode = MODE_ASK;
+                                    existing.writeExpiryMs = 0L;
+                                }
+                                if (existing.isEmpty()) {
+                                    userRules.remove(packageName);
+                                }
+                                encoded = encodeRules(userRules);
                             } else {
-                                existing.writeMode = MODE_ASK;
-                                existing.writeExpiryMs = 0L;
+                                encoded = null;
                             }
-                            if (existing.isEmpty()) {
-                                userRules.remove(packageName);
-                            }
-                            encoded = encodeRules(userRules);
-                        } else {
-                            encoded = null;
                         }
-                    }
-                    if (encoded != null) {
-                        Settings.Secure.putStringForUser(
-                                getContext().getContentResolver(),
-                                AVIUM_CLIPBOARD_RULES,
-                                encoded,
-                                resolved);
+                        if (encoded != null) {
+                            Settings.Secure.putStringForUser(
+                                    getContext().getContentResolver(),
+                                    AVIUM_CLIPBOARD_RULES,
+                                    encoded,
+                                    resolved);
+                        }
                     }
                     return true;
                 }
@@ -1365,45 +1404,50 @@ public class ClipboardAccessController extends SystemService {
                     expiryMs = 0L;
                 }
 
-                final ArrayMap<String, RuleEntry> nextMap;
-                synchronized (mLock) {
-                    mActivePrompts.remove(key);
-                    mDenyCooldowns.remove(key);
-                    mDismissStates.remove(key);
-                    final ArrayMap<String, RuleEntry> current = mRules.get(resolved);
-                    nextMap = new ArrayMap<>();
-                    if (current != null) {
-                        for (int i = 0; i < current.size(); i++) {
-                            nextMap.put(current.keyAt(i), current.valueAt(i).copy());
+                final boolean saved;
+                synchronized (mRulesWriteLock) {
+                    final ArrayMap<String, RuleEntry> nextMap;
+                    synchronized (mLock) {
+                        mActivePrompts.remove(key);
+                        mDenyCooldowns.remove(key);
+                        mDismissStates.remove(key);
+                        final ArrayMap<String, RuleEntry> current = mRules.get(resolved);
+                        nextMap = new ArrayMap<>();
+                        if (current != null) {
+                            for (int i = 0; i < current.size(); i++) {
+                                nextMap.put(current.keyAt(i), current.valueAt(i).copy());
+                            }
+                        }
+                        RuleEntry entry = nextMap.get(packageName);
+                        if (entry == null) {
+                            entry = new RuleEntry();
+                        }
+                        if (op == OP_READ) {
+                            entry.readMode = sanitized;
+                            entry.readExpiryMs = expiryMs;
+                        } else {
+                            entry.writeMode = sanitized;
+                            entry.writeExpiryMs = expiryMs;
+                        }
+                        if (entry.isEmpty()) {
+                            nextMap.remove(packageName);
+                        } else {
+                            nextMap.put(packageName, entry);
                         }
                     }
-                    RuleEntry entry = nextMap.get(packageName);
-                    if (entry == null) {
-                        entry = new RuleEntry();
-                    }
-                    if (op == OP_READ) {
-                        entry.readMode = sanitized;
-                        entry.readExpiryMs = expiryMs;
-                    } else {
-                        entry.writeMode = sanitized;
-                        entry.writeExpiryMs = expiryMs;
-                    }
-                    if (entry.isEmpty()) {
-                        nextMap.remove(packageName);
-                    } else {
-                        nextMap.put(packageName, entry);
+                    final String encoded = encodeRules(nextMap);
+                    saved = Settings.Secure.putStringForUser(
+                            getContext().getContentResolver(),
+                            AVIUM_CLIPBOARD_RULES,
+                            encoded,
+                            resolved);
+                    if (saved) {
+                        synchronized (mLock) {
+                            mRules.put(resolved, nextMap);
+                        }
                     }
                 }
-                final String encoded = encodeRules(nextMap);
-                final boolean saved = Settings.Secure.putStringForUser(
-                        getContext().getContentResolver(),
-                        AVIUM_CLIPBOARD_RULES,
-                        encoded,
-                        resolved);
                 if (saved) {
-                    synchronized (mLock) {
-                        mRules.put(resolved, nextMap);
-                    }
                     sendLiveNotificationBroadcast(resolved, packageName, op, 0, false);
                 }
                 return saved;

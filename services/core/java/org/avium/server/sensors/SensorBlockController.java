@@ -16,6 +16,7 @@ import static org.avium.hardware.SensorBlockManager.SHAKE_SENSORS_BLOCK_FIRST_SC
 import static org.avium.hardware.SensorBlockManager.isShakeSensorsConfigValid;
 import static org.avium.os.DebugConstants.DEBUG_SENSOR;
 
+import android.Manifest;
 import android.app.ActivityManager;
 import android.app.ActivityManager.RunningTaskInfo;
 import android.app.TaskStackListener;
@@ -29,6 +30,7 @@ import android.net.Uri;
 import android.os.Binder;
 import android.os.Handler;
 import android.os.Message;
+import android.os.Process;
 import android.os.SystemClock;
 import android.os.UserHandle;
 import android.provider.Settings;
@@ -60,7 +62,7 @@ public class SensorBlockController extends SystemService {
 
     private String mTopPackageName;
     private long mTopPackageChangedTime = -1;
-    private int mCurrentUserId = UserHandle.USER_SYSTEM;
+    private volatile int mCurrentUserId = UserHandle.USER_SYSTEM;
 
     private final Handler mHandler;
 
@@ -85,6 +87,14 @@ public class SensorBlockController extends SystemService {
             if (intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) {
                 return;
             }
+            final int uid = intent.getIntExtra(Intent.EXTRA_UID, Process.INVALID_UID);
+            if (uid == Process.INVALID_UID) {
+                return;
+            }
+            final int removedUserId = UserHandle.getUserId(uid);
+            if (removedUserId != mCurrentUserId) {
+                return;
+            }
             if (intent.getData() == null) {
                 return;
             }
@@ -92,7 +102,7 @@ public class SensorBlockController extends SystemService {
             if (packageName == null) {
                 return;
             }
-            onPackageRemoved(packageName);
+            onPackageRemoved(packageName, removedUserId);
         }
     };
 
@@ -165,14 +175,19 @@ public class SensorBlockController extends SystemService {
         loadConfigForUser(userId);
     }
 
-    void onPackageRemoved(String packageName) {
+    void onPackageRemoved(String packageName, int removedUserId) {
+        final String serialized;
+        final int userId;
         synchronized (mLock) {
-            if (mShakeSensorsConfig.containsKey(packageName)) {
-                if (DEBUG_SENSOR) Slog.d(TAG, "onPackageRemoved: " + packageName);
-                mShakeSensorsConfig.remove(packageName);
-                saveConfigLocked();
+            if (removedUserId != mCurrentUserId || !mShakeSensorsConfig.containsKey(packageName)) {
+                return;
             }
+            if (DEBUG_SENSOR) Slog.d(TAG, "onPackageRemoved: " + packageName);
+            mShakeSensorsConfig.remove(packageName);
+            serialized = serializeConfigLocked();
+            userId = mCurrentUserId;
         }
+        writeConfigToSettings(serialized, userId);
     }
 
     public void updateTopPackage(String packageName) {
@@ -262,21 +277,24 @@ public class SensorBlockController extends SystemService {
         }
     }
 
-    private void saveConfigLocked() {
+    private String serializeConfigLocked() {
+        final StringBuilder sb = new StringBuilder();
+        final Set<String> keys = mShakeSensorsConfig.keySet();
+        for (String key : keys) {
+            final int value = mShakeSensorsConfig.get(key);
+            if (sb.length() > 0) {
+                sb.append(";");
+            }
+            sb.append(key).append(":").append(value);
+        }
+        return sb.toString();
+    }
+
+    private void writeConfigToSettings(String serialized, int userId) {
         final long token = Binder.clearCallingIdentity();
         try {
-            final StringBuilder sb = new StringBuilder();
-            final Set<String> keys = mShakeSensorsConfig.keySet();
-            for (String key : keys) {
-                final int value = mShakeSensorsConfig.get(key);
-                if (sb.length() > 0) {
-                    sb.append(";");
-                }
-                sb.append(key).append(":").append(value);
-            }
             Settings.System.putStringForUser(getContext().getContentResolver(),
-                    SHAKE_SENSORS_BLACKLIST_CONFIG, sb.toString(),
-                    mCurrentUserId);
+                    SHAKE_SENSORS_BLACKLIST_CONFIG, serialized, userId);
         } finally {
             Binder.restoreCallingIdentity(token);
         }
@@ -293,6 +311,12 @@ public class SensorBlockController extends SystemService {
     }
 
     void setShakeSensorsConfigForPackage(String packageName, int config) {
+        final int callingUid = Binder.getCallingUid();
+        if (callingUid != Process.SYSTEM_UID && callingUid != Process.ROOT_UID) {
+            getContext().enforceCallingOrSelfPermission(
+                    Manifest.permission.WRITE_SECURE_SETTINGS,
+                    "setShakeSensorsConfigForPackage requires WRITE_SECURE_SETTINGS");
+        }
         if (TextUtils.isEmpty(packageName)) {
             Slog.e(TAG, "setShakeSensorsConfigForPackage: empty package name");
             return;
@@ -302,14 +326,18 @@ public class SensorBlockController extends SystemService {
                     + " for " + packageName);
             return;
         }
+        final String serialized;
+        final int userId;
         synchronized (mLock) {
             if (config == SHAKE_SENSORS_ALLOW) {
                 mShakeSensorsConfig.remove(packageName);
             } else {
                 mShakeSensorsConfig.put(packageName, config);
             }
-            saveConfigLocked();
+            serialized = serializeConfigLocked();
+            userId = mCurrentUserId;
         }
+        writeConfigToSettings(serialized, userId);
     }
 
     boolean shouldBlockShakeSensorsNow(String packageName) {

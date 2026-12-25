@@ -10999,6 +10999,9 @@ public class WindowManagerService extends IWindowManager.Stub
 
     //Ext add
     final WindowState windowForClientLocked(Session session, IWindow client, boolean throwOnError) {
+        if (client == null) {
+            return null;
+        }
         return windowForClientLocked(session, client.asBinder(), throwOnError);
     }
 

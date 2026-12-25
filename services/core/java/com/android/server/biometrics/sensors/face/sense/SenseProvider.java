@@ -850,13 +850,13 @@ public class SenseProvider implements ServiceProvider {
     @Override
     public void scheduleInternalCleanup(int sensorId, int userId,
             @Nullable ClientMonitorCallback callback) {
-        scheduleInternalCleanup(userId, mBiometricStateCallback);
+        scheduleInternalCleanup(userId, callback);
     }
 
     @Override
     public void scheduleInternalCleanup(int sensorId, int userId,
             @Nullable ClientMonitorCallback callback, boolean favorHalEnrollments) {
-        scheduleInternalCleanup(userId, mBiometricStateCallback);
+        scheduleInternalCleanup(userId, callback);
     }
 
     @Override
@@ -1021,8 +1021,10 @@ public class SenseProvider implements ServiceProvider {
         @Override
         public void onServiceDisconnected(ComponentName className) {
             Slog.d(TAG, "Service disconnected : " + mUserId);
-            mServices.remove(mUserId);
-            mIsBinding = false;
+            synchronized (mServices) {
+                mServices.remove(mUserId);
+                mIsBinding = false;
+            }
             if (mUserId == mCurrentUserId) {
                 mHandler.post(() -> {
                     updateResetSchedule();
@@ -1055,10 +1057,12 @@ public class SenseProvider implements ServiceProvider {
     }
 
     private ISenseService getService(int userId) {
-        if (userId == -10000) {
+        if (userId == UserHandle.USER_NULL) {
             scheduleUpdateActiveUserWithoutHandler(ActivityManager.getCurrentUser());
         }
-        return mServices.get(mCurrentUserId);
+        synchronized (mServices) {
+            return mServices.get(userId == UserHandle.USER_NULL ? mCurrentUserId : userId);
+        }
     }
 
     public boolean bindService(int userId) {

@@ -909,27 +909,63 @@ class ActivityStartInterceptor {
                         || (sourceProfile != null && sourceProfile.isCloneProfile()))
                 && (mUserId == owner
                         || (destinationProfile != null && destinationProfile.isCloneProfile()));
+        final PackageManagerInternal pmi = mService.getPackageManagerInternalLocked();
+        final Intent original = new Intent(mIntent);
+        final String targetPackage = mAInfo.packageName;
+        final ComponentName resolvedComponent = new ComponentName(mAInfo.packageName, mAInfo.name);
+        final String sourcePackage = mCallingPackage;
+        final String resolvedType = mResolvedType;
+        final org.json.JSONObject anyScope = buildAnyLaunchScope();
+        final org.json.JSONObject rules = getApprovalRulesCached(owner);
+
+        // Apply a remembered rule to the already-resolved target BEFORE enumerating candidates
+        // or allocating IntentSenders / tokens under mGlobalLock. Rules remain package-, profile-,
+        // signer-, and scope-bound and never silently redirect to another destination.
+        if (rules != null && rules.length() > 0) {
+            try {
+                final org.json.JSONObject resolvedScope = buildLaunchScope(
+                        original, resolvedType, resolvedComponent);
+                final String resolvedKey = launchGrantKey(pmi, sourcePackage, sourceUser,
+                        targetPackage, mUserId, resolvedScope);
+                final String resolvedAnyKey = launchGrantKey(pmi, sourcePackage, sourceUser,
+                        targetPackage, mUserId, anyScope);
+                final String resolvedDecision = resolveLaunchRuleDecision(
+                        rules, resolvedKey, resolvedAnyKey);
+                if (DECISION_ALLOW.equals(resolvedDecision)) {
+                    logAutoLaunchDecisionAsync(owner, sourcePackage, sourceUser,
+                            targetPackage, mUserId, "auto_allow", original.getAction());
+                    return false;
+                }
+                if (DECISION_DENY.equals(resolvedDecision)) {
+                    logAutoLaunchDecisionAsync(owner, sourcePackage, sourceUser,
+                            targetPackage, mUserId, "auto_deny", original.getAction());
+                    mAbort = true;
+                    return true;
+                }
+            } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+                // Fall through if signer lookup raced removal.
+            }
+        }
+
         final android.content.ComponentName dialogComponent = new android.content.ComponentName(
                 "org.avium.permission",
                 "org.avium.permission.ui.selection.AppLaunchApprovalActivity");
         final Intent dialog = new Intent().setComponent(dialogComponent)
                 .addFlags(Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
                         | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
-        final ResolveInfo dialogInfo = mSupervisor.resolveIntent(dialog, null, mUserId, 0,
+        ResolveInfo dialogInfo = mSupervisor.resolveIntent(dialog, null, mUserId, 0,
                 android.os.Process.SYSTEM_UID, android.os.Process.myPid());
+        if ((dialogInfo == null || dialogInfo.activityInfo == null)
+                && mUserId != UserHandle.USER_SYSTEM) {
+            dialogInfo = mSupervisor.resolveIntent(dialog, null, UserHandle.USER_SYSTEM, 0,
+                    android.os.Process.SYSTEM_UID, android.os.Process.myPid());
+        }
         if (dialogInfo == null || dialogInfo.activityInfo == null) return false;
 
-        final PackageManagerInternal pmi = mService.getPackageManagerInternalLocked();
-        final Intent original = new Intent(mIntent);
-        final String targetPackage = mAInfo.packageName;
-        final ComponentName resolvedComponent = new ComponentName(mAInfo.packageName, mAInfo.name);
         final java.util.ArrayList<String> targetPackages = new java.util.ArrayList<>();
-        final java.util.ArrayList<ComponentName> targetComponents = new java.util.ArrayList<>();
         final java.util.ArrayList<ActivityInfo> targetInfos = new java.util.ArrayList<>();
-        final String sourcePackage = mCallingPackage;
         final int originalCaller = mCallingUid;
         final String featureId = mCallingFeatureId;
-        final String resolvedType = mResolvedType;
         final ActivityOptions deferredOptions = mActivityOptions == null
                 ? ActivityOptions.makeBasic() : ActivityOptions.fromBundle(mActivityOptions.toBundle());
         deferredOptions.setPendingIntentCreatorBackgroundActivityStartMode(
@@ -942,8 +978,6 @@ class ActivityStartInterceptor {
         final java.util.ArrayList<org.json.JSONObject> scopes = new java.util.ArrayList<>();
         final java.util.ArrayList<Integer> spaces = new java.util.ArrayList<>();
         final java.util.ArrayList<Integer> targetUsers = new java.util.ArrayList<>();
-        final org.json.JSONObject anyScope = buildAnyLaunchScope();
-        final org.json.JSONObject rules = getApprovalRulesCached(owner);
         for (UserInfo profile : mUserManager.getProfiles(owner)) {
             // Do not use the personal-space chooser to cross a managed-profile or private-space
             // policy boundary.
@@ -1013,7 +1047,6 @@ class ActivityStartInterceptor {
                     scopes.add(candidateScope);
                     targetUsers.add(profile.id);
                     targetPackages.add(candidatePackage);
-                    targetComponents.add(component);
                     targetInfos.add(destination);
                     spaces.add(profile.isCloneProfile() ? 1 : profile.isPrivateProfile() ? 2
                             : profile.isManagedProfile() ? 3 : 0);
@@ -1027,41 +1060,6 @@ class ActivityStartInterceptor {
         for (int i = 0; i < keys.size(); i++) {
             final String decision = resolveLaunchRuleDecision(rules, keys.get(i), anyKeys.get(i));
             remembered[i] = DECISION_ALLOW.equals(decision);
-        }
-        // Apply a remembered rule to the already-resolved target, even if matching
-        // applications also exist in other profiles. Rules remain package-, profile-,
-        // signer-, and scope-bound and never silently redirect to another destination.
-        String resolvedDecision = null;
-        for (int candidate = 0; candidate < keys.size(); candidate++) {
-            if (targetUsers.get(candidate) != mUserId
-                    || !targetComponents.get(candidate).equals(resolvedComponent)) continue;
-            resolvedDecision = resolveLaunchRuleDecision(
-                    rules, keys.get(candidate), anyKeys.get(candidate));
-            if (resolvedDecision != null) break;
-        }
-        if (resolvedDecision == null) {
-            for (int candidate = 0; candidate < anyKeys.size(); candidate++) {
-                if (targetUsers.get(candidate) != mUserId
-                        || !targetPackages.get(candidate).equals(mAInfo.packageName)) continue;
-                // Only apply the package/profile wildcard key here; do not leak another
-                // component's scoped rule onto resolvedComponent.
-                resolvedDecision = resolveLaunchRuleDecision(
-                        rules, null, anyKeys.get(candidate));
-                if (resolvedDecision != null) break;
-            }
-        }
-        if (DECISION_ALLOW.equals(resolvedDecision)) {
-            tokens.forEach(sLaunchApprovals::remove);
-            logAutoLaunchDecisionAsync(owner, sourcePackage, sourceUser,
-                    targetPackage, mUserId, "auto_allow", original.getAction());
-            return false;
-        }
-        if (DECISION_DENY.equals(resolvedDecision)) {
-            tokens.forEach(sLaunchApprovals::remove);
-            logAutoLaunchDecisionAsync(owner, sourcePackage, sourceUser,
-                    targetPackage, mUserId, "auto_deny", original.getAction());
-            mAbort = true;
-            return true;
         }
         // The decision itself is one-shot, not just the eventual PendingIntent. A repeated
         // callback must not remove a token approved by the first decision before it is used.

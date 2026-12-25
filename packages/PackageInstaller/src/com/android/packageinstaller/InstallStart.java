@@ -69,6 +69,7 @@ public class InstallStart extends Activity {
 
         if (PackageUtil.isVersionTwoEnabled(this)) {
             Intent piaV2 = new Intent(getIntent());
+            InstallSourceFileUtil.sanitizeAndSetOriginalPackageUri(piaV2, getIntent().getData());
             piaV2.putExtra(InstallLaunch.EXTRA_CALLING_PKG_NAME, getLaunchedFromPackage());
             piaV2.putExtra(InstallLaunch.EXTRA_CALLING_PKG_UID, getLaunchedFromUid());
             piaV2.setClass(this, InstallLaunch.class);
@@ -220,6 +221,7 @@ public class InstallStart extends Activity {
         }
 
         Intent nextActivity = new Intent(intent);
+        InstallSourceFileUtil.sanitizeAndSetOriginalPackageUri(nextActivity, intent.getData());
         nextActivity.setFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT
                 | Intent.FLAG_GRANT_READ_URI_PERMISSION);
         if ((intent.getFlags() & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0) {
@@ -267,7 +269,6 @@ public class InstallStart extends Activity {
 
         android.util.Log.d(TAG, "nextActivity = " + nextActivity);
         if (nextActivity != null) {
-            InstallSourceFileUtil.putOriginalPackageUri(nextActivity, intent.getData());
             try {
                 startActivity(nextActivity);
             } catch (SecurityException e) {

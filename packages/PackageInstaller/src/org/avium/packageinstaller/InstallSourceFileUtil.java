@@ -27,9 +27,12 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import java.io.File;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public final class InstallSourceFileUtil {
     private static final String LOG_TAG = InstallSourceFileUtil.class.getSimpleName();
+    private static final ExecutorService sDeleteExecutor = Executors.newSingleThreadExecutor();
 
     public static final String EXTRA_DELETE_SOURCE_PACKAGE =
             "org.avium.packageinstaller.extra.DELETE_SOURCE_PACKAGE";
@@ -43,9 +46,20 @@ public final class InstallSourceFileUtil {
     private InstallSourceFileUtil() {
     }
 
+    public static void sanitizeAndSetOriginalPackageUri(@NonNull Intent intent,
+            @Nullable Uri packageUri) {
+        intent.removeExtra(EXTRA_DELETE_SOURCE_PACKAGE);
+        intent.removeExtra(EXTRA_ORIGINAL_PACKAGE_URI);
+        if (packageUri != null) {
+            intent.putExtra(EXTRA_ORIGINAL_PACKAGE_URI, packageUri);
+        }
+    }
+
     public static void putOriginalPackageUri(@NonNull Intent intent, @Nullable Uri packageUri) {
         if (packageUri != null) {
             intent.putExtra(EXTRA_ORIGINAL_PACKAGE_URI, packageUri);
+        } else {
+            intent.removeExtra(EXTRA_ORIGINAL_PACKAGE_URI);
         }
     }
 
@@ -74,24 +88,27 @@ public final class InstallSourceFileUtil {
             return;
         }
 
-        try {
-            final String scheme = sourceUri.getScheme();
-            if (ContentResolver.SCHEME_FILE.equals(scheme)) {
-                final String path = sourceUri.getPath();
-                if (path != null) {
-                    new File(path).delete();
+        final Context appContext = context.getApplicationContext();
+        sDeleteExecutor.execute(() -> {
+            try {
+                final String scheme = sourceUri.getScheme();
+                if (ContentResolver.SCHEME_FILE.equals(scheme)) {
+                    final String path = sourceUri.getPath();
+                    if (path != null) {
+                        new File(path).delete();
+                    }
+                } else if (ContentResolver.SCHEME_CONTENT.equals(scheme)) {
+                    final ContentResolver resolver = appContext.getContentResolver();
+                    if (DocumentsContract.isDocumentUri(appContext, sourceUri)) {
+                        DocumentsContract.deleteDocument(resolver, sourceUri);
+                    } else {
+                        resolver.delete(sourceUri, null, null);
+                    }
                 }
-            } else if (ContentResolver.SCHEME_CONTENT.equals(scheme)) {
-                final ContentResolver resolver = context.getContentResolver();
-                if (DocumentsContract.isDocumentUri(context, sourceUri)) {
-                    DocumentsContract.deleteDocument(resolver, sourceUri);
-                } else {
-                    resolver.delete(sourceUri, null, null);
-                }
+            } catch (Exception e) {
+                Log.w(LOG_TAG, "Failed to delete source package: " + sourceUri, e);
             }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
+        });
     }
 
     @Nullable

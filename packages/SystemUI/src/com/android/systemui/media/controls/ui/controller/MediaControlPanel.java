@@ -325,6 +325,10 @@ public class MediaControlPanel {
      * Clean up seekbar and controller when panel is destroyed
      */
     public void onDestroy() {
+        if (mController != null) {
+            mController.unregisterCallback(mCb);
+            mController = null;
+        }
         if (mColorSchemeTransition != null) {
             mColorSchemeTransition.cancel();
         }
@@ -515,11 +519,14 @@ public class MediaControlPanel {
             mToken = token;
         }
 
+        if (mController != null) {
+            mController.unregisterCallback(mCb);
+            mController = null;
+        }
+
         if (mToken != null) {
             mController = new MediaController(mContext, mToken);
             mController.registerCallback(mCb);
-        } else {
-            mController = null;
         }
 
         // Click action
@@ -1566,19 +1573,25 @@ public class MediaControlPanel {
     }
 
     /**
-      * Here is to solve the problem that the panel title and artist are not syncing in time 
-      * @author alphi-wang-cn
-      */ 
-     private final MediaController.Callback mCb = new MediaController.Callback() { 
-         @Override 
-         public void onMetadataChanged(MediaMetadata metadata) { 
-            if (metadata != null) { 
-                 String title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE); 
-                 String artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST); 
-                 mMediaViewHolder.getTitleText().setText(title); 
-                 mMediaViewHolder.getArtistText().setText(artist); 
-                 mMediaViewController.refreshState();        // measure view and refresh the state 
+     * Here is to solve the problem that the panel title and artist are not syncing in time
+     * @author alphi-wang-cn
+     */
+    private final MediaController.Callback mCb = new MediaController.Callback() {
+        @Override
+        public void onMetadataChanged(MediaMetadata metadata) {
+            if (metadata == null || mMediaViewHolder == null || mController == null) {
+                return;
             }
-         } 
-     };
+            mMainExecutor.execute(() -> {
+                if (mMediaViewHolder == null || mController == null) {
+                    return;
+                }
+                String title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE);
+                String artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST);
+                mMediaViewHolder.getTitleText().setText(title);
+                mMediaViewHolder.getArtistText().setText(artist);
+                mMediaViewController.refreshState(); // measure view and refresh the state
+            });
+        }
+    };
 }

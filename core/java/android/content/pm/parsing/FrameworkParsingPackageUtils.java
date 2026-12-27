@@ -229,7 +229,7 @@ public class FrameworkParsingPackageUtils {
         for (int i = 0; i < propNames.length; i++) {
             final String currValue = SystemProperties.get(propNames[i]);
             // 1. Make sure prop is set.
-            if (currValue == null) {
+            if (TextUtils.isEmpty(currValue)) {
                 return false;
             }
             // 2. Check next prop if expected value is a wildcard.

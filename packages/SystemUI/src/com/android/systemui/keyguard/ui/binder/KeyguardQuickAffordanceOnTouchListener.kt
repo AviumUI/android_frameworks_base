@@ -119,13 +119,13 @@ class KeyguardQuickAffordanceOnTouchListener(
             }
             vibratorHelper?.vibrate(
                 if (viewModel.isActivated) {
-                    if (KeyguardBottomAreaVibrations.areAllPrimitivesSupported) {
+                    if (KeyguardBottomAreaVibrations.areAllPrimitivesSupported(vibratorHelper)) {
                         KeyguardBottomAreaVibrations.Activated
                     } else {
                         KeyguardBottomAreaVibrations.ActivatedAlt
                     }
                 } else {
-                    if (KeyguardBottomAreaVibrations.areAllPrimitivesSupported) {
+                    if (KeyguardBottomAreaVibrations.areAllPrimitivesSupported(vibratorHelper)) {
                         KeyguardBottomAreaVibrations.Deactivated
                     } else {
                         KeyguardBottomAreaVibrations.DeactivatedAlt

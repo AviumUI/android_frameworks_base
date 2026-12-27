@@ -39,11 +39,11 @@ object KeyguardBottomAreaVibrations {
     private const val SmallVibrationScale = 0.3f
     private const val BigVibrationScale = 0.6f
 
-    val vibratorHelper: VibratorHelper? = null
-    val areAllPrimitivesSupported = vibratorHelper?.areAllPrimitivesSupported(
+    fun areAllPrimitivesSupported(vibratorHelper: VibratorHelper?): Boolean =
+        vibratorHelper?.areAllPrimitivesSupported(
             VibrationEffect.Composition.PRIMITIVE_TICK,
             VibrationEffect.Composition.PRIMITIVE_QUICK_RISE,
-            VibrationEffect.Composition.PRIMITIVE_QUICK_FALL
+            VibrationEffect.Composition.PRIMITIVE_QUICK_FALL,
         ) ?: false
 
     val ShakeAlt = VibrationEffect.createPredefined(VibrationEffect.EFFECT_DOUBLE_CLICK)

@@ -75,7 +75,8 @@ object KeyguardSettingsViewBinder {
                                     if (!Flags.msdlFeedback()) {
                                         vibratorHelper.vibrate(
                                             if (
-                                                KeyguardBottomAreaVibrations.areAllPrimitivesSupported
+                                                KeyguardBottomAreaVibrations
+                                                    .areAllPrimitivesSupported(vibratorHelper)
                                             ) {
                                                 KeyguardBottomAreaVibrations.Activated
                                             } else {

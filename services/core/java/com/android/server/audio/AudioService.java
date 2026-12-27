@@ -14748,8 +14748,9 @@ public class AudioService extends IAudioService.Stub
                 boolean isCecAvailable) {
             synchronized (mHdmiClientLock) {
                 if (mHdmiManager == null) return;
-                boolean cecEnabled = isCecEnabled == HdmiControlManager.HDMI_CEC_CONTROL_ENABLED;
-                updateHdmiCecSinkLocked(cecEnabled && isCecAvailable
+                mHdmiCecEnabled = isCecEnabled == HdmiControlManager.HDMI_CEC_CONTROL_ENABLED;
+                mHdmiCecAvailable = isCecAvailable;
+                updateHdmiCecSinkLocked(mHdmiCecEnabled && mHdmiCecAvailable
                         && mHdmiCecVolumeControlEnabled);
             }
         }
@@ -14763,7 +14764,8 @@ public class AudioService extends IAudioService.Stub
                 if (mHdmiManager == null) return;
                 mHdmiCecVolumeControlEnabled =
                         hdmiCecVolumeControl == HdmiControlManager.VOLUME_CONTROL_ENABLED;
-                updateHdmiCecSinkLocked(mHdmiCecVolumeControlEnabled);
+                updateHdmiCecSinkLocked(mHdmiCecEnabled && mHdmiCecAvailable
+                        && mHdmiCecVolumeControlEnabled);
             }
         }
     };
@@ -14801,6 +14803,10 @@ public class AudioService extends IAudioService.Stub
     // True when volume control over HDMI CEC is used when CEC is enabled (meaningless otherwise)
     @GuardedBy("mHdmiClientLock")
     private boolean mHdmiCecVolumeControlEnabled;
+    @GuardedBy("mHdmiClientLock")
+    private boolean mHdmiCecEnabled;
+    @GuardedBy("mHdmiClientLock")
+    private boolean mHdmiCecAvailable;
 
     private MyHdmiControlStatusChangeListenerCallback mHdmiControlStatusChangeListenerCallback =
             new MyHdmiControlStatusChangeListenerCallback();
@@ -15151,6 +15157,8 @@ public class AudioService extends IAudioService.Stub
         pw.print("  mHdmiSystemAudioSupported="); pw.println(mHdmiSystemAudioSupported);
         synchronized (mHdmiClientLock) {
             pw.print("  mHdmiCecVolumeControlEnabled="); pw.println(mHdmiCecVolumeControlEnabled);
+            pw.print("  mHdmiCecEnabled="); pw.println(mHdmiCecEnabled);
+            pw.print("  mHdmiCecAvailable="); pw.println(mHdmiCecAvailable);
         }
         pw.print("  mIsCallScreeningModeSupported="); pw.println(mIsCallScreeningModeSupported);
         pw.println("  mic mute FromSwitch=" + mMicMuteFromSwitch

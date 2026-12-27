@@ -37,8 +37,10 @@ import android.net.Uri;
 import android.os.AsyncTask;
 import android.os.Bundle;
 import android.util.Log;
+import android.graphics.Insets;
 import android.view.Display;
 import android.view.View;
+import android.view.WindowInsets;
 import android.widget.Toast;
 import android.window.WindowMetricsHelper;
 
@@ -79,6 +81,7 @@ public class WallpaperCropActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().setDecorFitsSystemWindows(false);
         init();
         if (!enableRotation()) {
             setRequestedOrientation(Configuration.ORIENTATION_PORTRAIT);
@@ -103,6 +106,18 @@ public class WallpaperCropActivity extends Activity {
         // Show the custom action bar view
         final ActionBar actionBar = getActionBar();
         actionBar.setCustomView(R.layout.actionbar_set_wallpaper);
+        View decorView = getWindow().getDecorView();
+        decorView.setOnApplyWindowInsetsListener((v, insets) -> {
+            Insets bars = insets.getInsets(
+                    WindowInsets.Type.statusBars() | WindowInsets.Type.displayCutout());
+            View actionBarContainer = findViewById(
+                    com.android.internal.R.id.action_bar_container);
+            if (actionBarContainer != null) {
+                actionBarContainer.setPadding(
+                        bars.left, bars.top, bars.right, actionBarContainer.getPaddingBottom());
+            }
+            return insets;
+        });
         actionBar.getCustomView().setOnClickListener(
                 new View.OnClickListener() {
                     @Override

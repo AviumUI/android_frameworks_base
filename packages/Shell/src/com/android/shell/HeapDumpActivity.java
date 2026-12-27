@@ -92,7 +92,8 @@ public class HeapDumpActivity extends Activity {
         } else {
             messageId = com.android.internal.R.string.dump_heap_text;
         }
-        mDialog = new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        mDialog = new AlertDialog.Builder(this,
+                com.android.settingslib.widget.theme.R.style.Theme_DeviceDefault_AlertDialog_SettingsLib_Expressive)
                 .setTitle(com.android.internal.R.string.dump_heap_title)
                 .setMessage(getString(messageId, procDisplayName,
                         DebugUtils.sizeValueToString(size, null)))

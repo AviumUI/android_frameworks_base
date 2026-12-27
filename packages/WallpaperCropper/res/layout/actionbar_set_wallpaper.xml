@@ -31,6 +31,7 @@
         android:drawableLeft="@drawable/ic_actionbar_accept"
         android:drawablePadding="8dp"
         android:gravity="center_vertical"
+        android:fontFamily="variable-title-medium-emphasized"
         android:text="@string/wallpaper_instructions"
-        android:textColor="@android:color/white" />
+        android:textColor="@android:color/system_on_surface_dark" />
 </FrameLayout>

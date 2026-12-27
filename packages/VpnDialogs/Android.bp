@@ -26,12 +26,18 @@ package {
 android_library {
     name: "VpnDialogsLib",
     srcs: ["src/**/*.java"],
+    static_libs: [
+        "SettingsLibSettingsTheme",
+    ],
 }
 
 android_app {
     name: "VpnDialogs",
     certificate: "platform",
     privileged: true,
-    static_libs: ["VpnDialogsLib"],
+    static_libs: [
+        "SettingsLibSettingsTheme",
+        "VpnDialogsLib",
+    ],
     platform_apis: true,
 }

@@ -23,7 +23,8 @@
 
         <application
             android:requiredForAllUsers="true"
-            android:largeHeap="true">
+            android:largeHeap="true"
+            android:enableOnBackInvokedCallback="true">
 
         <activity
             android:name="WallpaperCropActivity"

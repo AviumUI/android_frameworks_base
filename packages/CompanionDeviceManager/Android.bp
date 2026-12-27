@@ -34,6 +34,7 @@ license {
 cdm_srcs = ["src/**/*.java"]
 
 cdm_static_libs = [
+    "SettingsLibSettingsTheme",
     "androidx.lifecycle_lifecycle-livedata",
     "androidx.lifecycle_lifecycle-extensions",
     "androidx.recyclerview_recyclerview",

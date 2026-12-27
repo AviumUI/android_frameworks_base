@@ -30,7 +30,7 @@
                  android:allowBackup="false">
 
         <activity android:name=".ConfirmDialog"
-                  android:theme="@*android:style/Theme.DeviceDefault.Dialog.Alert.DayNight"
+                  android:theme="@style/Theme.DeviceDefault.AlertDialog.SettingsLib.Expressive"
                   android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
@@ -39,7 +39,7 @@
         </activity>
 
         <activity android:name=".PlatformVpnConfirmDialog"
-                  android:theme="@*android:style/Theme.DeviceDefault.Dialog.Alert.DayNight"
+                  android:theme="@style/Theme.DeviceDefault.AlertDialog.SettingsLib.Expressive"
                   android:noHistory="true"
                   android:enableOnBackInvokedCallback="false"
                   android:excludeFromRecents="true"
@@ -47,7 +47,7 @@
         </activity>
 
         <activity android:name=".ManageDialog"
-                  android:theme="@*android:style/Theme.DeviceDefault.Dialog.Alert.DayNight"
+                  android:theme="@style/Theme.DeviceDefault.AlertDialog.SettingsLib.Expressive"
                   android:noHistory="true"
                   android:excludeFromRecents="true"
                   android:permission="android.permission.NETWORK_SETTINGS"
@@ -56,7 +56,7 @@
 
         <activity android:name=".AlwaysOnDisconnectedDialog"
                   android:label="@string/always_on_disconnected_title"
-                  android:theme="@*android:style/Theme.DeviceDefault.Dialog.Alert.DayNight"
+                  android:theme="@style/Theme.DeviceDefault.AlertDialog.SettingsLib.Expressive"
                   android:noHistory="true"
                   android:excludeFromRecents="true"
                   android:permission="android.permission.NETWORK_SETTINGS"

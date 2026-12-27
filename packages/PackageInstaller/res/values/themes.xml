@@ -30,7 +30,7 @@
         <item name="textAppearanceInstallerTitle">@style/TextAppearance.PackageInstaller.Title</item>
     </style>
 
-    <style name="Theme.AlertDialogActivity.Material" parent="@style/Theme.Material3.DayNight.Dialog.Alert">
+    <style name="Theme.AlertDialogActivity.Material" parent="@style/Theme.Material3Expressive.DayNight.Dialog.Alert">
         <item name="android:backgroundDimAmount">@dimen/alert_dialog_dim_amount</item>
         <item name="materialAlertDialogTheme">@style/Theme.MaterialAlertDialog</item>
         <item name="bottomSheetDialogTheme">@style/Theme.PackageInstaller.BottomSheetDialog</item>
@@ -42,7 +42,7 @@
         <item name="textAppearanceInstallerTitle">@style/TextAppearance.PackageInstaller.Material.Title</item>
     </style>
 
-    <style name="Theme.MaterialAlertDialog" parent="@style/ThemeOverlay.Material3.MaterialAlertDialog">
+    <style name="Theme.MaterialAlertDialog" parent="@style/ThemeOverlay.Material3Expressive.MaterialAlertDialog">
         <item name="android:background">@color/surfaceContainerHighColor</item>
         <item name="android:backgroundDimAmount">@dimen/alert_dialog_dim_amount</item>
         <item name="android:windowMinWidthMinor">@dimen/alert_dialog_min_width_minor</item>
@@ -74,6 +74,9 @@
         <item name="textAppearanceInstallerAppDevName">@style/TextAppearance.PackageInstaller.Material.CustomMessage</item>
         <item name="textAppearanceInstallerCustomMessage">@style/TextAppearance.PackageInstaller.Material.CustomMessage</item>
         <item name="textAppearanceInstallerTitle">@style/TextAppearance.PackageInstaller.Material.Title</item>
+        <item name="materialButtonStyle">@style/Widget.Material3Expressive.Button</item>
+        <item name="materialButtonOutlinedStyle">@style/Widget.Material3Expressive.Button.OutlinedButton</item>
+        <item name="linearProgressIndicatorStyle">@style/PackageInstaller.ProgressBarStyle.Linear</item>
         <item name="bottomSheetStyle">@style/Widget.PackageInstaller.BottomSheet</item>
     </style>
 

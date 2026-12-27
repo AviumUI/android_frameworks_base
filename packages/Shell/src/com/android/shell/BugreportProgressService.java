@@ -1965,7 +1965,8 @@ public final class BugreportProgressService extends Service {
             final String dialogTitle =
                     context.getString(R.string.bugreport_info_dialog_title, info.id);
             final Context themedContext = new ContextThemeWrapper(
-                    context, com.android.internal.R.style.Theme_DeviceDefault_DayNight);
+                    context,
+                    com.android.settingslib.widget.theme.R.style.Theme_DeviceDefault_AlertDialog_SettingsLib_Expressive);
             // First initializes singleton.
             if (mDialog == null) {
                 @SuppressLint("InflateParams")

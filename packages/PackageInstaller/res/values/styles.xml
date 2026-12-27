@@ -42,7 +42,7 @@
         <item name="android:textAppearance">@android:style/TextAppearance.DeviceDefault.Widget.Button</item>
     </style>
 
-    <style name="Widget.PackageInstaller.Material.WindowTitle" parent="@style/MaterialAlertDialog.Material3.Title.Text">
+    <style name="Widget.PackageInstaller.Material.WindowTitle" parent="@style/MaterialAlertDialog.Material3Expressive.Title.Text">
         <item name="android:layout_marginTop">4dp</item>
         <item name="android:layout_width">match_parent</item>
         <item name="android:singleLine">false</item>
@@ -50,7 +50,7 @@
         <item name="android:textAppearance">@style/TextAppearance.PackageInstaller.Material.Title</item>
     </style>
 
-    <style name="Widget.PackageInstaller.Material.Button" parent="@style/Widget.Material3.Button.TextButton.Dialog">
+    <style name="Widget.PackageInstaller.Material.Button" parent="@style/Widget.Material3Expressive.Button.TextButton.Dialog">
         <item name="android:insetBottom">4dp</item>
         <item name="android:insetTop">4dp</item>
         <item name="android:layout_marginStart">8dp</item>
@@ -59,7 +59,7 @@
         <item name="android:textColor">@color/primaryColor</item>
     </style>
 
-    <style name="Widget.PackageInstaller.Material.Button.TextAppearanceLabelLarge" parent="@style/Widget.Material3.Button">
+    <style name="Widget.PackageInstaller.Material.Button.TextAppearanceLabelLarge" parent="@style/Widget.Material3Expressive.Button">
         <item name="android:insetBottom">4dp</item>
         <item name="android:insetTop">4dp</item>
         <item name="android:minHeight">@dimen/button_min_height</item>
@@ -67,7 +67,7 @@
         <item name="android:textAppearance">@style/TextAppearance.PackageInstaller.LabelLarge</item>
     </style>
 
-    <style name="Widget.PackageInstaller.Material.Button.Colored" parent="@style/Widget.Material3.Button">
+    <style name="Widget.PackageInstaller.Material.Button.Colored" parent="@style/Widget.Material3Expressive.Button">
         <item name="android:insetBottom">4dp</item>
         <item name="android:insetTop">4dp</item>
         <item name="android:layout_marginStart">8dp</item>
@@ -78,7 +78,7 @@
         <item name="backgroundTint">@color/primaryColor</item>
     </style>
 
-    <style name="Widget.PackageInstaller.Material.Button.Outlined" parent="@style/Widget.Material3.Button.OutlinedButton">
+    <style name="Widget.PackageInstaller.Material.Button.Outlined" parent="@style/Widget.Material3Expressive.Button.OutlinedButton">
         <item name="android:insetBottom">4dp</item>
         <item name="android:insetTop">4dp</item>
         <item name="android:layout_marginStart">8dp</item>
@@ -90,7 +90,7 @@
     </style>
 
     <style name="TextAppearance.PackageInstaller.HeadlineSmall" parent="@android:style/TextAppearance.DeviceDefault.Headline">
-        <item name="android:fontFamily">variable-headline-small</item>
+        <item name="android:fontFamily">variable-headline-small-emphasized</item>
         <item name="android:textSize">24sp</item>
         <item name="android:letterSpacing">0</item>
         <item name="android:lineHeight">32sp</item>
@@ -100,7 +100,7 @@
     </style>
 
     <style name="TextAppearance.PackageInstaller.LabelLarge" parent="@android:style/TextAppearance.DeviceDefault.Medium">
-        <item name="android:fontFamily">variable-label-large</item>
+        <item name="android:fontFamily">variable-label-large-emphasized</item>
         <item name="android:textSize">14sp</item>
         <item name="android:letterSpacing">0</item>
         <item name="android:lineHeight">20sp</item>
@@ -120,7 +120,7 @@
     </style>
 
     <style name="TextAppearance.PackageInstaller.TitleMedium" parent="@android:style/TextAppearance.DeviceDefault.Medium">
-        <item name="android:fontFamily">variable-title-medium</item>
+        <item name="android:fontFamily">variable-title-medium-emphasized</item>
         <item name="android:textSize">16sp</item>
         <item name="android:letterSpacing">0</item>
         <item name="android:lineHeight">24sp</item>
@@ -153,7 +153,7 @@
         <item name="cornerSize">@dimen/alert_dialog_radius</item>
     </style>
 
-    <style name="PackageInstaller.ProgressBarStyle.Linear" parent="Widget.Material3.LinearProgressIndicator">
+    <style name="PackageInstaller.ProgressBarStyle.Linear" parent="Widget.Material3Expressive.LinearProgressIndicator.Wavy">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="indicatorColor">@color/primaryColor</item>

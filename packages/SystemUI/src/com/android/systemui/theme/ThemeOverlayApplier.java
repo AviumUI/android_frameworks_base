@@ -67,6 +67,9 @@ public class ThemeOverlayApplier implements Dumpable {
     @VisibleForTesting
     static final String SYSUI_PACKAGE = "com.android.systemui";
 
+    static final String OVERLAY_BLACK_THEME =
+            "org.avium.overlay.customization.blacktheme";
+
     static final String OVERLAY_CATEGORY_DYNAMIC_COLOR =
             "android.theme.customization.dynamic_color";
     static final String OVERLAY_CATEGORY_ACCENT_COLOR =
@@ -203,6 +206,18 @@ public class ThemeOverlayApplier implements Dumpable {
             Set<UserHandle> managedProfiles,
             Runnable onComplete
     ) {
+        applyCurrentUserOverlays(categoryToPackage, pendingCreation, currentUser,
+                managedProfiles, onComplete, false);
+    }
+
+    public void applyCurrentUserOverlays(
+            Map<String, OverlayIdentifier> categoryToPackage,
+            FabricatedOverlay[] pendingCreation,
+            int currentUser,
+            Set<UserHandle> managedProfiles,
+            Runnable onComplete,
+            boolean useBlackTheme
+    ) {
 
         mBgExecutor.execute(() -> {
 
@@ -247,6 +262,11 @@ public class ThemeOverlayApplier implements Dumpable {
                             true, identifiersPending.contains(overlayInfo));
                 }
             }
+
+            // Apply the night-only black overlay after the neutral palette.
+            setEnabled(transaction, new OverlayIdentifier(OVERLAY_BLACK_THEME),
+                    OVERLAY_CATEGORY_SYSTEM_PALETTE, currentUser, managedProfiles,
+                    useBlackTheme, false);
 
             try {
                 mOverlayManager.commit(transaction.build());

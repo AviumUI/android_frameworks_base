@@ -20,6 +20,11 @@ import android.animation.ArgbEvaluator;
 import android.animation.ObjectAnimator;
 import android.annotation.ColorInt;
 import android.content.Context;
+import android.database.ContentObserver;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.UserHandle;
+import android.provider.Settings;
 import android.content.res.Resources;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -47,6 +52,14 @@ public class NavigationHandle extends View implements ButtonInterface {
     private final float mShrinkWidthForAnimation;
     private boolean mRequiresInvalidate;
     private boolean mShrink;
+    private boolean mHintEnabled = true;
+    private final ContentObserver mHintObserver = new ContentObserver(
+            new Handler(Looper.getMainLooper())) {
+        @Override
+        public void onChange(boolean selfChange) {
+            updateHintVisibility();
+        }
+    };
 
     private ObjectAnimator mPulseAnimator = null;
     private float mPulseAnimationProgress;
@@ -100,8 +113,36 @@ public class NavigationHandle extends View implements ButtonInterface {
     }
 
     @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        getContext().getContentResolver().registerContentObserver(
+                Settings.Secure.getUriFor("navigation_bar_hint"),
+                false, mHintObserver, UserHandle.USER_ALL);
+        updateHintVisibility();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        getContext().getContentResolver().unregisterContentObserver(mHintObserver);
+        super.onDetachedFromWindow();
+    }
+
+    private void updateHintVisibility() {
+        boolean enabled = Settings.Secure.getIntForUser(
+                getContext().getContentResolver(),
+                "navigation_bar_hint", 1, UserHandle.USER_CURRENT) != 0;
+        if (mHintEnabled != enabled) {
+            mHintEnabled = enabled;
+            invalidate();
+        }
+    }
+
+    @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
+        if (!mHintEnabled) {
+            return;
+        }
 
         // Draw that bar
         int navHeight = getHeight();

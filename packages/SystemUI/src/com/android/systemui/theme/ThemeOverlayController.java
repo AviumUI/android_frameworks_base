@@ -126,6 +126,7 @@ import javax.inject.Inject;
 @SysUISingleton
 public class ThemeOverlayController implements CoreStartable, Dumpable {
     protected static final String TAG = "ThemeOverlayController";
+    private static final String AVIUM_PURE_BLACK_THEME_KEY = "avium_pure_black_theme";
     private static final boolean DEBUG = false;
 
     private static final String KEY_COLOR_PALETTE_VERSION = "global_color_palette_version";
@@ -535,6 +536,21 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
         mBroadcastDispatcher.registerReceiver(mBroadcastReceiver, filter, mMainExecutor,
                 UserHandle.ALL);
         mSecureSettings.registerContentObserverForUserSync(
+                AVIUM_PURE_BLACK_THEME_KEY,
+                false,
+                new ContentObserver(mBgHandler) {
+                    @Override
+                    public void onChange(boolean selfChange, Collection<Uri> collection, int flags,
+                            int userId) {
+                        if (DEBUG) Log.d(TAG, "Pure black theme changed for user: " + userId);
+                        if (mCurrentUser != userId) {
+                            return;
+                        }
+                        reevaluateSystemTheme(true /* forceReload */);
+                    }
+                },
+                UserHandle.USER_ALL);
+        mSecureSettings.registerContentObserverForUserSync(
                 Settings.Secure.THEME_CUSTOMIZATION_OVERLAY_PACKAGES,
                 false,
                 new ContentObserver(mBgHandler) {
@@ -894,8 +910,10 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
             };
         }
 
+        final boolean useBlackTheme = mSecureSettings.getIntForUser(
+                AVIUM_PURE_BLACK_THEME_KEY, 0, currentUser) == 1;
         mThemeManager.applyCurrentUserOverlays(categoryToPackage, fOverlays, currentUser,
-                managedProfiles, onCompleteCallback);
+                managedProfiles, onCompleteCallback, useBlackTheme);
 
     }
 

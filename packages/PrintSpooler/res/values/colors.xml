@@ -19,9 +19,9 @@
 
     <color name="print_preview_scrim_color">#99000000</color>
 
-    <color name="unselected_page_background_color">#C0C0C0</color>
+    <color name="unselected_page_background_color">@color/materialColorSurfaceContainerHigh</color>
 
-    <color name="material_grey_500">#ffa3a3a3</color>
+    <color name="material_grey_500">@color/materialColorSurfaceContainerHighest</color>
     <color name="ic_pdf_printer_color">@color/materialColorPrimary</color>
 
     <color name="print_button_background">@color/materialColorPrimary</color>

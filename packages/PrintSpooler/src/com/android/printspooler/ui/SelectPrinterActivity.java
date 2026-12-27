@@ -176,10 +176,6 @@ public final class SelectPrinterActivity extends Activity implements
         });
 
         View addPrinterButton = findViewById(R.id.button);
-        if (com.android.settingslib.flags.Flags.enableFocusRings()) {
-            addPrinterButton.setBackground(
-                    getDrawable(R.drawable.print_spooler_item_background));
-        }
         addPrinterButton.setOnClickListener(new OnClickListener() {
             @Override public void onClick(View v) {
                 startAddPrinterActivity();

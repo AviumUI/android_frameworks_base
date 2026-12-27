@@ -26,10 +26,11 @@
         android:id="@+id/static_content"
         android:layout_width="fill_parent"
         android:layout_height="wrap_content"
-        android:paddingStart="8dip"
-        android:layout_marginEnd="16dp"
-        android:elevation="@dimen/preview_controls_elevation"
-        style="?android:actionBarStyle">
+        android:paddingStart="12dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="4dp"
+        android:background="@color/materialColorSurfaceBright">
 
         <com.android.printspooler.widget.ClickInterceptSpinner
             android:id="@+id/destination_spinner"
@@ -49,13 +50,12 @@
         android:id="@+id/summary_content"
         android:layout_width="fill_parent"
         android:layout_height="wrap_content"
-        android:paddingTop="2dip"
-        android:paddingStart="16dip"
-        android:paddingEnd="16dip"
-        android:paddingBottom="8dip"
+        android:paddingTop="4dp"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="12dp"
         android:orientation="horizontal"
-        android:elevation="@dimen/preview_controls_elevation"
-        style="?android:actionBarStyle">
+        android:background="@drawable/controls_panel_background">
 
         <TextView
             android:layout_width="wrap_content"
@@ -109,39 +109,42 @@
         android:id="@+id/action_row"
         android:layout_width="fill_parent"
         android:layout_height="wrap_content"
-        android:paddingTop="8dip"
-        android:paddingStart="16dip"
-        android:paddingEnd="16dip"
-        android:paddingBottom="8dip"
+        android:paddingTop="12dp"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="12dp"
         android:orientation="horizontal"
         android:gravity="end"
-        android:elevation="@dimen/preview_controls_elevation"
-        style="?android:actionBarStyle">
+        android:background="@color/materialColorSurfaceContainer">
         <Button
             android:id="@+id/cancel_button"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:paddingStart="24dip"
-            android:paddingEnd="24dip"
-            android:paddingTop="12dip"
-            android:paddingBottom="12dip"
-            android:elevation="@dimen/preview_controls_elevation"
+            android:minHeight="48dp"
+            android:paddingStart="24dp"
+            android:paddingEnd="24dp"
+            android:paddingTop="12dp"
+            android:paddingBottom="12dp"
             android:background="@drawable/cancel_button"
             android:textColor="@color/materialColorPrimary"
+            android:textAllCaps="false"
+            android:fontFamily="sans-serif-medium"
             android:text="@string/cancel">
         </Button>
         <Button
             android:id="@+id/print_button"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:layout_marginStart="12dp"
-            android:paddingStart="24dip"
-            android:paddingEnd="24dip"
-            android:paddingTop="12dip"
-            android:paddingBottom="12dip"
-            android:elevation="@dimen/preview_controls_elevation"
+            android:paddingStart="24dp"
+            android:paddingEnd="24dp"
+            android:paddingTop="12dp"
+            android:paddingBottom="12dp"
             android:background="@drawable/print_button_state_selector"
             android:textColor="@drawable/solid_button_text_color"
+            android:textAllCaps="false"
+            android:fontFamily="sans-serif-medium"
             android:text="@string/print_button">
         </Button>
     </LinearLayout>

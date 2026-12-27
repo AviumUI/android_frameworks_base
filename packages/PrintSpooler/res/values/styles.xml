@@ -18,6 +18,11 @@
     <!-- Preference styles -->
     <eat-comment/>
 
+    <style name="PrintSpoolerActionBar" parent="@android:style/Widget.DeviceDefault.ActionBar.Solid">
+        <item name="android:background">@color/materialColorSurfaceContainer</item>
+        <item name="android:elevation">0dp</item>
+    </style>
+
     <style name="ListItemSecondary" parent="@android:style/TextAppearance.Material.Body1">
         <item name="android:textColor">@color/materialColorOnSurfaceVariant</item>
     </style>
@@ -25,9 +30,9 @@
     <style name="ListSeparator">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_marginTop">16dip</item>
-        <item name="android:layout_marginBottom">16dip</item>
-        <item name="android:textColor">?android:attr/colorAccent</item>
+        <item name="android:paddingTop">12dp</item>
+        <item name="android:paddingBottom">4dp</item>
+        <item name="android:textColor">@color/materialColorPrimary</item>
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textSize">14sp</item>
     </style>

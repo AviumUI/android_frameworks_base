@@ -61,6 +61,7 @@ android_library {
     platform_apis: true,
     static_libs: [
         "com.google.android.material_material",
+        "SettingsLibSettingsTheme",
         "PlatformComposeCore",
         "android-support-core-ui",
         "android-support-v7-recyclerview",

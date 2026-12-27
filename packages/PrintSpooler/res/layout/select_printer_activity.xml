@@ -23,7 +23,14 @@
     <ListView
         android:id="@android:id/list"
         android:layout_width="fill_parent"
-        android:layout_height="fill_parent" />
+        android:layout_height="fill_parent"
+        android:divider="@null"
+        android:dividerHeight="4dp"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="16dp"
+        android:clipToPadding="false" />
 
     <FrameLayout
         android:id="@+id/empty_print_state"
@@ -71,8 +78,16 @@
                 android:id="@+id/button"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                style="?android:attr/borderlessButtonStyle"
-                android:textColor="@color/materialColorOnSurfaceVariant"
+                android:layout_marginTop="16dp"
+                android:minHeight="48dp"
+                android:paddingStart="24dp"
+                android:paddingEnd="24dp"
+                android:paddingTop="12dp"
+                android:paddingBottom="12dp"
+                android:background="@drawable/print_button_state_selector"
+                android:textColor="@drawable/solid_button_text_color"
+                android:textAllCaps="false"
+                android:fontFamily="sans-serif-medium"
                 android:text="@string/print_add_printer" />
 
         </LinearLayout>

@@ -1628,10 +1628,6 @@ public class PrintActivity extends Activity implements RemotePrintDocument.Updat
 
         // Advanced options button.
         mMoreOptionsButton = findViewById(R.id.more_options_button);
-        if (com.android.settingslib.flags.Flags.enableFocusRings()) {
-            mMoreOptionsButton.setBackground(
-                    getDrawable(R.drawable.print_spooler_item_background));
-        }
         mMoreOptionsButton.setOnClickListener(clickListener);
 
         // Action buttons

@@ -18,7 +18,7 @@
 
     <solid android:color="@android:color/transparent" />
     <stroke
-        android:width="2dp"
-        android:color="@color/materialColorPrimary" />
+        android:width="1dp"
+        android:color="@color/materialColorOutline" />
     <corners android:radius="28dp" />
 </shape>

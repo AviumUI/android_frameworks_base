@@ -21,8 +21,7 @@
     android:layout_width="fill_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:elevation="@dimen/preview_controls_elevation"
-    style="?android:actionBarStyle">
+    android:background="@drawable/controls_panel_background">
 
     <LinearLayout
         android:id="@+id/draggable_content"
@@ -251,14 +250,21 @@
 
         <Button
             android:id="@+id/more_options_button"
-            style="?android:attr/borderlessButtonStyle"
-            android:textColor="@color/materialColorOnSurface"
+            android:background="@drawable/cancel_button"
+            android:textColor="@color/materialColorPrimary"
+            android:textAllCaps="false"
+            android:fontFamily="sans-serif-medium"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="16dip"
-            android:layout_marginEnd="16dip"
+            android:minHeight="40dp"
+            android:paddingStart="20dp"
+            android:paddingEnd="20dp"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="4dp"
+            android:layout_marginStart="24dp"
+            android:layout_marginEnd="16dp"
             android:text="@string/more_options_button"
-            android:gravity="start|center_vertical">
+            android:gravity="center">
         </Button>
 
     </LinearLayout>

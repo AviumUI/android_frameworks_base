@@ -47,6 +47,8 @@ public final class AppListAccessHook {
             "org.lineageos.setupwizard",
             "org.lineageos.flipflap",
             "org.lineageos.profiles",
+            "org.lineageos.settings",
+            "org.lineageos.settings.resources",
             "org.lineageos.settingsconfig",
             "org.lineageos.euicc",
             "org.lineageos.backgrounds",
@@ -96,6 +98,9 @@ public final class AppListAccessHook {
         }
         if (VISIBLE_LINEAGE_USER_APPS.contains(packageName)) {
             return false;
+        }
+        if (packageName.startsWith("org.lineageos.settings.")) {
+            return true;
         }
         if (packageName.startsWith(LINEAGE_PREFIX)) {
             final String lower = packageName.toLowerCase(Locale.ROOT);

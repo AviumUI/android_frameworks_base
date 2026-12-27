@@ -85,7 +85,7 @@ class ScreenRecordPermissionDialogDelegate(
         mediaProjectionMetricsLogger,
         systemUIDialogFactory,
         defaultSelectedMode = SINGLE_APP,
-        theme = SystemUIDialog.DEFAULT_THEME,
+        theme = R.style.Theme_SystemUI_Dialog_ScreenRecord,
         context,
         displayManager,
         screenRecordingServiceRepository,

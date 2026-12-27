@@ -17,21 +17,17 @@ package com.android.systemui.tuner;
 
 import android.os.Bundle;
 import android.util.Log;
-import android.view.Window;
 
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowInsetsCompat;
-import androidx.core.graphics.Insets;
 import androidx.fragment.app.FragmentTransaction;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceFragmentCompat;
 import androidx.preference.PreferenceScreen;
 
 import com.android.settingslib.collapsingtoolbar.CollapsingToolbarBaseActivity;
+import com.android.settingslib.widget.SettingsBasePreferenceFragment;
 import com.android.systemui.Dependency;
 import com.android.systemui.demomode.DemoModeController;
 import com.android.systemui.fragments.FragmentService;
-import com.android.systemui.res.R;
 import com.android.systemui.util.settings.GlobalSettings;
 
 import com.google.android.material.color.DynamicColors;
@@ -60,21 +56,6 @@ public class TunerActivity extends CollapsingToolbarBaseActivity implements
     protected void onCreate(Bundle savedInstanceState) {
         DynamicColors.applyToActivityIfAvailable(this);
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.tuner_activity);
-
-        // Handle window insets for padding adjustments
-        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.content_frame),
-                (view, insets) -> {
-            Insets systemInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-
-            view.setPadding(
-                view.getPaddingLeft(),
-                view.getPaddingTop(),
-                view.getPaddingRight(),
-                systemInsets.bottom
-            );
-            return insets;
-        });
 
         if (getSupportFragmentManager().findFragmentByTag(TAG_TUNER) == null) {
             final String action = getIntent().getAction();
@@ -87,7 +68,8 @@ public class TunerActivity extends CollapsingToolbarBaseActivity implements
                 fragment = new TunerFragment();
             }
 
-            getSupportFragmentManager().beginTransaction().replace(R.id.content_frame,
+            getSupportFragmentManager().beginTransaction().replace(
+                    com.android.settingslib.collapsingtoolbar.R.id.content_frame,
                     fragment, TAG_TUNER).commit();
         }
     }
@@ -115,7 +97,8 @@ public class TunerActivity extends CollapsingToolbarBaseActivity implements
             fragment.setArguments(b);
             FragmentTransaction transaction = getSupportFragmentManager().beginTransaction();
             setTitle(pref.getTitle());
-            transaction.replace(R.id.content_frame, fragment);
+            transaction.replace(
+                    com.android.settingslib.collapsingtoolbar.R.id.content_frame, fragment);
             transaction.addToBackStack("PreferenceFragment");
             transaction.commit();
             return true;
@@ -133,13 +116,14 @@ public class TunerActivity extends CollapsingToolbarBaseActivity implements
         b.putString(PreferenceFragmentCompat.ARG_PREFERENCE_ROOT, pref.getKey());
         fragment.setArguments(b);
         fragment.setTargetFragment(caller, 0);
-        transaction.replace(R.id.content_frame, fragment);
+        transaction.replace(
+                com.android.settingslib.collapsingtoolbar.R.id.content_frame, fragment);
         transaction.addToBackStack("PreferenceFragment");
         transaction.commit();
         return true;
     }
 
-    public static class SubSettingsFragment extends PreferenceFragmentCompat {
+    public static class SubSettingsFragment extends SettingsBasePreferenceFragment {
         private PreferenceScreen mParentScreen;
 
         @Override

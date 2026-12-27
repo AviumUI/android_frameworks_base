@@ -21,7 +21,7 @@
     android:id="@+id/avium_music_lockscreen_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#FAFAF8"
+    android:background="@color/materialColorSurfaceContainer"
     android:clickable="true"
     android:focusable="true">
 
@@ -30,8 +30,9 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="120dp"
+        android:fontFamily="variable-headline-medium-emphasized"
         android:text="@string/avium_lockscreen_non_sing"
-        android:textColor="@android:color/black"
+        android:textColor="@color/materialColorOnSurface"
         android:textSize="28sp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
@@ -43,8 +44,9 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
+        android:fontFamily="variable-title-medium"
         android:text="@string/avium_lockscreen_non_artist"
-        android:textColor="@android:color/darker_gray"
+        android:textColor="@color/materialColorOnSurfaceVariant"
         android:textSize="18sp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
@@ -71,7 +73,7 @@
             android:padding="4dp"
             android:scaleType="centerInside"
             android:src="@drawable/avium_ic_media_previous"
-            android:tint="@android:color/black" />
+            android:tint="@color/materialColorOnSurface" />
         <ImageButton
             android:id="@+id/button_play_pause"
             android:layout_width="0dp"
@@ -83,7 +85,7 @@
             android:padding="6dp"
             android:scaleType="centerInside"
             android:src="@drawable/avium_ic_media_pause"
-            android:tint="@android:color/black" />
+            android:tint="@color/materialColorOnSurface" />
         <ImageButton
             android:id="@+id/button_next"
             android:layout_width="0dp"
@@ -95,7 +97,7 @@
             android:padding="4dp"
             android:scaleType="centerInside"
             android:src="@drawable/avium_ic_media_next"
-            android:tint="@android:color/black" />
+            android:tint="@color/materialColorOnSurface" />
     </LinearLayout>
 
     <FrameLayout

@@ -647,7 +647,21 @@
         <item name="android:paddingBottom">@dimen/dialog_bottom_padding</item>
     </style>
 
-    <style name="Theme.SystemUI.Dialog.Alert" parent="@*android:style/Theme.DeviceDefault.Light.Dialog.Alert" />
+    <style name="Theme.SystemUI.Dialog.ScreenRecord" parent="Theme.SystemUI.Dialog">
+        <item name="android:colorBackground">@color/materialColorSurfaceContainerHigh</item>
+    </style>
+
+    <style name="Theme.SystemUI.Dialog.Alert" parent="@style/Theme.DeviceDefault.AlertDialog.SettingsLib.Expressive" />
+
+    <style name="Theme.SystemUI.Dialog.Alert.Translucent" parent="Theme.SystemUI.Dialog.Alert">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowElevation">0dp</item>
+        <item name="android:alertDialogTheme">@style/Theme.SystemUI.Dialog.Alert</item>
+    </style>
 
     <style name="Theme.SystemUI.Dialog.Alert.SensorPrivacy" parent="Theme.SystemUI.Dialog.Alert">
         <item name="android:windowNoTitle">true</item>

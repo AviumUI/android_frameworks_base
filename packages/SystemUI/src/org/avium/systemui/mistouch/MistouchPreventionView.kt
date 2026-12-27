@@ -22,6 +22,7 @@ import android.view.MotionEvent
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.ui.platform.ComposeView
+import com.android.compose.theme.PlatformTheme
 import com.android.systemui.compose.ComposeInitializer
 
 class MistouchPreventionView(context: Context) : FrameLayout(context) {
@@ -32,7 +33,11 @@ class MistouchPreventionView(context: Context) : FrameLayout(context) {
 
     private var listener: VolumeKeyCallback? = null
     private val composeView = ComposeView(context).also {
-        it.setContent { MistouchPreventionContent() }
+        it.setContent {
+            PlatformTheme(isDarkTheme = true) {
+                MistouchPreventionContent()
+            }
+        }
         addView(
             it,
             ViewGroup.LayoutParams(

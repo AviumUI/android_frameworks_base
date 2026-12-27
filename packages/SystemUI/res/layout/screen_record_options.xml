@@ -21,6 +21,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:gravity="center_vertical"
         android:orientation="horizontal">
         <ImageView
             android:layout_width="@dimen/screenrecord_option_icon_size"
@@ -41,15 +42,19 @@
             android:dropDownWidth="274dp"
             android:importantForAccessibility="yes"/>
 
-        <Switch
-            android:layout_width="wrap_content"
-            android:minWidth="48dp"
-            android:layout_height="48dp"
-            android:layout_gravity="end"
+        <com.google.android.material.materialswitch.MaterialSwitch
             android:id="@+id/screenrecord_audio_switch"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="48dp"
+            android:minHeight="48dp"
+            android:layout_gravity="end|center_vertical"
+            android:clickable="true"
+            android:focusable="true"
             android:contentDescription="@string/screenrecord_audio_label"
-            style="@style/ScreenRecord.Switch"
-            android:importantForAccessibility="yes" />
+            android:importantForAccessibility="yes"
+            android:theme="@style/Theme.Material3.DynamicColors.DayNight"
+            style="@style/SettingslibSwitchStyle.Expressive" />
     </LinearLayout>
     <LinearLayout
         android:id="@+id/show_taps"
@@ -76,14 +81,18 @@
             android:textAppearance="@style/TextAppearance.ScreenRecord.SwitchLabel"
             android:contentDescription="@string/screenrecord_taps_label"/>
 
-        <Switch
-            android:layout_width="wrap_content"
-            android:minWidth="48dp"
-            android:layout_height="48dp"
+        <com.google.android.material.materialswitch.MaterialSwitch
             android:id="@+id/screenrecord_taps_switch"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="48dp"
+            android:minHeight="48dp"
+            android:clickable="true"
+            android:focusable="true"
             android:contentDescription="@string/screenrecord_taps_label"
-            style="@style/ScreenRecord.Switch"
-            android:importantForAccessibility="yes" />
+            android:importantForAccessibility="yes"
+            android:theme="@style/Theme.Material3.DynamicColors.DayNight"
+            style="@style/SettingslibSwitchStyle.Expressive" />
     </LinearLayout>
     <LinearLayout
         android:id="@+id/show_lowquality"
@@ -96,41 +105,44 @@
             android:layout_width="@dimen/screenrecord_option_icon_size"
             android:layout_height="@dimen/screenrecord_option_icon_size"
             android:src="@drawable/ic_sr_quality"
-            android:tint="?android:attr/textColorSecondary"
-            android:layout_marginRight="@dimen/screenrecord_option_padding"
+            android:tint="@color/materialColorOnSurfaceVariant"
+            android:layout_marginEnd="@dimen/screenrecord_option_padding"
             android:importantForAccessibility="no"/>
         <LinearLayout
             android:layout_width="0dp"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
             android:minHeight="48dp"
             android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:layout_marginEnd="@dimen/screenrecord_show_taps_margin_end"
             android:orientation="vertical">
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:fontFamily="@*android:string/config_bodyFontFamily"
                 android:text="@string/screenrecord_lowquality_label"
-                android:textAppearance="?android:attr/textAppearanceMedium"
-                android:textColor="?android:attr/textColorPrimary"
+                android:textAppearance="@style/TextAppearance.ScreenRecord.SwitchLabel"
                 android:contentDescription="@string/screenrecord_lowquality_label"/>
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:importantForAccessibility="no"
-                android:fontFamily="@*android:string/config_bodyFontFamily"
                 android:text="@string/screenrecord_lowquality_summary"
-                android:textAppearance="?android:attr/textAppearanceSmall"
-                android:textColor="?android:textColorSecondary"/>
+                android:textAppearance="@style/TextAppearance.SettingsLib.BodyMedium"
+                android:textColor="@color/materialColorOnSurfaceVariant"/>
         </LinearLayout>
 
-        <Switch
-            android:layout_width="wrap_content"
-            android:minWidth="48dp"
-            android:layout_height="48dp"
+        <com.google.android.material.materialswitch.MaterialSwitch
             android:id="@+id/screenrecord_lowquality_switch"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="48dp"
+            android:minHeight="48dp"
+            android:clickable="true"
+            android:focusable="true"
             android:contentDescription="@string/screenrecord_lowquality_label"
-            style="@style/ScreenRecord.Switch"
-            android:importantForAccessibility="yes" />
+            android:importantForAccessibility="yes"
+            android:theme="@style/Theme.Material3.DynamicColors.DayNight"
+            style="@style/SettingslibSwitchStyle.Expressive" />
     </LinearLayout>
     <LinearLayout
         android:id="@+id/show_longer_timeout"
@@ -143,41 +155,44 @@
             android:layout_width="@dimen/screenrecord_option_icon_size"
             android:layout_height="@dimen/screenrecord_option_icon_size"
             android:src="@drawable/ic_storage"
-            android:tint="?android:attr/textColorSecondary"
-            android:layout_marginRight="@dimen/screenrecord_option_padding"
+            android:tint="@color/materialColorOnSurfaceVariant"
+            android:layout_marginEnd="@dimen/screenrecord_option_padding"
             android:importantForAccessibility="no"/>
         <LinearLayout
             android:layout_width="0dp"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
             android:minHeight="48dp"
             android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:layout_marginEnd="@dimen/screenrecord_show_taps_margin_end"
             android:orientation="vertical">
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:fontFamily="@*android:string/config_bodyFontFamily"
                 android:text="@string/screenrecord_longer_timeout_switch_label"
-                android:textAppearance="?android:attr/textAppearanceMedium"
-                android:textColor="?android:attr/textColorPrimary"
+                android:textAppearance="@style/TextAppearance.ScreenRecord.SwitchLabel"
                 android:contentDescription="@string/screenrecord_longer_timeout_switch_label"/>
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:importantForAccessibility="no"
-                android:fontFamily="@*android:string/config_bodyFontFamily"
                 android:text="@string/screenrecord_longer_timeout_switch_summary"
-                android:textAppearance="?android:attr/textAppearanceSmall"
-                android:textColor="?android:textColorSecondary"/>
+                android:textAppearance="@style/TextAppearance.SettingsLib.BodyMedium"
+                android:textColor="@color/materialColorOnSurfaceVariant"/>
         </LinearLayout>
 
-        <Switch
-            android:layout_width="wrap_content"
-            android:minWidth="48dp"
-            android:layout_height="48dp"
+        <com.google.android.material.materialswitch.MaterialSwitch
             android:id="@+id/screenrecord_longer_timeout_switch"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="48dp"
+            android:minHeight="48dp"
+            android:clickable="true"
+            android:focusable="true"
             android:contentDescription="@string/screenrecord_longer_timeout_switch_label"
-            style="@style/ScreenRecord.Switch"
-            android:importantForAccessibility="yes" />
+            android:importantForAccessibility="yes"
+            android:theme="@style/Theme.Material3.DynamicColors.DayNight"
+            style="@style/SettingslibSwitchStyle.Expressive" />
     </LinearLayout>
     <LinearLayout
         android:id="@+id/show_skip_time"
@@ -190,41 +205,44 @@
             android:layout_width="@dimen/screenrecord_option_icon_size"
             android:layout_height="@dimen/screenrecord_option_icon_size"
             android:src="@drawable/ic_sr_clock"
-            android:tint="?android:attr/textColorSecondary"
-            android:layout_marginRight="@dimen/screenrecord_option_padding"
+            android:tint="@color/materialColorOnSurfaceVariant"
+            android:layout_marginEnd="@dimen/screenrecord_option_padding"
             android:importantForAccessibility="no"/>
         <LinearLayout
             android:layout_width="0dp"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
             android:minHeight="48dp"
             android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:layout_marginEnd="@dimen/screenrecord_show_taps_margin_end"
             android:orientation="vertical">
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:fontFamily="@*android:string/config_bodyFontFamily"
                 android:text="@string/screenrecord_skip_time_label"
-                android:textAppearance="?android:attr/textAppearanceMedium"
-                android:textColor="?android:attr/textColorPrimary"
+                android:textAppearance="@style/TextAppearance.ScreenRecord.SwitchLabel"
                 android:contentDescription="@string/screenrecord_skip_time_label"/>
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:importantForAccessibility="no"
-                android:fontFamily="@*android:string/config_bodyFontFamily"
                 android:text="@string/screenrecord_skip_time_summary"
-                android:textAppearance="?android:attr/textAppearanceSmall"
-                android:textColor="?android:textColorSecondary"/>
+                android:textAppearance="@style/TextAppearance.SettingsLib.BodyMedium"
+                android:textColor="@color/materialColorOnSurfaceVariant"/>
         </LinearLayout>
 
-        <Switch
-            android:layout_width="wrap_content"
-            android:minWidth="48dp"
-            android:layout_height="48dp"
+        <com.google.android.material.materialswitch.MaterialSwitch
             android:id="@+id/screenrecord_skip_time_switch"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="48dp"
+            android:minHeight="48dp"
+            android:clickable="true"
+            android:focusable="true"
             android:contentDescription="@string/screenrecord_skip_time_label"
-            style="@style/ScreenRecord.Switch"
-            android:importantForAccessibility="yes" />
+            android:importantForAccessibility="yes"
+            android:theme="@style/Theme.Material3.DynamicColors.DayNight"
+            style="@style/SettingslibSwitchStyle.Expressive" />
     </LinearLayout>
     <LinearLayout
         android:id="@+id/show_hevc"
@@ -237,40 +255,43 @@
             android:layout_width="@dimen/screenrecord_option_icon_size"
             android:layout_height="@dimen/screenrecord_option_icon_size"
             android:src="@drawable/ic_hevc"
-            android:tint="?android:attr/textColorSecondary"
-            android:layout_marginRight="@dimen/screenrecord_option_padding"
+            android:tint="@color/materialColorOnSurfaceVariant"
+            android:layout_marginEnd="@dimen/screenrecord_option_padding"
             android:importantForAccessibility="no"/>
         <LinearLayout
             android:layout_width="0dp"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
             android:minHeight="48dp"
             android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:layout_marginEnd="@dimen/screenrecord_show_taps_margin_end"
             android:orientation="vertical">
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:fontFamily="@*android:string/config_bodyFontFamily"
                 android:text="@string/screenrecord_hevc_switch_label"
-                android:textAppearance="?android:attr/textAppearanceMedium"
-                android:textColor="?android:attr/textColorPrimary"
+                android:textAppearance="@style/TextAppearance.ScreenRecord.SwitchLabel"
                 android:contentDescription="@string/screenrecord_hevc_switch_label"/>
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:importantForAccessibility="no"
-                android:fontFamily="@*android:string/config_bodyFontFamily"
                 android:text="@string/screenrecord_hevc_switch_summary"
-                android:textAppearance="?android:attr/textAppearanceSmall"
-                android:textColor="?android:textColorSecondary"/>
+                android:textAppearance="@style/TextAppearance.SettingsLib.BodyMedium"
+                android:textColor="@color/materialColorOnSurfaceVariant"/>
         </LinearLayout>
 
-        <Switch
-            android:layout_width="wrap_content"
-            android:minWidth="48dp"
-            android:layout_height="48dp"
+        <com.google.android.material.materialswitch.MaterialSwitch
             android:id="@+id/screenrecord_hevc_switch"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="48dp"
+            android:minHeight="48dp"
+            android:clickable="true"
+            android:focusable="true"
             android:contentDescription="@string/screenrecord_hevc_switch_label"
-            style="@style/ScreenRecord.Switch"
-            android:importantForAccessibility="yes" />
+            android:importantForAccessibility="yes"
+            android:theme="@style/Theme.Material3.DynamicColors.DayNight"
+            style="@style/SettingslibSwitchStyle.Expressive" />
     </LinearLayout>
 </LinearLayout>

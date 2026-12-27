@@ -17,6 +17,12 @@
 package com.android.systemui.volume.dialog.appvolume.ui.binder
 
 import android.view.View
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -49,18 +55,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.app.tracing.coroutines.launchInTraced
 import com.android.app.tracing.coroutines.launchTraced
@@ -107,7 +113,9 @@ constructor(
                 isExpanded && items.isNotEmpty()
             }
             .onEach { shouldShow ->
-                drawerContainer.visibility = if (shouldShow) View.VISIBLE else View.GONE
+                if (shouldShow) {
+                    drawerContainer.visibility = View.VISIBLE
+                }
             }
             .launchInTraced("VDAVDVB#visibility", this)
 
@@ -116,45 +124,73 @@ constructor(
                 AppVolumeDrawerContent(
                     viewModel = viewModel,
                     hapticsViewModelFactory = hapticsViewModelFactory,
+                    onCollapseFinished = { drawerContainer.visibility = View.GONE },
                 )
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun AppVolumeDrawerContent(
     viewModel: VolumeDialogAppVolumeButtonViewModel,
     hapticsViewModelFactory: SliderHapticsViewModel.Factory,
+    onCollapseFinished: () -> Unit,
 ) {
     val isExpanded by viewModel.isExpanded.collectAsStateWithLifecycle()
     val items by viewModel.appVolumes.collectAsStateWithLifecycle()
     val selectedPackage by viewModel.selectedAppPackage.collectAsStateWithLifecycle()
     val showPercentage by viewModel.showPercentage.collectAsStateWithLifecycle()
-
-    if (!isExpanded || items.isEmpty()) {
-        return
+    val shouldShow = isExpanded && items.isNotEmpty()
+    val visibleState = remember { MutableTransitionState(false) }
+    visibleState.targetState = shouldShow
+    var renderedItems by remember { mutableStateOf(items) }
+    if (items.isNotEmpty()) {
+        renderedItems = items
     }
 
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        modifier =
-            Modifier.fillMaxHeight()
-                .widthIn(max = 264.dp)
-                .horizontalScroll(rememberScrollState()),
+    LaunchedEffect(shouldShow, visibleState.isIdle, visibleState.currentState) {
+        if (!shouldShow && visibleState.isIdle && !visibleState.currentState) {
+            onCollapseFinished()
+        }
+    }
+
+    AnimatedVisibility(
+        visibleState = visibleState,
+        enter =
+            fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                expandHorizontally(
+                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                    expandFrom = Alignment.End,
+                ),
+        exit =
+            fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                shrinkHorizontally(
+                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                    shrinkTowards = Alignment.End,
+                ),
     ) {
-        for (item in items) {
-            key(item.packageName) {
-                AppVolumeSliderColumn(
-                    item = item,
-                    isSelected = item.packageName == selectedPackage,
-                    showPercentage = showPercentage,
-                    hapticsViewModelFactory = hapticsViewModelFactory,
-                    onSelected = { viewModel.onAppSelected(item.packageName) },
-                    onVolumeChanged = { vol -> viewModel.onAppVolumeChanged(item.packageName, vol) },
-                    onMuteToggled = { viewModel.onAppMuteToggled(item.packageName) },
-                )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+                Modifier.fillMaxHeight()
+                    .widthIn(max = 264.dp)
+                    .horizontalScroll(rememberScrollState()),
+        ) {
+            for (item in renderedItems) {
+                key(item.packageName) {
+                    AppVolumeSliderColumn(
+                        item = item,
+                        isSelected = item.packageName == selectedPackage,
+                        showPercentage = showPercentage,
+                        hapticsViewModelFactory = hapticsViewModelFactory,
+                        onSelected = { viewModel.onAppSelected(item.packageName) },
+                        onVolumeChanged = { vol -> viewModel.onAppVolumeChanged(item.packageName, vol) },
+                        onMuteToggled = { viewModel.onAppMuteToggled(item.packageName) },
+                    )
+                }
             }
         }
     }
@@ -202,7 +238,7 @@ private fun AppVolumeSliderColumn(
 
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.surfaceContainer,
         border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
         modifier =
             Modifier.width(60.dp)
@@ -220,11 +256,12 @@ private fun AppVolumeSliderColumn(
             if (showPercentage) {
                 Text(
                     text = "$percent%",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        fontFeatureSettings = "tnum",
-                    ),
+                    style =
+                        (if (isSelected) {
+                            MaterialTheme.typography.labelSmallEmphasized
+                        } else {
+                            MaterialTheme.typography.labelSmall
+                        }).copy(fontFeatureSettings = "tnum"),
                     color =
                         if (isSelected) {
                             MaterialTheme.colorScheme.primary

@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.android.systemui.people.ui.compose
 
 import androidx.compose.foundation.Image
@@ -51,7 +53,7 @@ internal fun PeopleScreenEmpty(onGotItClicked: () -> Unit, modifier: Modifier = 
     ) {
         Text(
             stringResource(R.string.select_conversation_title),
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.headlineMediumEmphasized,
             textAlign = TextAlign.Center,
         )
 
@@ -78,7 +80,7 @@ private fun ExampleTile(modifier: Modifier = Modifier) {
     Surface(
         modifier,
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer,
+        color = MaterialTheme.colorScheme.surfaceBright,
     ) {
         Row(
             Modifier.padding(vertical = 20.dp, horizontal = 16.dp),

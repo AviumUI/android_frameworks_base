@@ -18,6 +18,7 @@ package org.avium.systemui.keyguard
 
 import android.animation.ObjectAnimator
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.RenderEffect
 import android.graphics.Shader
@@ -269,7 +270,7 @@ class AviumMusicLockscreenController @Inject constructor(
         if (albumArtBitmap != null) {
             albumArtView.setImageBitmap(albumArtBitmap)
         } else {
-            albumArtView.setImageResource(android.R.color.darker_gray)
+            albumArtView.setImageResource(com.android.internal.R.color.materialColorSurfaceContainerHighest)
         }
     }
 
@@ -296,11 +297,25 @@ class AviumMusicLockscreenController @Inject constructor(
         }
     }
     
+    private fun applyDynamicThemeColors() {
+        val surfaceContainer = context.getColor(com.android.internal.R.color.materialColorSurfaceContainer)
+        val onSurface = context.getColor(com.android.internal.R.color.materialColorOnSurface)
+        val onSurfaceVariant = context.getColor(com.android.internal.R.color.materialColorOnSurfaceVariant)
+        val onSurfaceTint = ColorStateList.valueOf(onSurface)
+        view.setBackgroundColor(surfaceContainer)
+        titleView.setTextColor(onSurface)
+        artistView.setTextColor(onSurfaceVariant)
+        prevButton.imageTintList = onSurfaceTint
+        playPauseButton.imageTintList = onSurfaceTint
+        nextButton.imageTintList = onSurfaceTint
+    }
+
     fun onShown() {
         if (isDozing) {
             view.visibility = View.GONE
             return
         }
+        applyDynamicThemeColors()
         view.visibility = View.VISIBLE
         view.translationY = 0f
         view.alpha = 1f

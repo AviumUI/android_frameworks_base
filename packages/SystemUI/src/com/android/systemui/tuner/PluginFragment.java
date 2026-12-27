@@ -29,7 +29,7 @@ import android.util.ArrayMap;
 import android.util.ArraySet;
 import android.view.View;
 
-import androidx.preference.PreferenceFragmentCompat;
+import com.android.settingslib.widget.SettingsBasePreferenceFragment;
 import androidx.preference.PreferenceScreen;
 import androidx.preference.PreferenceViewHolder;
 import androidx.preference.SwitchPreferenceCompat;
@@ -47,7 +47,7 @@ import com.android.systemui.shared.plugins.PluginPrefs;
 import java.util.List;
 import java.util.Set;
 
-public class PluginFragment extends PreferenceFragmentCompat {
+public class PluginFragment extends SettingsBasePreferenceFragment {
 
     public static final String ACTION_PLUGIN_SETTINGS
             = "com.android.systemui.action.PLUGIN_SETTINGS";

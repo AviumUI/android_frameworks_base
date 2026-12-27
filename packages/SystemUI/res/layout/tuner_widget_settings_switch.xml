@@ -26,7 +26,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:src="@drawable/ic_settings"
-        android:tint="@android:color/black"
+        android:tint="@color/settingslib_materialColorOnSurfaceVariant"
         android:padding="12dp"
         android:background="?android:attr/selectableItemBackgroundBorderless" />
 
@@ -35,13 +35,10 @@
         android:layout_width="1dp"
         android:layout_height="30dp"
         android:layout_marginEnd="8dp"
-        android:background="?android:attr/listDivider" />
+        android:background="@color/settingslib_materialColorOutlineVariant" />
 
-    <Switch
-        android:id="@android:id/switch_widget"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:focusable="false"
-        android:clickable="false"
-        android:background="@null" />
+    <com.google.android.material.materialswitch.MaterialSwitch
+        android:id="@+id/switchWidget"
+        android:theme="@style/Theme.Material3.DynamicColors.DayNight"
+        style="@style/SettingslibSwitchStyle.Expressive" />
 </LinearLayout>

@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.android.systemui.people.ui.compose
 
 import android.annotation.StringRes
@@ -79,7 +81,7 @@ fun PeopleScreen(
         }
     }
 
-    Surface(color = MaterialTheme.colorScheme.background, modifier = modifier.fillMaxSize()) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = modifier.fillMaxSize()) {
         if (priorityTiles.isNotEmpty() || recentTiles.isNotEmpty()) {
             PeopleScreenWithConversations(priorityTiles, recentTiles, viewModel.onTileClicked)
         } else {
@@ -104,7 +106,7 @@ private fun PeopleScreenWithConversations(
         ) {
             Text(
                 stringResource(R.string.select_conversation_title),
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.headlineMediumEmphasized,
                 textAlign = TextAlign.Center,
             )
 
@@ -158,7 +160,7 @@ private fun ConversationList(
         Text(
             stringResource(headerTextResource),
             Modifier.padding(start = 16.dp, bottom = 8.dp),
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelLargeEmphasized,
             color = MaterialTheme.colorScheme.primary,
         )
 
@@ -185,7 +187,7 @@ private fun Tile(
 ) {
     Surface(
         modifier,
-        color = MaterialTheme.colorScheme.secondaryContainer,
+        color = MaterialTheme.colorScheme.surfaceBright,
         shape =
             RoundedCornerShape(
                 topStart = topCornerRadius,

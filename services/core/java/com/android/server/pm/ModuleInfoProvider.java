@@ -17,6 +17,7 @@
 package com.android.server.pm;
 
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.content.Context;
 import android.content.pm.Flags;
 import android.content.pm.IPackageManager;
@@ -26,6 +27,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.PackageManager.NameNotFoundException;
 import android.content.res.Resources;
 import android.content.res.XmlResourceParser;
+import android.os.Binder;
 import android.os.RemoteException;
 import android.os.ServiceManager;
 import android.os.UserHandle;
@@ -37,6 +39,7 @@ import com.android.internal.R;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.util.XmlUtils;
 
+import org.avium.server.applist.AppListAccessHook;
 import org.xmlpull.v1.XmlPullParser;
 import org.xmlpull.v1.XmlPullParserException;
 
@@ -181,6 +184,14 @@ public class ModuleInfoProvider {
         }
     }
 
+    private static boolean isHiddenModuleInfo(@Nullable ModuleInfo moduleInfo) {
+        if (moduleInfo == null) {
+            return false;
+        }
+        return AppListAccessHook.isHiddenLineageInfraPackage(moduleInfo.getPackageName())
+                || AppListAccessHook.isHiddenLineageInfraPackage(moduleInfo.getApexModuleName());
+    }
+
     /**
      * By default, returns installed module info, including installed apex modules.
      *
@@ -191,8 +202,19 @@ public class ModuleInfoProvider {
             throw new IllegalStateException("Call to getInstalledModules before metadata loaded");
         }
 
+        final boolean hideLineage =
+                AppListAccessHook.shouldHideLineageFromUid(Binder.getCallingUid());
         if ((flags & PackageManager.MATCH_ALL) != 0) {
-            return new ArrayList<>(mModuleInfo.values());
+            if (!hideLineage) {
+                return new ArrayList<>(mModuleInfo.values());
+            }
+            ArrayList<ModuleInfo> filteredModules = new ArrayList<>(mModuleInfo.size());
+            for (ModuleInfo m : mModuleInfo.values()) {
+                if (m != null && !isHiddenModuleInfo(m)) {
+                    filteredModules.add(m);
+                }
+            }
+            return filteredModules;
         }
 
         List<PackageInfo> allPackages;
@@ -207,7 +229,7 @@ public class ModuleInfoProvider {
         ArrayList<ModuleInfo> installedModules = new ArrayList<>(allPackages.size());
         for (PackageInfo p : allPackages) {
             ModuleInfo m = mModuleInfo.get(p.packageName);
-            if (m != null) {
+            if (m != null && (!hideLineage || !isHiddenModuleInfo(m))) {
                 installedModules.add(m);
             }
         }
@@ -218,15 +240,22 @@ public class ModuleInfoProvider {
         if (!mMetadataLoaded) {
             throw new IllegalStateException("Call to getModuleInfo before metadata loaded");
         }
+        final boolean hideLineage =
+                AppListAccessHook.shouldHideLineageFromUid(Binder.getCallingUid());
         if ((flags & PackageManager.MODULE_APEX_NAME) != 0) {
             for (ModuleInfo moduleInfo : mModuleInfo.values()) {
-                if (name.equals(moduleInfo.getApexModuleName())) {
-                    return moduleInfo;
+                if (name != null && name.equals(moduleInfo.getApexModuleName())) {
+                    return (hideLineage && isHiddenModuleInfo(moduleInfo)) ? null : moduleInfo;
                 }
             }
             return null;
         }
-        return mModuleInfo.get(name);
+        final ModuleInfo moduleInfo = mModuleInfo.get(name);
+        if (hideLineage && (AppListAccessHook.isHiddenLineageInfraPackage(name)
+                || isHiddenModuleInfo(moduleInfo))) {
+            return null;
+        }
+        return moduleInfo;
     }
 
     String getPackageName() {

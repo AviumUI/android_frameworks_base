@@ -37,9 +37,13 @@ import java.util.Set;
 public final class AppListAccessHook {
 
     private static final String LINEAGE_PREFIX = "org.lineageos.";
+    private static final String LOS_HAL_SHIM_APEX = "com.avium.loshalshim";
+    private static final String LOS_HAL_SHIM_APEX_PREFIX = "com.avium.loshalshim.";
+    private static final String LOS_HAL_SHIM_PKG = "org.avium.loshalshim";
+    private static final String LOS_HAL_SHIM_PKG_PREFIX = "org.avium.loshalshim.";
     private static final String LINEAGE_SETTINGS_AUTHORITY = "lineagesettings";
 
-    /** LineageOS infrastructure packages hidden from third-party apps when enabled. */
+    /** LineageOS/LosHalShim infrastructure packages hidden from third-party apps when enabled. */
     private static final Set<String> HIDDEN_LINEAGE_INFRA_PACKAGES = Set.of(
             "lineageos.platform",
             "org.lineageos.lineagesettings",
@@ -54,7 +58,10 @@ public final class AppListAccessHook {
             "org.lineageos.backgrounds",
             "org.lineageos.tvcustomizer",
             "org.lineageos.tv.launcher",
-            "android.overlay.lineage"
+            "android.overlay.lineage",
+            LOS_HAL_SHIM_APEX,
+            LOS_HAL_SHIM_PKG,
+            "org.avium.loshalshim.settings"
     );
 
     /** LineageOS user-facing apps that must always remain visible. */
@@ -99,7 +106,9 @@ public final class AppListAccessHook {
         if (VISIBLE_LINEAGE_USER_APPS.contains(packageName)) {
             return false;
         }
-        if (packageName.startsWith("org.lineageos.settings.")) {
+        if (packageName.startsWith("org.lineageos.settings.")
+                || packageName.startsWith(LOS_HAL_SHIM_APEX_PREFIX)
+                || packageName.startsWith(LOS_HAL_SHIM_PKG_PREFIX)) {
             return true;
         }
         if (packageName.startsWith(LINEAGE_PREFIX)) {
@@ -110,11 +119,23 @@ public final class AppListAccessHook {
     }
 
     public static boolean isHiddenLineageFeature(@Nullable String featureName) {
-        return featureName != null && featureName.startsWith(LINEAGE_PREFIX);
+        if (featureName == null || featureName.isEmpty()) {
+            return false;
+        }
+        return featureName.startsWith(LINEAGE_PREFIX)
+                || featureName.startsWith(LOS_HAL_SHIM_PKG_PREFIX)
+                || featureName.startsWith(LOS_HAL_SHIM_APEX_PREFIX);
     }
 
     public static boolean isHiddenLineageSharedLibrary(@Nullable String libName) {
-        return libName != null && libName.startsWith(LINEAGE_PREFIX);
+        if (libName == null || libName.isEmpty()) {
+            return false;
+        }
+        return libName.startsWith(LINEAGE_PREFIX)
+                || LOS_HAL_SHIM_PKG.equals(libName)
+                || LOS_HAL_SHIM_APEX.equals(libName)
+                || libName.startsWith(LOS_HAL_SHIM_PKG_PREFIX)
+                || libName.startsWith(LOS_HAL_SHIM_APEX_PREFIX);
     }
 
     public static boolean isHiddenLineageAuthority(@Nullable String authority) {

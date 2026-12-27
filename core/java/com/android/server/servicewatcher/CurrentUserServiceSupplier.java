@@ -303,15 +303,24 @@ public final class CurrentUserServiceSupplier extends BroadcastReceiver implemen
                             serviceInfo.packageName,
                             GET_META_DATA | GET_SIGNING_CERTIFICATES,
                             userId);
-                    if (packageInfo == null || packageInfo.signingInfo == null) {
+                    if (packageInfo == null || packageInfo.applicationInfo == null
+                            || packageInfo.signingInfo == null) {
                         return true;
                     }
                     Bundle metadata = packageInfo.applicationInfo.metaData;
+                    if (metadata == null) {
+                        return true;
+                    }
                     String fakeSignatureStr = metadata.getString("fake-signature");
                     if (TextUtils.isEmpty(fakeSignatureStr)) {
                         return true;
                     }
-                    Signature fakeSignature = new Signature(fakeSignatureStr);
+                    final Signature fakeSignature;
+                    try {
+                        fakeSignature = new Signature(fakeSignatureStr);
+                    } catch (IllegalArgumentException e) {
+                        return true;
+                    }
                     if (!fakeSignature.equals(MICROG_FAKE_SIGNATURE)) {
                         return true;
                     }

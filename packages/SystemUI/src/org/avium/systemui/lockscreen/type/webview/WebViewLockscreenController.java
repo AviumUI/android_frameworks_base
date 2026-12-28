@@ -33,6 +33,7 @@ import android.view.ViewGroup;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
@@ -56,6 +57,7 @@ public class WebViewLockscreenController implements ICustomLockScreenClock,
     private static final String EXTRA_ZIP_URI = "zip_uri";
     private static final String EXTRA_THEME_NAME = "theme_name";
     private static final String INTERFACE_NAME = "AviumLockscreen";
+    private static final WebViewClient EMPTY_WEB_VIEW_CLIENT = new WebViewClient();
 
     private Context mContext;
     private Context mReceiverContext;
@@ -324,7 +326,9 @@ public class WebViewLockscreenController implements ICustomLockScreenClock,
                 CustomLockscreenSettings.clearThemeZipPath();
                 mainHandler.post(() -> {
                     if (!mWebViewInitialized || mWebView == null) return;
-                    mJsInterface.setThemeName(themeName);
+                    if (mJsInterface != null) {
+                        mJsInterface.setThemeName(themeName);
+                    }
                     reloadTheme();
                 });
             }
@@ -406,6 +410,12 @@ public class WebViewLockscreenController implements ICustomLockScreenClock,
         }
 
         if (mWebView != null) {
+            if (mWebView.getParent() instanceof ViewGroup) {
+                ((ViewGroup) mWebView.getParent()).removeView(mWebView);
+            }
+            mWebView.removeJavascriptInterface(INTERFACE_NAME);
+            mWebView.setWebViewClient(EMPTY_WEB_VIEW_CLIENT);
+            mWebView.setWebChromeClient(null);
             mWebView.stopLoading();
             mWebView.loadUrl("about:blank");
             mWebView.removeAllViews();
@@ -418,6 +428,22 @@ public class WebViewLockscreenController implements ICustomLockScreenClock,
             mContainer = null;
         }
 
+        if (mWebViewClient != null) {
+            mWebViewClient.setOnPageFinishedCallback(null);
+            mWebViewClient = null;
+        }
+        if (mJsInterface != null) {
+            mJsInterface.setStatusBarStateController(null);
+            mJsInterface = null;
+        }
+        if (mThemeManager != null) {
+            mThemeManager.getResourceCache().clear();
+            mThemeManager = null;
+        }
+        mUnlockPromptView = null;
+        mContext = null;
+        mReceiverContext = null;
+        mCredentialContext = null;
         mMainHandler = null;
     }
 

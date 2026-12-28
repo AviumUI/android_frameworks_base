@@ -178,14 +178,21 @@ class DefaultBlurChoreographer(
     @MainThread
     override fun applyBlur(blurEffect: BlurEffect) {
         Assert.isMainThread()
-        val newBlurRadius = blurEffect.radius.toInt()
+        val maxBlurRadiusInt = blurUtils.maxBlurRadius.toInt()
+        val newBlurRadius = quantizeBlurRadius(blurEffect.radius.toInt(), maxBlurRadiusInt)
+        val effectiveBlurEffect =
+            if (newBlurRadius.toFloat() == blurEffect.radius) {
+                blurEffect
+            } else {
+                blurEffect.copy(radius = newBlurRadius.toFloat())
+            }
         if (SceneContainerFlag.isEnabled && rootView.viewRootImpl == null) {
             return
         }
         if (rootView.viewRootImpl?.surfaceControl?.isValid == false) {
             if (DepthControllerCleanupFlag.isEnabled) {
-                logger.logSurfaceControlInvalid(blurEffect)
-                retryBlurEffect = blurEffect
+                logger.logSurfaceControlInvalid(effectiveBlurEffect)
+                retryBlurEffect = effectiveBlurEffect
                 registerOnDrawListener()
                 return
             } else if (SceneContainerFlag.isEnabled) {
@@ -200,10 +207,10 @@ class DefaultBlurChoreographer(
         // Expectation is that we schedule only one frame callback per frame
         if (wasUpdateScheduledForThisFrame) {
             // Update this value so that the frame callback picks up this value when it runs
-            if (lastScheduledBlurEffect != blurEffect) {
+            if (lastScheduledBlurEffect != effectiveBlurEffect) {
                 Log.w(TAG, "Multiple blur values emitted in the same frame")
             }
-            lastScheduledBlurEffect = blurEffect
+            lastScheduledBlurEffect = effectiveBlurEffect
             return
         }
         val surfaceControl = rootView.viewRootImpl?.surfaceControl
@@ -215,16 +222,21 @@ class DefaultBlurChoreographer(
             hasAppliedOnce &&
                 lastAppliedSurfaceLayerId == surfaceControl.layerId &&
                 lastAppliedBlurRadius == newBlurRadius &&
-                kotlin.math.abs(lastAppliedBlurScale - blurEffect.scale) < 0.0005f
+                (if (effectiveBlurEffect.scale == 1.0f) {
+                    lastAppliedBlurScale == 1.0f
+                } else {
+                    kotlin.math.abs(lastAppliedBlurScale - effectiveBlurEffect.scale) <
+                        BLUR_SCALE_EPSILON
+                })
         ) {
-            logger.logSkipApplyBlur(blurEffect, false, lastScheduledBlurEffect)
+            logger.logSkipApplyBlur(effectiveBlurEffect, false, lastScheduledBlurEffect)
             return
-        } else if (SceneContainerFlag.isEnabled && lastScheduledBlurEffect == blurEffect) {
-            logger.logSkipApplyBlur(blurEffect, false, lastScheduledBlurEffect)
+        } else if (SceneContainerFlag.isEnabled && lastScheduledBlurEffect == effectiveBlurEffect) {
+            logger.logSkipApplyBlur(effectiveBlurEffect, false, lastScheduledBlurEffect)
             return
         }
         TrackTracer.legacyInstantForGroup(traceTag, "preparedBlurRadius", newBlurRadius)
-        lastScheduledBlurEffect = blurEffect
+        lastScheduledBlurEffect = effectiveBlurEffect
         wasUpdateScheduledForThisFrame = true
         blurUtils.prepareBlur(newBlurRadius)
         choreographer.postFrameCallback(newFrameCallback)
@@ -255,6 +267,17 @@ class DefaultBlurChoreographer(
 
     private companion object {
         private const val TAG = "BlurChoreographer"
+        private const val BLUR_RADIUS_STEP_PX = 4
+        private const val BLUR_SCALE_EPSILON = 0.005f
+
+        private fun quantizeBlurRadius(rawRadius: Int, maxRadius: Int): Int {
+            if (rawRadius <= 0) return 0
+            if (maxRadius > 0 && rawRadius >= maxRadius) return rawRadius
+            val quantized =
+                ((rawRadius + BLUR_RADIUS_STEP_PX / 2) / BLUR_RADIUS_STEP_PX) * BLUR_RADIUS_STEP_PX
+            val clamped = if (quantized == 0) BLUR_RADIUS_STEP_PX else quantized
+            return if (maxRadius > 0) clamped.coerceAtMost(maxRadius) else clamped
+        }
     }
 }
 

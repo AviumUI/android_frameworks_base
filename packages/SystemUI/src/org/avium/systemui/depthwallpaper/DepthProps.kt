@@ -19,7 +19,22 @@ package org.avium.systemui.depthwallpaper
 import android.os.SystemProperties
 
 object DepthProps {
-    fun maskScale(): Float = SystemProperties.get("persist.avium.depthwallpaper.scale", "1.0").toFloatOrNull() ?: 1.0f
-    fun maskTx(): Float = SystemProperties.getInt("persist.avium.depthwallpaper.tx", 0).toFloat()
-    fun maskTy(): Float = SystemProperties.getInt("persist.avium.depthwallpaper.ty", 0).toFloat()
+    @Volatile private var cachedScale: Float = 1.0f
+    @Volatile private var cachedTx: Float = 0f
+    @Volatile private var cachedTy: Float = 0f
+
+    init {
+        refresh()
+        SystemProperties.addChangeCallback { refresh() }
+    }
+
+    private fun refresh() {
+        cachedScale = SystemProperties.get("persist.avium.depthwallpaper.scale", "1.0").toFloatOrNull() ?: 1.0f
+        cachedTx = SystemProperties.getInt("persist.avium.depthwallpaper.tx", 0).toFloat()
+        cachedTy = SystemProperties.getInt("persist.avium.depthwallpaper.ty", 0).toFloat()
+    }
+
+    fun maskScale(): Float = cachedScale
+    fun maskTx(): Float = cachedTx
+    fun maskTy(): Float = cachedTy
 }

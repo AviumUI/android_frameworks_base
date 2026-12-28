@@ -920,7 +920,14 @@ public class NotificationShadeWindowControllerImpl
             return;
         }
         mCurrentState = mCurrentState.withBackgroundBlurRadius(backgroundBlurRadius);
-        apply(mCurrentState);
+        // Blur is applied directly to the surface via BlurUtils; backgroundBlurRadius
+        // does not affect WindowManager.LayoutParams or StatusBarWindowCallback.
+        if (mPreviousState != null) {
+            mTableLogBuffer.logDiffs("", mPreviousState, mCurrentState);
+        } else {
+            mCurrentState.logFull(mTableLogBuffer, "", /* isInitial= */ true);
+        }
+        mPreviousState = mCurrentState;
     }
 
     @Override

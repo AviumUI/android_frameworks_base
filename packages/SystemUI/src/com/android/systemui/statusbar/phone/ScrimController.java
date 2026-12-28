@@ -1083,8 +1083,6 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
         mInFrontAlpha = mState.getFrontAlpha();
         mBehindAlpha = mState.getBehindAlpha();
         mNotificationsAlpha = mState.getNotifAlpha();
-        boolean disableKeyguardBehindDim =
-                mScrimPolicyHook.map(ScrimPolicyHook::shouldDisableKeyguardBehindDim).orElse(false);
 
         assertAlphasValid();
 
@@ -1152,7 +1150,9 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
             int behindTint = result.first;
             float behindAlpha = result.second;
 
-            if (mState == ScrimState.KEYGUARD && disableKeyguardBehindDim) {
+            if (mState == ScrimState.KEYGUARD
+                    && mScrimPolicyHook.map(ScrimPolicyHook::shouldDisableKeyguardBehindDim)
+                            .orElse(false)) {
                 behindAlpha = 0.0f;
                 behindTint = Color.TRANSPARENT;
             }

@@ -211,11 +211,12 @@ fun LargeTileLabels(
     val animatedLabelColor by animateColorAsState(colors.label, label = "QSTileLabelColor")
     val animatedSecondaryLabelColor by
         animateColorAsState(colors.secondaryLabel, label = "QSTileSecondaryLabelColor")
+    val baseLabelStyle = MaterialTheme.typography.titleSmallEmphasized
+    val labelStyle = remember(baseLabelStyle) { baseLabelStyle.copy(fontWeight = FontWeight.Bold) }
     Column(verticalArrangement = Arrangement.Center, modifier = modifier.fillMaxHeight()) {
         TileLabel(
             text = label,
-            style =
-                MaterialTheme.typography.titleSmallEmphasized.copy(fontWeight = FontWeight.Bold),
+            style = labelStyle,
             color = { animatedLabelColor },
             isVisible = isVisible,
         )

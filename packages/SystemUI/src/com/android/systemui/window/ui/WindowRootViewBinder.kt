@@ -39,6 +39,17 @@ import kotlinx.coroutines.flow.filter
  */
 object WindowRootViewBinder {
     private const val TAG = "WindowRootViewBinder"
+    private const val BLUR_RADIUS_STEP_PX = 4
+    private const val BLUR_SCALE_EPSILON = 0.005f
+
+    private fun quantizeBlurRadius(rawRadius: Int, maxRadius: Int): Int {
+        if (rawRadius <= 0) return 0
+        if (maxRadius > 0 && rawRadius >= maxRadius) return rawRadius
+        val quantized =
+            ((rawRadius + BLUR_RADIUS_STEP_PX / 2) / BLUR_RADIUS_STEP_PX) * BLUR_RADIUS_STEP_PX
+        val clamped = if (quantized == 0) BLUR_RADIUS_STEP_PX else quantized
+        return if (maxRadius > 0) clamped.coerceAtMost(maxRadius) else clamped
+    }
 
     fun bind(
         view: WindowRootView,
@@ -123,7 +134,9 @@ object WindowRootViewBinder {
                             )
                             .filter { it.first >= 0 }
                             .collect { (blurRadius, blurScale, isOpaque) ->
-                                val newBlurRadius = blurRadius.toInt()
+                                val maxBlurRadiusInt = blurUtils.maxBlurRadius.toInt()
+                                val newBlurRadius =
+                                    quantizeBlurRadius(blurRadius.toInt(), maxBlurRadiusInt)
                                 val newBlurScale = blurScale
                                 // Expectation is that we schedule only one frame callback per frame
                                 if (wasUpdateScheduledForThisFrame) {
@@ -151,7 +164,12 @@ object WindowRootViewBinder {
                                         lastAppliedSurfaceLayerId == surfaceControl.layerId &&
                                         lastAppliedBlurRadius == newBlurRadius &&
                                         lastAppliedSurfaceOpaqueness == isOpaque &&
-                                        kotlin.math.abs(lastAppliedBlurScale - newBlurScale) < 0.0005f
+                                        (if (newBlurScale == 1.0f) {
+                                            lastAppliedBlurScale == 1.0f
+                                        } else {
+                                            kotlin.math.abs(lastAppliedBlurScale - newBlurScale) <
+                                                BLUR_SCALE_EPSILON
+                                        })
                                 ) {
                                     return@collect
                                 }

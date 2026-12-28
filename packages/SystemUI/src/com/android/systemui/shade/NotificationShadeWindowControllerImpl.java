@@ -148,6 +148,9 @@ public class NotificationShadeWindowControllerImpl implements NotificationShadeW
      */
     private int mDeferWindowLayoutParams;
     private boolean mLastKeyguardRotationAllowed;
+    private boolean mEnableAccelerometerRotation;
+    private boolean mEnableLockScreenRotation;
+    private boolean mKeyguardRotationSettingsLoaded;
 
     private final NotificationShadeWindowState.Buffer mStateBuffer =
             new NotificationShadeWindowState.Buffer(MAX_STATE_CHANGES_BUFFER_SIZE);
@@ -287,17 +290,24 @@ public class NotificationShadeWindowControllerImpl implements NotificationShadeW
         }
     }
 
-    private boolean shouldEnableKeyguardScreenRotation() {
-        boolean enableAccelerometerRotation =
+    private void updateKeyguardRotationSettings() {
+        mEnableAccelerometerRotation =
                 Settings.System.getInt(mContext.getContentResolver(),
                 Settings.System.ACCELEROMETER_ROTATION, 0) != 0;
-        boolean enableLockScreenRotation =
+        mEnableLockScreenRotation =
                 LineageSettings.System.getInt(mContext.getContentResolver(),
                 LineageSettings.System.LOCKSCREEN_ROTATION,
                 mContext.getResources().getBoolean(org.lineageos.platform.internal.R.bool.
                         config_lockScreenRotationEnabledByDefault) ? 1 : 0) != 0;
+        mKeyguardRotationSettingsLoaded = true;
+    }
+
+    private boolean shouldEnableKeyguardScreenRotation() {
+        if (!mKeyguardRotationSettingsLoaded) {
+            updateKeyguardRotationSettings();
+        }
         return mKeyguardStateController.isKeyguardScreenRotationAllowed()
-                && (enableLockScreenRotation && enableAccelerometerRotation);
+                && (mEnableLockScreenRotation && mEnableAccelerometerRotation);
     }
 
     /**
@@ -901,7 +911,9 @@ public class NotificationShadeWindowControllerImpl implements NotificationShadeW
             return;
         }
         mCurrentState.backgroundBlurRadius = backgroundBlurRadius;
-        apply(mCurrentState);
+        // Blur is applied directly to the surface via BlurUtils; backgroundBlurRadius
+        // does not affect WindowManager.LayoutParams or StatusBarWindowCallback.
+        logState(mCurrentState);
     }
 
     @Override
@@ -1137,6 +1149,7 @@ public class NotificationShadeWindowControllerImpl implements NotificationShadeW
 
         @Override
         public void onUserChanged(int newUser, Context userContext) {
+            updateKeyguardRotationSettings();
             setIsSwitchingUsers(false);
         }
 
@@ -1161,6 +1174,7 @@ public class NotificationShadeWindowControllerImpl implements NotificationShadeW
             context.getContentResolver().registerContentObserver(
                     LineageSettings.System.getUriFor(LineageSettings.System.LOCKSCREEN_ROTATION),
                     false, this);
+            updateKeyguardRotationSettings();
         }
 
         public void unobserve(Context context) {
@@ -1169,7 +1183,8 @@ public class NotificationShadeWindowControllerImpl implements NotificationShadeW
 
         @Override
         public void onChange(boolean selfChange) {
-            // update the state
+            // update the cached settings and reapply state
+            updateKeyguardRotationSettings();
             apply(mCurrentState);
         }
     }

@@ -16,6 +16,57 @@
       "message": "ps4 works fine on sagit ㄟ(▔ ,▔)ㄏ",
       "revId": "f21f89881e422fd83f8b8d3a3d11e7cee1dece76",
       "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "910ad570_8d8594c4",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/phone/CentralSurfacesImpl.java",
+        "patchSetId": 4
+      },
+      "lineNbr": 950,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-28T16:32:15Z",
+      "side": 1,
+      "message": "此处使用 `LineageSettings.System.getInt(...)` 默认读取 User 0，与本提交其余四处（DisplayLayout/NavigationBarControllerImpl/PowerManagerService/DisplayPolicy）的 `UserHandle.USER_CURRENT` 不一致；请改为 `LineageSettings.System.getIntForUser(..., UserHandle.USER_CURRENT)`，配合 `USER_ALL` 监听以支持多用户。",
+      "revId": "f21f89881e422fd83f8b8d3a3d11e7cee1dece76",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "d2fd8a84_de456c1e",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/phone/CentralSurfacesImpl.java",
+        "patchSetId": 4
+      },
+      "lineNbr": 953,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-28T16:32:15Z",
+      "side": 1,
+      "message": "`new ContentObserver(null)` 的 `onChange()` 运行在 Binder 线程，此处在 `mContext.getMainExecutor().execute(...)` 外部调用 `getNavigationBarView()` 会跨线程访问主线程的 `mNavigationBars`（非线程安全 `SparseArray`）且捕获过期状态；建议将 `hasNavbar` 检查移入 `execute()` 主线程回调内或向 `ContentObserver` 传入主线程 Handler。",
+      "revId": "f21f89881e422fd83f8b8d3a3d11e7cee1dece76",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "d2678e6c_d1639a6f",
+        "filename": "packages/SystemUI/src/com/android/systemui/statusbar/phone/CentralSurfacesImpl.java",
+        "patchSetId": 4
+      },
+      "lineNbr": 968,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-28T16:32:15Z",
+      "side": 1,
+      "message": "注册 `ContentObserver` 缺少 `UserHandle.USER_ALL`，副用户修改 `FORCE_SHOW_NAVBAR` 时 SystemUI 不会收到通知，导致 PowerManagerService 已关闭按键背光而虚拟导航栏未显示；请使用 `registerContentObserver(..., false, contentObserver, UserHandle.USER_ALL)`。",
+      "revId": "f21f89881e422fd83f8b8d3a3d11e7cee1dece76",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
     }
   ]
 }

@@ -1229,10 +1229,12 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
 
         @Override
         public void onUserStopped(@NonNull TargetUser user) {
+            final int userId = user.getUserIdentifier();
             synchronized (mService.getGlobalLock()) {
                 mService.mTaskSupervisor.mLaunchParamsPersister
-                        .onCleanupUser(user.getUserIdentifier());
+                        .onCleanupUser(userId);
             }
+            ActivityStartInterceptor.onUserRemoved(userId);
         }
 
         public ActivityTaskManagerService getService() {

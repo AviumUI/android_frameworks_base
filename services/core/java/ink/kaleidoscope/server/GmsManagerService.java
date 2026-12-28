@@ -151,7 +151,7 @@ public final class GmsManagerService extends SystemService {
     }
 
     private void initForUser(int userId) {
-        if (userId < 0)
+        if (userId < 0 || mObservers.containsKey(userId))
             return;
 
         SettingsObserver observer = new SettingsObserver(mHandler, userId);

@@ -327,6 +327,24 @@ constexpr ui::Dataspace pickDataspaceFromColorMode(const ui::ColorMode colorMode
     }
 }
 
+static void deleteGlobalRefSafely(JavaVM* vm, jobject ref) {
+    if (!vm || !ref) {
+        return;
+    }
+    JNIEnv* env = nullptr;
+    const jint status = vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
+    if (status == JNI_OK && env != nullptr) {
+        env->DeleteGlobalRef(ref);
+        return;
+    }
+    if (status == JNI_EDETACHED) {
+        if (vm->AttachCurrentThread(&env, nullptr) == JNI_OK && env != nullptr) {
+            env->DeleteGlobalRef(ref);
+            vm->DetachCurrentThread();
+        }
+    }
+}
+
 class TransactionCommittedListenerWrapper {
 public:
     explicit TransactionCommittedListenerWrapper(JNIEnv* env, jobject object) {
@@ -336,7 +354,7 @@ public:
     }
 
     ~TransactionCommittedListenerWrapper() {
-        getenv()->DeleteGlobalRef(mTransactionCommittedListenerObject);
+        deleteGlobalRefSafely(mVm, mTransactionCommittedListenerObject);
     }
 
     void callback() {
@@ -344,15 +362,6 @@ public:
         env->CallVoidMethod(mTransactionCommittedListenerObject,
                             gTransactionCommittedListenerClassInfo.onTransactionCommitted);
         DieIfException(env, "Uncaught exception in TransactionCommittedListener.");
-    }
-
-    static void transactionCallbackThunk(void* context, nsecs_t /*latchTime*/,
-                                         const sp<Fence>& /*presentFence*/,
-                                         const std::vector<SurfaceControlStats>& /*stats*/) {
-        TransactionCommittedListenerWrapper* listener =
-                reinterpret_cast<TransactionCommittedListenerWrapper*>(context);
-        listener->callback();
-        delete listener;
     }
 
 private:
@@ -375,7 +384,7 @@ public:
     }
 
     ~TransactionCompletedListenerWrapper() {
-        getenv()->DeleteGlobalRef(mTransactionCompletedListenerObject);
+        deleteGlobalRefSafely(mVm, mTransactionCompletedListenerObject);
     }
 
     void callback(nsecs_t latchTime, const sp<Fence>& presentFence,
@@ -393,15 +402,6 @@ public:
         env->CallVoidMethod(mTransactionCompletedListenerObject, gConsumerClassInfo.accept, stats);
         env->DeleteLocalRef(stats);
         DieIfException(env, "Uncaught exception in TransactionCompletedListener.");
-    }
-
-    static void transactionCallbackThunk(void* context, nsecs_t latchTime,
-                                         const sp<Fence>& presentFence,
-                                         const std::vector<SurfaceControlStats>& stats) {
-        TransactionCompletedListenerWrapper* listener =
-                reinterpret_cast<TransactionCompletedListenerWrapper*>(context);
-        listener->callback(latchTime, presentFence, stats);
-        delete listener;
     }
 
 private:
@@ -2299,22 +2299,28 @@ static void nativeAddTransactionCommittedListener(JNIEnv* env, jclass clazz, jlo
                                                   jobject transactionCommittedListenerObject) {
     auto transaction = reinterpret_cast<SurfaceComposerClient::Transaction*>(transactionObj);
 
-    void* context =
-            new TransactionCommittedListenerWrapper(env, transactionCommittedListenerObject);
-    transaction->addTransactionCommittedCallback(TransactionCommittedListenerWrapper::
-                                                         transactionCallbackThunk,
-                                                 context);
+    auto wrapper = std::make_shared<TransactionCommittedListenerWrapper>(
+            env, transactionCommittedListenerObject);
+    transaction->addTransactionCommittedCallback(
+            [wrapper = std::move(wrapper)](void*, nsecs_t, const sp<Fence>&,
+                                           const std::vector<SurfaceControlStats>&) {
+                wrapper->callback();
+            },
+            nullptr);
 }
 
 static void nativeAddTransactionCompletedListener(JNIEnv* env, jclass clazz, jlong transactionObj,
                                                   jobject transactionCompletedListenerObject) {
     auto transaction = reinterpret_cast<SurfaceComposerClient::Transaction*>(transactionObj);
 
-    void* context =
-            new TransactionCompletedListenerWrapper(env, transactionCompletedListenerObject);
-    transaction->addTransactionCompletedCallback(TransactionCompletedListenerWrapper::
-                                                         transactionCallbackThunk,
-                                                 context);
+    auto wrapper = std::make_shared<TransactionCompletedListenerWrapper>(
+            env, transactionCompletedListenerObject);
+    transaction->addTransactionCompletedCallback(
+            [wrapper = std::move(wrapper)](void*, nsecs_t latchTime, const sp<Fence>& presentFence,
+                                           const std::vector<SurfaceControlStats>& stats) {
+                wrapper->callback(latchTime, presentFence, stats);
+            },
+            nullptr);
 }
 
 static void nativeSetTrustedPresentationCallback(JNIEnv* env, jclass clazz, jlong transactionObj,

@@ -116,6 +116,7 @@ public class ClipboardAccessController extends SystemService {
     private static final long REPEATED_DISMISS_COOLDOWN_MS = 10 * 60_000L;
     private static final long TOAST_THROTTLE_MS = 1_500L;
     private static final long LOG_DEDUP_WINDOW_MS = 500L;
+    private static final int TRANSIENT_MAP_PRUNE_THRESHOLD = 128;
 
     /**
      * Core packages that must never be blocked from clipboard access to avoid deadlocking
@@ -899,6 +900,46 @@ public class ClipboardAccessController extends SystemService {
     }
 
     @GuardedBy("mLock")
+    private void pruneTransientMapsLocked(long nowElapsed) {
+        if (mActivePrompts.size() > TRANSIENT_MAP_PRUNE_THRESHOLD) {
+            for (int i = mActivePrompts.size() - 1; i >= 0; i--) {
+                if ((nowElapsed - mActivePrompts.valueAt(i)) >= PROMPT_IN_FLIGHT_TTL_MS) {
+                    mActivePrompts.removeAt(i);
+                }
+            }
+        }
+        if (mDenyCooldowns.size() > TRANSIENT_MAP_PRUNE_THRESHOLD) {
+            for (int i = mDenyCooldowns.size() - 1; i >= 0; i--) {
+                if (nowElapsed >= mDenyCooldowns.valueAt(i)) {
+                    mDenyCooldowns.removeAt(i);
+                }
+            }
+        }
+        if (mDismissStates.size() > TRANSIENT_MAP_PRUNE_THRESHOLD) {
+            for (int i = mDismissStates.size() - 1; i >= 0; i--) {
+                if ((nowElapsed - mDismissStates.valueAt(i).firstElapsedMs)
+                        > REPEATED_DISMISS_WINDOW_MS) {
+                    mDismissStates.removeAt(i);
+                }
+            }
+        }
+        if (mLastToastTime.size() > TRANSIENT_MAP_PRUNE_THRESHOLD) {
+            for (int i = mLastToastTime.size() - 1; i >= 0; i--) {
+                if ((nowElapsed - mLastToastTime.valueAt(i)) >= TOAST_THROTTLE_MS) {
+                    mLastToastTime.removeAt(i);
+                }
+            }
+        }
+        if (mLastLogTime.size() > TRANSIENT_MAP_PRUNE_THRESHOLD) {
+            for (int i = mLastLogTime.size() - 1; i >= 0; i--) {
+                if ((nowElapsed - mLastLogTime.valueAt(i)) >= LOG_DEDUP_WINDOW_MS) {
+                    mLastLogTime.removeAt(i);
+                }
+            }
+        }
+    }
+
+    @GuardedBy("mLock")
     private boolean recordUnansweredPromptLocked(@NonNull String key, long nowElapsed) {
         DismissState state = mDismissStates.get(key);
         if (state == null || (nowElapsed - state.firstElapsedMs) > REPEATED_DISMISS_WINDOW_MS) {
@@ -907,15 +948,18 @@ public class ClipboardAccessController extends SystemService {
             state.firstElapsedMs = nowElapsed;
             mDismissStates.put(key, state);
             mDenyCooldowns.put(key, nowElapsed + DENY_ONCE_COOLDOWN_MS);
+            pruneTransientMapsLocked(nowElapsed);
             return false;
         }
         state.count++;
         if (state.count >= REPEATED_DISMISS_THRESHOLD) {
             mDismissStates.remove(key);
             mDenyCooldowns.put(key, nowElapsed + REPEATED_DISMISS_COOLDOWN_MS);
+            pruneTransientMapsLocked(nowElapsed);
             return true;
         }
         mDenyCooldowns.put(key, nowElapsed + DENY_ONCE_COOLDOWN_MS);
+        pruneTransientMapsLocked(nowElapsed);
         return false;
     }
 
@@ -983,6 +1027,7 @@ public class ClipboardAccessController extends SystemService {
             if (!escalateToLiveNotification) {
                 mActivePrompts.put(key, nowElapsed);
             }
+            pruneTransientMapsLocked(nowElapsed);
         }
         if (escalateToLiveNotification) {
             sendLiveNotificationBroadcast(userId, pkg, op, tempMinutes, true);
@@ -1046,6 +1091,7 @@ public class ClipboardAccessController extends SystemService {
                 return;
             }
             mLastLogTime.put(dedupKey, nowElapsed);
+            pruneTransientMapsLocked(nowElapsed);
 
             ArrayDeque<AccessLogEntry> deque = mLogs.get(userId);
             if (deque == null) {
@@ -1074,6 +1120,7 @@ public class ClipboardAccessController extends SystemService {
                 return;
             }
             mLastToastTime.put(key, nowElapsed);
+            pruneTransientMapsLocked(nowElapsed);
         }
 
         mHandler.post(() -> {

@@ -16,6 +16,7 @@
 
 package android.graphics;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.graphics.Shader.TileMode;
@@ -307,6 +308,43 @@ public final class RenderEffect {
                         uniformShaderName));
     }
 
+    /**
+     * Create a {@link RenderEffect} that executes the provided {@link RuntimeShader} with multiple
+     * child {@link RenderEffect} inputs bound to their corresponding uniform shader names. Any
+     * {@code null} entry in {@code inputs} binds to the implicit source content of the target
+     * {@link RenderNode}.
+     */
+    @Hide
+    @NonNull
+    public static RenderEffect createRuntimeShaderEffect(
+            @NonNull RuntimeShader shader,
+            @NonNull String[] uniformShaderNames,
+            @Nullable RenderEffect[] inputs) {
+        if (shader == null) {
+            throw new NullPointerException("shader must not be null");
+        }
+        if (uniformShaderNames == null || uniformShaderNames.length == 0) {
+            throw new IllegalArgumentException("uniformShaderNames must not be null or empty");
+        }
+        final int count = uniformShaderNames.length;
+        if (inputs != null && inputs.length != count) {
+            throw new IllegalArgumentException(
+                    "inputs length (" + inputs.length + ") must match uniformShaderNames length ("
+                            + count + ")");
+        }
+        long[] nativeInputs = new long[count];
+        for (int i = 0; i < count; i++) {
+            if (uniformShaderNames[i] == null) {
+                throw new NullPointerException("uniformShaderNames[" + i + "] must not be null");
+            }
+            nativeInputs[i] =
+                    (inputs != null && inputs[i] != null) ? inputs[i].getNativeInstance() : 0L;
+        }
+        return new RenderEffect(
+                nativeCreateMultiInputRuntimeShaderEffect(
+                        shader.getNativeShaderBuilder(), uniformShaderNames, nativeInputs));
+    }
+
     private final long mNativeRenderEffect;
 
     /* only constructed from static factory methods */
@@ -337,5 +375,7 @@ public final class RenderEffect {
     private static native long nativeCreateShaderEffect(long shader);
     private static native long nativeCreateRuntimeShaderEffect(
             long shaderBuilder, String inputShaderName);
+    private static native long nativeCreateMultiInputRuntimeShaderEffect(
+            long shaderBuilder, String[] inputShaderNames, long[] nativeInputs);
     private static native long nativeGetFinalizer();
 }

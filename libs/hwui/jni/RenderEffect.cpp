@@ -22,6 +22,10 @@
 #include "graphics_jni_helpers.h"
 #include "utils/Blur.h"
 
+#include <string>
+#include <string_view>
+#include <vector>
+
 using namespace android::uirenderer;
 
 static jlong createOffsetEffect(
@@ -156,6 +160,66 @@ static jlong createRuntimeShaderEffect(JNIEnv* env, jobject, jlong shaderBuilder
     return reinterpret_cast<jlong>(filter.release());
 }
 
+static jlong createMultiInputRuntimeShaderEffect(JNIEnv* env, jobject, jlong shaderBuilderHandle,
+                                                 jobjectArray inputShaderNames,
+                                                 jlongArray inputFilterHandles) {
+    SkRuntimeShaderBuilder* builder =
+            reinterpret_cast<SkRuntimeShaderBuilder*>(shaderBuilderHandle);
+    const jsize count = env->GetArrayLength(inputShaderNames);
+    if (count <= 0) {
+        ThrowIAEFmt(env, "uniformShaderNames must not be empty");
+        return 0;
+    }
+
+    std::vector<std::string> ownedNames;
+    ownedNames.reserve(count);
+    std::vector<std::string_view> nameViews;
+    nameViews.reserve(count);
+    for (jsize i = 0; i < count; i++) {
+        jstring jName = static_cast<jstring>(env->GetObjectArrayElement(inputShaderNames, i));
+        if (jName == nullptr) {
+            ThrowIAEFmt(env, "uniformShaderNames[%d] must not be null", i);
+            return 0;
+        }
+        ScopedUtfChars name(env, jName);
+        env->DeleteLocalRef(jName);
+        if (builder->child(name.c_str()).fChild == nullptr) {
+            ThrowIAEFmt(env,
+                        "unable to find a uniform with the name '%s' of the correct "
+                        "type defined by the provided RuntimeShader",
+                        name.c_str());
+            return 0;
+        }
+        ownedNames.emplace_back(name.c_str());
+    }
+    for (const auto& s : ownedNames) {
+        nameViews.emplace_back(s);
+    }
+
+    std::vector<sk_sp<SkImageFilter>> inputs(count);
+    if (inputFilterHandles != nullptr) {
+        jlong* handles = env->GetLongArrayElements(inputFilterHandles, nullptr);
+        if (handles != nullptr) {
+            for (jsize i = 0; i < count; i++) {
+                if (handles[i] != 0) {
+                    auto* inputFilter = reinterpret_cast<const SkImageFilter*>(handles[i]);
+                    inputs[i] = sk_ref_sp(inputFilter);
+                }
+            }
+            env->ReleaseLongArrayElements(inputFilterHandles, handles, JNI_ABORT);
+        }
+    }
+
+    sk_sp<SkImageFilter> filter = SkImageFilters::RuntimeShader(
+            *builder, /*maxSampleRadius=*/0.f, nameViews.data(), inputs.data(),
+            static_cast<int>(count), /*restrictOutputToInputBounds=*/true);
+    if (filter == nullptr) {
+        ThrowIAEFmt(env, "failed to create multi-input RuntimeShader RenderEffect");
+        return 0;
+    }
+    return reinterpret_cast<jlong>(filter.release());
+}
+
 static void RenderEffect_safeUnref(SkImageFilter* filter) {
     SkSafeUnref(filter);
 }
@@ -174,7 +238,9 @@ static const JNINativeMethod gRenderEffectMethods[] = {
         {"nativeCreateChainEffect", "(JJ)J", (void*)createChainEffect},
         {"nativeCreateShaderEffect", "(J)J", (void*)createShaderEffect},
         {"nativeCreateRuntimeShaderEffect", "(JLjava/lang/String;)J",
-         (void*)createRuntimeShaderEffect}};
+         (void*)createRuntimeShaderEffect},
+        {"nativeCreateMultiInputRuntimeShaderEffect", "(J[Ljava/lang/String;[J)J",
+         (void*)createMultiInputRuntimeShaderEffect}};
 
 int register_android_graphics_RenderEffect(JNIEnv* env) {
     android::RegisterMethodsOrDie(env, "android/graphics/RenderEffect",

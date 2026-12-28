@@ -153,6 +153,8 @@ public abstract class BlurRegion {
     public static final int MIX_MODE_SOFT_LIGHT = 7;
     @Hide
     public static final int MIX_MODE_SCREEN = 8;
+    @Hide
+    public static final int MIX_MODE_OVERLAY = 9;
 
     /**
      * Configures optional single-pass optical vibrance, luminance curve, and cross-window color

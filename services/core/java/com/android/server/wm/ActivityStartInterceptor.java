@@ -403,9 +403,13 @@ class ActivityStartInterceptor {
         final IBinder token = extras.getBinder("token");
         final LaunchApproval approval = sLaunchApprovals.get(token);
         mIntent.removeExtra(APPROVAL_TOKEN);
-        if (approval == null || !approval.allowed || approval.callerUid != mCallingUid
+        if (approval == null) return false;
+        if (approval.expires < android.os.SystemClock.elapsedRealtime()) {
+            sLaunchApprovals.remove(token);
+            return false;
+        }
+        if (!approval.allowed || approval.callerUid != mCallingUid
                 || approval.targetUid != mAInfo.applicationInfo.uid
-                || approval.expires < android.os.SystemClock.elapsedRealtime()
                 || !approval.intent.filterEquals(mIntent)) return false;
         sLaunchApprovals.remove(token);
         return true;
@@ -538,6 +542,13 @@ class ActivityStartInterceptor {
                 android.os.Binder.restoreCallingIdentity(token);
             }
         });
+    }
+
+    static void onUserRemoved(int userId) {
+        synchronized (sApprovalCacheLock) {
+            sApprovalEnabledCache.remove(userId);
+            sApprovalRulesCache.remove(userId);
+        }
     }
 
     private static void refreshApprovalSettingsForUser(
@@ -825,23 +836,13 @@ class ActivityStartInterceptor {
                                 || "com.android.intentresolver.ChooserActivityLauncher".equals(name));
     }
 
-    /** Returns whether a package is a user-installed (non-system) application for this user. */
-    private static boolean isOrdinaryApp(android.content.pm.PackageManager pm, String packageName,
-            int userId) {
+    @Nullable
+    private static ApplicationInfo getApplicationInfoQuietly(
+            android.content.pm.PackageManager pm, String packageName, int userId) {
         try {
-            final ApplicationInfo appInfo = pm.getApplicationInfoAsUser(packageName, 0, userId);
-            return !appInfo.isSystemApp();
+            return pm.getApplicationInfoAsUser(packageName, 0, userId);
         } catch (android.content.pm.PackageManager.NameNotFoundException e) {
-            return false;
-        }
-    }
-
-    private static boolean isSystemApp(android.content.pm.PackageManager pm, String packageName,
-            int userId) {
-        try {
-            return pm.getApplicationInfoAsUser(packageName, 0, userId).isSystemApp();
-        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
-            return false;
+            return null;
         }
     }
 
@@ -901,11 +902,19 @@ class ActivityStartInterceptor {
         // file pickers and resolver surfaces without depending on a package-name allowlist.
         if (mAInfo.applicationInfo.isSystemApp()
                 || mCallingUid == mAInfo.applicationInfo.uid) return false;
+        final boolean supportedLink = isSupportedLink(mIntent);
+        if (!supportedLink
+                && UserHandle.getAppId(mCallingUid) < android.os.Process.FIRST_APPLICATION_UID) {
+            return false;
+        }
         final int sourceUser = UserHandle.getUserId(mCallingUid);
         final var pm = mServiceContext.getPackageManager();
-        final boolean callerIsOrdinary = isOrdinaryApp(pm, mCallingPackage, sourceUser);
-        final boolean callerIsSupportedSystemLink = isSystemApp(pm, mCallingPackage, sourceUser)
-                && isSupportedLink(mIntent);
+        final ApplicationInfo callerAppInfo =
+                getApplicationInfoQuietly(pm, mCallingPackage, sourceUser);
+        if (callerAppInfo == null) return false;
+        final boolean callerIsSystem = callerAppInfo.isSystemApp();
+        final boolean callerIsOrdinary = !callerIsSystem;
+        final boolean callerIsSupportedSystemLink = callerIsSystem && supportedLink;
         if (!callerIsOrdinary && !callerIsSupportedSystemLink) return false;
         final boolean callerManagesTasks = mServiceContext.checkPermission(
                 MANAGE_ACTIVITY_TASKS, mCallingPid, mCallingUid)

@@ -1138,6 +1138,13 @@ public class AppListAccessController extends SystemService {
             final boolean isBurstDup =
                     lastElapsed != null && (nowElapsed - lastElapsed) < LOG_DEDUP_WINDOW_MS;
             mLastLogElapsed.put(dedupKey, nowElapsed);
+            if (mLastLogElapsed.size() > 256) {
+                for (int i = mLastLogElapsed.size() - 1; i >= 0; i--) {
+                    if ((nowElapsed - mLastLogElapsed.valueAt(i)) >= LOG_DEDUP_WINDOW_MS) {
+                        mLastLogElapsed.removeAt(i);
+                    }
+                }
+            }
 
             ArrayDeque<AccessLogEntry> userLogs = mLogs.get(userId);
             if (userLogs == null) {
@@ -1399,9 +1406,16 @@ public class AppListAccessController extends SystemService {
         if (userId == UserHandle.USER_ALL) {
             final int[] users;
             synchronized (mLock) {
-                users = new int[mRules.size()];
+                final android.util.ArraySet<Integer> userSet = new android.util.ArraySet<>();
                 for (int i = 0; i < mRules.size(); i++) {
-                    users[i] = mRules.keyAt(i);
+                    userSet.add(mRules.keyAt(i));
+                }
+                for (int i = 0; i < mAttempts.size(); i++) {
+                    userSet.add(mAttempts.keyAt(i));
+                }
+                users = new int[userSet.size()];
+                for (int i = 0; i < userSet.size(); i++) {
+                    users[i] = userSet.valueAt(i);
                 }
             }
             for (int u : users) {
@@ -1415,11 +1429,28 @@ public class AppListAccessController extends SystemService {
     private void pruneRemovedPackage(@NonNull String packageName, @UserIdInt int userId) {
         ensureUserSettingsLoaded(userId);
         String encodedRules = null;
+        boolean shouldScheduleLogPersist = false;
+        final String dedupPrefix = userId + ":" + packageName + ":";
         synchronized (mLock) {
             final ArrayMap<String, Integer> userRules = mRules.get(userId);
             if (userRules != null && userRules.remove(packageName) != null) {
                 encodedRules = encodeRules(userRules);
             }
+            final ArrayMap<String, AttemptEntry> userAttempts = mAttempts.get(userId);
+            if (userAttempts != null && userAttempts.remove(packageName) != null) {
+                if (!mDirtyLogPersist.get(userId, false)) {
+                    mDirtyLogPersist.put(userId, true);
+                    shouldScheduleLogPersist = true;
+                }
+            }
+            for (int i = mLastLogElapsed.size() - 1; i >= 0; i--) {
+                if (mLastLogElapsed.keyAt(i).startsWith(dedupPrefix)) {
+                    mLastLogElapsed.removeAt(i);
+                }
+            }
+        }
+        if (shouldScheduleLogPersist) {
+            mHandler.postDelayed(() -> persistLogsToDisk(userId), LOG_PERSIST_DELAY_MS);
         }
         if (encodedRules == null) {
             return;

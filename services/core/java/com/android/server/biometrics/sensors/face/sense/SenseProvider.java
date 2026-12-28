@@ -22,9 +22,11 @@ import android.annotation.Nullable;
 import android.app.ActivityManager;
 import android.app.SynchronousUserSwitchObserver;
 import android.app.UserSwitchObserver;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -132,6 +134,7 @@ public class SenseProvider implements ServiceProvider {
     @NonNull private final BiometricContext mBiometricContext;
     @Nullable private AuthenticationStatsCollector mAuthenticationStatsCollector;
     SparseArray<ISenseService> mServices;
+    private final SparseArray<SenseServiceConnection> mConnections = new SparseArray<>();
     // for requests that do not use biometric prompt
     @NonNull private final AtomicLong mRequestCounter = new AtomicLong(0);
     private int mCurrentUserId = UserHandle.USER_NULL;
@@ -146,6 +149,25 @@ public class SenseProvider implements ServiceProvider {
             ISenseService service = getDaemon();
             if (service == null) {
                 bindService(mCurrentUserId);
+            }
+        }
+    };
+
+    private final BroadcastReceiver mUserStateReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null) {
+                return;
+            }
+            final String action = intent.getAction();
+            final int userId = intent.getIntExtra(Intent.EXTRA_USER_HANDLE, UserHandle.USER_NULL);
+            if (userId == UserHandle.USER_NULL) {
+                return;
+            }
+            if (Intent.ACTION_USER_REMOVED.equals(action)) {
+                cleanupUser(userId, true /* removed */);
+            } else if (Intent.ACTION_USER_STOPPED.equals(action)) {
+                cleanupUser(userId, false /* removed */);
             }
         }
     };
@@ -386,6 +408,12 @@ public class SenseProvider implements ServiceProvider {
         } catch (RemoteException e) {
             Slog.e(TAG, "Unable to register user switch observer");
         }
+
+        final IntentFilter userFilter = new IntentFilter();
+        userFilter.addAction(Intent.ACTION_USER_REMOVED);
+        userFilter.addAction(Intent.ACTION_USER_STOPPED);
+        mContext.registerReceiver(mUserStateReceiver, userFilter, null /* broadcastPermission */,
+                mHandler);
     }
 
     public SenseProvider(Context context, BiometricStateCallback biometricStateCallback, FaceSensorPropertiesInternal sensorProps, LockoutResetDispatcher lockoutResetDispatcher) {
@@ -988,6 +1016,33 @@ public class SenseProvider implements ServiceProvider {
         });
     }
 
+    private void unbindConnectionQuietly(@Nullable SenseServiceConnection connection) {
+        if (connection == null) {
+            return;
+        }
+        try {
+            mContext.unbindService(connection);
+        } catch (IllegalArgumentException ignored) {
+            // Already unbound.
+        }
+    }
+
+    private void cleanupUser(int userId, boolean removed) {
+        final SenseServiceConnection connection;
+        synchronized (mServices) {
+            connection = mConnections.get(userId);
+            mConnections.remove(userId);
+            mServices.remove(userId);
+            if (connection != null) {
+                mIsBinding = false;
+            }
+        }
+        unbindConnectionQuietly(connection);
+        if (removed) {
+            mAuthenticatorIds.remove(userId);
+        }
+    }
+
     public class SenseServiceConnection implements ServiceConnection {
         private int mUserId;
 
@@ -999,8 +1054,11 @@ public class SenseProvider implements ServiceProvider {
         public void onServiceConnected(ComponentName className, IBinder service) {
             Slog.d(TAG, "Service connected : " + mUserId);
             ISenseService senseService = ISenseService.Stub.asInterface(service);
-            if (senseService != null) {
-                synchronized (mServices) {
+            boolean staleConnection = false;
+            synchronized (mServices) {
+                if (mConnections.get(mUserId) != this) {
+                    staleConnection = true;
+                } else if (senseService != null) {
                     try {
                         senseService.setCallback(mHalResultController);
                         mServices.put(mUserId, senseService);
@@ -1010,8 +1068,14 @@ public class SenseProvider implements ServiceProvider {
                     } catch (RemoteException e) {
                         e.printStackTrace();
                     }
-                    mIsBinding = false;
+                } else {
+                    mConnections.remove(mUserId);
+                    staleConnection = true;
                 }
+                mIsBinding = false;
+            }
+            if (staleConnection) {
+                unbindConnectionQuietly(this);
             }
         }
 
@@ -1024,15 +1088,44 @@ public class SenseProvider implements ServiceProvider {
         public void onServiceDisconnected(ComponentName className) {
             Slog.d(TAG, "Service disconnected : " + mUserId);
             synchronized (mServices) {
+                if (mConnections.get(mUserId) == this) {
+                    mConnections.remove(mUserId);
+                }
                 mServices.remove(mUserId);
+                mIsBinding = false;
             }
-            mIsBinding = false;
+            unbindConnectionQuietly(this);
             if (mUserId == mCurrentUserId) {
                 mHandler.post(() -> {
                     updateResetSchedule();
                 });
             }
-            mContext.unbindService(this);
+        }
+
+        @Override
+        public void onBindingDied(ComponentName className) {
+            Slog.w(TAG, "Service binding died : " + mUserId);
+            synchronized (mServices) {
+                if (mConnections.get(mUserId) == this) {
+                    mConnections.remove(mUserId);
+                }
+                mServices.remove(mUserId);
+                mIsBinding = false;
+            }
+            unbindConnectionQuietly(this);
+        }
+
+        @Override
+        public void onNullBinding(ComponentName className) {
+            Slog.w(TAG, "Service null binding : " + mUserId);
+            synchronized (mServices) {
+                if (mConnections.get(mUserId) == this) {
+                    mConnections.remove(mUserId);
+                }
+                mServices.remove(mUserId);
+                mIsBinding = false;
+            }
+            unbindConnectionQuietly(this);
         }
 
         public void updateResetSchedule() {
@@ -1074,25 +1167,41 @@ public class SenseProvider implements ServiceProvider {
         if (!isServiceEnabled()) {
             Slog.d(TAG, "Service disabled");
             return false;
-        } else if (mIsBinding) {
-            Slog.d(TAG, "Service is binding");
-            return true;
-        } else {
-            if (userId != -10000 && getService(userId) == null) {
-                try {
-                    Intent intent = new Intent(BIND_SENSE_ACTION);
-                    intent.setClassName(PACKAGE_NAME, SERVICE_NAME);
-                    boolean result = mContext.bindServiceAsUser(intent, new SenseServiceConnection(userId), 1, UserHandle.of(userId));
-                    if (result) {
-                        mIsBinding = true;
-                    }
-                    return result;
-                } catch (SecurityException e) {
-                    e.printStackTrace();
-                }
-            }
-            return false;
         }
+        final SenseServiceConnection oldConnection;
+        final SenseServiceConnection connection;
+        synchronized (mServices) {
+            if (mIsBinding) {
+                Slog.d(TAG, "Service is binding");
+                return true;
+            }
+            if (userId == UserHandle.USER_NULL || mServices.get(userId) != null) {
+                return false;
+            }
+            oldConnection = mConnections.get(userId);
+            connection = new SenseServiceConnection(userId);
+            mConnections.put(userId, connection);
+            mIsBinding = true;
+        }
+        unbindConnectionQuietly(oldConnection);
+        boolean result = false;
+        try {
+            Intent intent = new Intent(BIND_SENSE_ACTION);
+            intent.setClassName(PACKAGE_NAME, SERVICE_NAME);
+            result = mContext.bindServiceAsUser(intent, connection, 1, UserHandle.of(userId));
+        } catch (SecurityException e) {
+            e.printStackTrace();
+        }
+        if (!result) {
+            synchronized (mServices) {
+                if (mConnections.get(userId) == connection) {
+                    mConnections.remove(userId);
+                }
+                mIsBinding = false;
+            }
+            unbindConnectionQuietly(connection);
+        }
+        return result;
     }
 
     private BiometricLogger createLogger(int statsAction, int statsClient) {

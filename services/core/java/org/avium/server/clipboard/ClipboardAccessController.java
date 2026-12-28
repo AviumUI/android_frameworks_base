@@ -1053,6 +1053,36 @@ public class ClipboardAccessController extends SystemService {
     }
 
     @GuardedBy("mLock")
+    private void pruneTransientMapsLocked(long nowElapsed) {
+        if (mActivePrompts.size() > MAX_THROTTLE_CACHE_ENTRIES) {
+            pruneExpiredTimestampsLocked(mActivePrompts, nowElapsed, PROMPT_IN_FLIGHT_TTL_MS);
+        }
+        if (mDenyCooldowns.size() > MAX_THROTTLE_CACHE_ENTRIES) {
+            for (int i = mDenyCooldowns.size() - 1; i >= 0; i--) {
+                final Long until = mDenyCooldowns.valueAt(i);
+                if (until == null || nowElapsed >= until) {
+                    mDenyCooldowns.removeAt(i);
+                }
+            }
+        }
+        if (mDismissStates.size() > MAX_THROTTLE_CACHE_ENTRIES) {
+            for (int i = mDismissStates.size() - 1; i >= 0; i--) {
+                final DismissState state = mDismissStates.valueAt(i);
+                if (state == null
+                        || (nowElapsed - state.firstElapsedMs) > REPEATED_DISMISS_WINDOW_MS) {
+                    mDismissStates.removeAt(i);
+                }
+            }
+        }
+        if (mLastToastTime.size() > MAX_THROTTLE_CACHE_ENTRIES) {
+            pruneExpiredTimestampsLocked(mLastToastTime, nowElapsed, TOAST_THROTTLE_MS);
+        }
+        if (mLastLogTime.size() > MAX_THROTTLE_CACHE_ENTRIES) {
+            pruneExpiredTimestampsLocked(mLastLogTime, nowElapsed, LOG_DEDUP_WINDOW_MS);
+        }
+    }
+
+    @GuardedBy("mLock")
     private boolean recordUnansweredPromptLocked(@NonNull String key, long nowElapsed) {
         DismissState state = mDismissStates.get(key);
         if (state == null || (nowElapsed - state.firstElapsedMs) > REPEATED_DISMISS_WINDOW_MS) {
@@ -1061,15 +1091,18 @@ public class ClipboardAccessController extends SystemService {
             state.firstElapsedMs = nowElapsed;
             mDismissStates.put(key, state);
             mDenyCooldowns.put(key, nowElapsed + DENY_ONCE_COOLDOWN_MS);
+            pruneTransientMapsLocked(nowElapsed);
             return false;
         }
         state.count++;
         if (state.count >= REPEATED_DISMISS_THRESHOLD) {
             mDismissStates.remove(key);
             mDenyCooldowns.put(key, nowElapsed + REPEATED_DISMISS_COOLDOWN_MS);
+            pruneTransientMapsLocked(nowElapsed);
             return true;
         }
         mDenyCooldowns.put(key, nowElapsed + DENY_ONCE_COOLDOWN_MS);
+        pruneTransientMapsLocked(nowElapsed);
         return false;
     }
 
@@ -1111,6 +1144,7 @@ public class ClipboardAccessController extends SystemService {
             }
             tempMinutes = mTempDurationMinutes.get(userId, DEFAULT_TEMP_DURATION_MINUTES);
             mActivePrompts.put(key, nowElapsed);
+            pruneTransientMapsLocked(nowElapsed);
         }
 
         mHandler.post(() -> {
@@ -1169,10 +1203,8 @@ public class ClipboardAccessController extends SystemService {
             if (prev != null && (nowElapsed - prev) < LOG_DEDUP_WINDOW_MS) {
                 return;
             }
-            if (mLastLogTime.size() > MAX_THROTTLE_CACHE_ENTRIES) {
-                pruneExpiredTimestampsLocked(mLastLogTime, nowElapsed, LOG_DEDUP_WINDOW_MS);
-            }
             mLastLogTime.put(dedupKey, nowElapsed);
+            pruneTransientMapsLocked(nowElapsed);
 
             ArrayDeque<AccessLogEntry> deque = mLogs.get(userId);
             if (deque == null) {
@@ -1200,10 +1232,8 @@ public class ClipboardAccessController extends SystemService {
             if (last != null && (nowElapsed - last) < TOAST_THROTTLE_MS) {
                 return;
             }
-            if (mLastToastTime.size() > MAX_THROTTLE_CACHE_ENTRIES) {
-                pruneExpiredTimestampsLocked(mLastToastTime, nowElapsed, TOAST_THROTTLE_MS);
-            }
             mLastToastTime.put(key, nowElapsed);
+            pruneTransientMapsLocked(nowElapsed);
         }
 
         mHandler.post(() -> {

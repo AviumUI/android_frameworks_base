@@ -113,6 +113,23 @@ import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteDebug;
 import android.database.sqlite.SQLiteDebug.DbStats;
 import android.graphics.Bitmap;
+import android.graphics.Rect;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.DrawableWrapper;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.NinePatchDrawable;
+import android.graphics.drawable.PaintDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.ShapeDrawable;
+import android.graphics.drawable.VectorDrawable;
+import android.view.ViewGroup;
+import android.widget.ImageView;
+import android.widget.TextView;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import android.graphics.Canvas;
 import android.graphics.HardwareRenderer;
 import android.graphics.Typeface;
@@ -2208,6 +2225,14 @@ public final class ActivityThread extends ClientTransactionHandler
         }
 
         @Override
+        public void scheduleCaptureViewImages(IBinder activityToken, int requestId) {
+            SomeArgs args = SomeArgs.obtain();
+            args.arg1 = activityToken;
+            args.argi1 = requestId;
+            sendMessage(H.CAPTURE_VIEW_IMAGES, args);
+        }
+
+        @Override
         public void setCoreSettings(Bundle coreSettings) {
             sendMessage(H.SET_CORE_SETTINGS, coreSettings);
         }
@@ -2610,6 +2635,7 @@ public final class ActivityThread extends ClientTransactionHandler
 
         public static final int TIMEOUT_SERVICE_FOR_TYPE = 172;
         public static final int REQUEST_HANDOFF_ACTIVITY_DATA = 173;
+        public static final int CAPTURE_VIEW_IMAGES = 174;
 
         String codeToString(int code) {
             if (DEBUG_MESSAGES) {
@@ -2666,6 +2692,7 @@ public final class ActivityThread extends ClientTransactionHandler
                     case PING: return "PING";
                     case TIMEOUT_SERVICE_FOR_TYPE: return "TIMEOUT_SERVICE_FOR_TYPE";
                     case REQUEST_HANDOFF_ACTIVITY_DATA: return "REQUEST_HANDOFF_ACTIVITY_DATA";
+                    case CAPTURE_VIEW_IMAGES: return "CAPTURE_VIEW_IMAGES";
                 }
             }
             return Integer.toString(code);
@@ -2993,6 +3020,15 @@ public final class ActivityThread extends ClientTransactionHandler
                     handleHandoffActivityDataRequest((RequestHandoffActivityData)msg.obj);
                     Trace.traceEnd(Trace.TRACE_TAG_ACTIVITY_MANAGER);
                     break;
+                case CAPTURE_VIEW_IMAGES: {
+                    SomeArgs captureArgs = (SomeArgs) msg.obj;
+                    try {
+                        handleCaptureViewImages((IBinder) captureArgs.arg1, captureArgs.argi1);
+                    } finally {
+                        captureArgs.recycle();
+                    }
+                    break;
+                }
             }
             long messageElapsedTimeMs = SystemClock.uptimeMillis() - messageStartUptimeMs;
             Object obj = msg.obj;
@@ -9388,4 +9424,268 @@ public final class ActivityThread extends ClientTransactionHandler
     // ------------------ Regular JNI ------------------------
     private native void nPurgePendingResources();
     private native void nInitZygoteChildHeapProfiling();
+
+    private static final int CAPTURE_MIN_IMAGE_DIM_PX = 100;
+    private static final int CAPTURE_MAX_IMAGE_DIM_PX = 1600;
+    private static final int CAPTURE_MAX_IMAGES = 24;
+    private static final int CAPTURE_MAX_TRAVERSED_VIEWS = 2000;
+    private static final int CAPTURE_MAX_DRAWABLE_DEPTH = 6;
+
+    private static final class ViewImageCaptureState {
+        final ArrayList<Bitmap> bitmaps = new ArrayList<>();
+        final Set<Bitmap> seenSourceBitmaps = Collections.newSetFromMap(new IdentityHashMap<>());
+        final HashSet<Long> seenFingerprints = new HashSet<>();
+        int visitedViews = 0;
+    }
+
+    private void handleCaptureViewImages(IBinder token, int requestId) {
+        final ViewImageCaptureState state = new ViewImageCaptureState();
+        try {
+            final ActivityClientRecord r = mActivities.get(token);
+            if (r != null && r.activity != null && !r.activity.isDestroyed()) {
+                final Window window = r.activity.getWindow();
+                final View decorView = (window != null) ? window.getDecorView() : null;
+                if (decorView != null) {
+                    extractViewImages(decorView, state);
+                }
+            }
+        } catch (Throwable t) {
+            Slog.w(TAG, "Failed capturing view images for request " + requestId, t);
+        }
+
+        try {
+            final android.view.IWindowManager wms = WindowManagerGlobal.getWindowManagerService();
+            if (wms != null) {
+                wms.reportCapturedImages(requestId, state.bitmaps);
+            }
+        } catch (RemoteException e) {
+            Slog.w(TAG, "Failed reporting captured view images for request " + requestId, e);
+        } finally {
+            for (int i = 0; i < state.bitmaps.size(); i++) {
+                final Bitmap bmp = state.bitmaps.get(i);
+                if (bmp != null && !bmp.isRecycled()) {
+                    bmp.recycle();
+                }
+            }
+            state.bitmaps.clear();
+        }
+    }
+
+    private static void extractViewImages(View view, ViewImageCaptureState state) {
+        if (view == null
+                || state.bitmaps.size() >= CAPTURE_MAX_IMAGES
+                || state.visitedViews >= CAPTURE_MAX_TRAVERSED_VIEWS) {
+            return;
+        }
+        if (view.getVisibility() != View.VISIBLE || view.getAlpha() <= 0f) {
+            return;
+        }
+        state.visitedViews++;
+
+        if (view instanceof ImageView) {
+            final Drawable d = ((ImageView) view).getDrawable();
+            collectFromDrawable(view, d, /* allowRasterizeFallback= */ true, state, 0);
+        }
+
+        if (view instanceof TextView) {
+            final TextView tv = (TextView) view;
+            for (Drawable d : tv.getCompoundDrawablesRelative()) {
+                collectFromDrawable(view, d, /* allowRasterizeFallback= */ false, state, 0);
+            }
+            for (Drawable d : tv.getCompoundDrawables()) {
+                collectFromDrawable(view, d, /* allowRasterizeFallback= */ false, state, 0);
+            }
+        }
+
+        // Only collect explicit bitmap drawables from background/foreground to avoid capturing
+        // solid-color, ripple, or rounded-rectangle layout containers.
+        collectFromDrawable(view, view.getBackground(), /* allowRasterizeFallback= */ false,
+                state, 0);
+        collectFromDrawable(view, view.getForeground(), /* allowRasterizeFallback= */ false,
+                state, 0);
+
+        if (view instanceof ViewGroup) {
+            final ViewGroup group = (ViewGroup) view;
+            final int count = group.getChildCount();
+            for (int i = 0; i < count && state.bitmaps.size() < CAPTURE_MAX_IMAGES
+                    && state.visitedViews < CAPTURE_MAX_TRAVERSED_VIEWS; i++) {
+                extractViewImages(group.getChildAt(i), state);
+            }
+        }
+    }
+
+    private static void collectFromDrawable(View view, Drawable drawable,
+            boolean allowRasterizeFallback, ViewImageCaptureState state, int depth) {
+        if (drawable == null || depth > CAPTURE_MAX_DRAWABLE_DEPTH
+                || state.bitmaps.size() >= CAPTURE_MAX_IMAGES) {
+            return;
+        }
+
+        final Drawable current = drawable.getCurrent();
+        if (current != null && current != drawable) {
+            collectFromDrawable(view, current, allowRasterizeFallback, state, depth + 1);
+            return;
+        }
+
+        if (drawable instanceof BitmapDrawable) {
+            final Bitmap src = ((BitmapDrawable) drawable).getBitmap();
+            if (src != null && !src.isRecycled()) {
+                addCapturedBitmap(src, state);
+            }
+            return;
+        }
+
+        if (drawable instanceof DrawableWrapper) {
+            collectFromDrawable(view, ((DrawableWrapper) drawable).getDrawable(),
+                    allowRasterizeFallback, state, depth + 1);
+            return;
+        }
+
+        if (drawable instanceof LayerDrawable) {
+            final LayerDrawable layers = (LayerDrawable) drawable;
+            final int before = state.bitmaps.size();
+            for (int i = layers.getNumberOfLayers() - 1; i >= 0
+                    && state.bitmaps.size() < CAPTURE_MAX_IMAGES; i--) {
+                collectFromDrawable(view, layers.getDrawable(i),
+                        /* allowRasterizeFallback= */ false, state, depth + 1);
+            }
+            if (state.bitmaps.size() > before || !allowRasterizeFallback) {
+                return;
+            }
+        }
+
+        if (!allowRasterizeFallback || isDecorativeNonImageDrawable(drawable)) {
+            return;
+        }
+
+        final int width = view.getWidth();
+        final int height = view.getHeight();
+        if (width < CAPTURE_MIN_IMAGE_DIM_PX || height < CAPTURE_MIN_IMAGE_DIM_PX) {
+            return;
+        }
+
+        final float scale = Math.min(1f,
+                (float) CAPTURE_MAX_IMAGE_DIM_PX / Math.max(width, height));
+        final int targetW = Math.max(1, Math.round(width * scale));
+        final int targetH = Math.max(1, Math.round(height * scale));
+
+        Bitmap rendered = null;
+        final Rect savedBounds = drawable.copyBounds();
+        try {
+            rendered = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888);
+            final Canvas canvas = new Canvas(rendered);
+            drawable.setBounds(0, 0, targetW, targetH);
+            drawable.draw(canvas);
+            addCapturedBitmap(rendered, state);
+        } catch (Throwable ignored) {
+            // Never allow view image rendering to destabilize the target app.
+        } finally {
+            drawable.setBounds(savedBounds);
+            if (rendered != null && !rendered.isRecycled()) {
+                rendered.recycle();
+            }
+        }
+    }
+
+    private static boolean isDecorativeNonImageDrawable(Drawable drawable) {
+        return drawable instanceof ColorDrawable
+                || drawable instanceof GradientDrawable
+                || drawable instanceof RippleDrawable
+                || drawable instanceof ShapeDrawable
+                || drawable instanceof PaintDrawable
+                || drawable instanceof NinePatchDrawable
+                || drawable instanceof VectorDrawable;
+    }
+
+    private static void addCapturedBitmap(Bitmap src, ViewImageCaptureState state) {
+        if (src == null || src.isRecycled() || state.bitmaps.size() >= CAPTURE_MAX_IMAGES) {
+            return;
+        }
+        final int srcW = src.getWidth();
+        final int srcH = src.getHeight();
+        if (srcW < CAPTURE_MIN_IMAGE_DIM_PX || srcH < CAPTURE_MIN_IMAGE_DIM_PX) {
+            return;
+        }
+        if (!state.seenSourceBitmaps.add(src)) {
+            return;
+        }
+
+        Bitmap software = null;
+        Bitmap scaled = null;
+        try {
+            if (src.getConfig() == Bitmap.Config.HARDWARE
+                    || src.getConfig() != Bitmap.Config.ARGB_8888) {
+                software = src.copy(Bitmap.Config.ARGB_8888, false);
+                if (software == null) {
+                    return;
+                }
+            } else {
+                software = src;
+            }
+
+            final int w = software.getWidth();
+            final int h = software.getHeight();
+            Bitmap candidate = software;
+            if (w > CAPTURE_MAX_IMAGE_DIM_PX || h > CAPTURE_MAX_IMAGE_DIM_PX) {
+                final float scale = (float) CAPTURE_MAX_IMAGE_DIM_PX / Math.max(w, h);
+                final int targetW = Math.max(1, Math.round(w * scale));
+                final int targetH = Math.max(1, Math.round(h * scale));
+                scaled = Bitmap.createScaledBitmap(software, targetW, targetH, true);
+                candidate = scaled;
+            }
+
+            final long fingerprint = computeBitmapFingerprint(candidate);
+            if (!state.seenFingerprints.add(fingerprint)) {
+                return;
+            }
+
+            final Bitmap shared = candidate.asShared();
+            // Always store an independent ashmem copy so recycling state.bitmaps after Binder
+            // transfer never recycles a live Bitmap owned by the target application.
+            Bitmap toSend = shared;
+            if (toSend == src) {
+                final Bitmap copy = candidate.copy(Bitmap.Config.ARGB_8888, false);
+                if (copy != null) {
+                    toSend = copy.asShared();
+                    if (toSend != copy && !copy.isRecycled()) {
+                        copy.recycle();
+                    }
+                } else {
+                    toSend = null;
+                }
+            }
+            if (toSend != null && !toSend.isRecycled()) {
+                state.bitmaps.add(toSend);
+            }
+        } catch (Throwable ignored) {
+            // Skip unreadable/OOM bitmaps gracefully without crashing the foreground app.
+        } finally {
+            if (scaled != null && scaled != src && !state.bitmaps.contains(scaled)
+                    && !scaled.isRecycled()) {
+                scaled.recycle();
+            }
+            if (software != null && software != src && software != scaled
+                    && !state.bitmaps.contains(software) && !software.isRecycled()) {
+                software.recycle();
+            }
+        }
+    }
+
+    private static long computeBitmapFingerprint(Bitmap bitmap) {
+        final int w = bitmap.getWidth();
+        final int h = bitmap.getHeight();
+        long hash = 1125899906842597L;
+        hash = 31 * hash + w;
+        hash = 31 * hash + h;
+        final int[] xs = {w / 4, w / 2, (3 * w) / 4};
+        final int[] ys = {h / 4, h / 2, (3 * h) / 4};
+        for (int y : ys) {
+            final int cy = Math.min(h - 1, Math.max(0, y));
+            for (int x : xs) {
+                final int cx = Math.min(w - 1, Math.max(0, x));
+                hash = 31 * hash + bitmap.getPixel(cx, cy);
+            }
+        }
+        return hash;
+    }
 }

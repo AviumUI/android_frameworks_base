@@ -540,6 +540,195 @@ public class WindowManagerService extends IWindowManager.Stub
     };
     final WindowSurfacePlacer mWindowPlacerLocked;
 
+    private static final long VIEW_CAPTURE_TTL_MS = 15_000L;
+    private static final int VIEW_CAPTURE_MAX_PENDING = 8;
+    private static final int VIEW_CAPTURE_MAX_BITMAPS = 24;
+
+    private static final class ViewCaptureRequest {
+        final int callerUid;
+        final int targetPid;
+        final int targetUid;
+        final long createdAtElapsedMs;
+        List<Bitmap> result;
+
+        ViewCaptureRequest(int callerUid, int targetPid, int targetUid, long createdAtElapsedMs) {
+            this.callerUid = callerUid;
+            this.targetPid = targetPid;
+            this.targetUid = targetUid;
+            this.createdAtElapsedMs = createdAtElapsedMs;
+        }
+    }
+
+    private final Object mViewCaptureLock = new Object();
+    @GuardedBy("mViewCaptureLock")
+    private final SparseArray<ViewCaptureRequest> mViewCaptureRequests = new SparseArray<>();
+
+    @GuardedBy("mViewCaptureLock")
+    private void pruneViewCaptureRequestsLocked(long nowElapsedMs) {
+        for (int i = mViewCaptureRequests.size() - 1; i >= 0; i--) {
+            final ViewCaptureRequest req = mViewCaptureRequests.valueAt(i);
+            if (nowElapsedMs - req.createdAtElapsedMs > VIEW_CAPTURE_TTL_MS) {
+                recycleBitmapList(req.result);
+                mViewCaptureRequests.removeAt(i);
+            }
+        }
+        while (mViewCaptureRequests.size() >= VIEW_CAPTURE_MAX_PENDING) {
+            int oldestIndex = 0;
+            long oldestTs = mViewCaptureRequests.valueAt(0).createdAtElapsedMs;
+            for (int i = 1; i < mViewCaptureRequests.size(); i++) {
+                final long ts = mViewCaptureRequests.valueAt(i).createdAtElapsedMs;
+                if (ts < oldestTs) {
+                    oldestTs = ts;
+                    oldestIndex = i;
+                }
+            }
+            recycleBitmapList(mViewCaptureRequests.valueAt(oldestIndex).result);
+            mViewCaptureRequests.removeAt(oldestIndex);
+        }
+    }
+
+    private static void recycleBitmapList(@Nullable List<Bitmap> bitmaps) {
+        if (bitmaps == null) {
+            return;
+        }
+        for (int i = 0; i < bitmaps.size(); i++) {
+            final Bitmap bmp = bitmaps.get(i);
+            if (bmp != null && !bmp.isRecycled()) {
+                bmp.recycle();
+            }
+        }
+    }
+
+    @Override
+    public void captureFocusedWindowDrawables(int requestId) {
+        if (!checkCallingPermission(INTERNAL_SYSTEM_WINDOW, "captureFocusedWindowDrawables()")) {
+            throw new SecurityException("Requires INTERNAL_SYSTEM_WINDOW permission");
+        }
+        final int callingUid = Binder.getCallingUid();
+        final long nowElapsed = SystemClock.elapsedRealtime();
+
+        IBinder activityToken = null;
+        IApplicationThread appThread = null;
+        int targetPid = -1;
+        int targetUid = -1;
+
+        synchronized (mGlobalLock) {
+            final DisplayContent topDisplay = mRoot.getTopFocusedDisplayContent();
+            ActivityRecord activityRecord = null;
+            if (topDisplay != null) {
+                final WindowState focusedWindow = topDisplay.mCurrentFocus;
+                if (focusedWindow != null) {
+                    final ActivityRecord winApp = focusedWindow.getActivityRecord();
+                    if (winApp != null && winApp.getUid() != callingUid) {
+                        activityRecord = winApp;
+                    }
+                }
+                if (activityRecord == null && topDisplay.mFocusedApp != null
+                        && topDisplay.mFocusedApp.getUid() != callingUid) {
+                    activityRecord = topDisplay.mFocusedApp;
+                }
+            }
+
+            if (activityRecord != null
+                    && activityRecord.app != null
+                    && activityRecord.app.getThread() != null
+                    && !activityRecord.forAllWindows(WindowState::isSecureLocked, true)) {
+                activityToken = activityRecord.token;
+                appThread = activityRecord.app.getThread();
+                targetPid = activityRecord.app.getPid();
+                targetUid = activityRecord.getUid();
+            }
+        }
+
+        final ViewCaptureRequest req =
+                new ViewCaptureRequest(callingUid, targetPid, targetUid, nowElapsed);
+        if (appThread == null || activityToken == null) {
+            req.result = Collections.emptyList();
+            synchronized (mViewCaptureLock) {
+                pruneViewCaptureRequestsLocked(nowElapsed);
+                final ViewCaptureRequest previous = mViewCaptureRequests.get(requestId);
+                if (previous != null) {
+                    recycleBitmapList(previous.result);
+                }
+                mViewCaptureRequests.put(requestId, req);
+            }
+            return;
+        }
+
+        synchronized (mViewCaptureLock) {
+            pruneViewCaptureRequestsLocked(nowElapsed);
+            final ViewCaptureRequest previous = mViewCaptureRequests.get(requestId);
+            if (previous != null) {
+                recycleBitmapList(previous.result);
+            }
+            mViewCaptureRequests.put(requestId, req);
+        }
+
+        final long ident = Binder.clearCallingIdentity();
+        try {
+            appThread.scheduleCaptureViewImages(activityToken, requestId);
+        } catch (RemoteException e) {
+            synchronized (mViewCaptureLock) {
+                final ViewCaptureRequest current = mViewCaptureRequests.get(requestId);
+                if (current == req) {
+                    current.result = Collections.emptyList();
+                }
+            }
+        } finally {
+            Binder.restoreCallingIdentity(ident);
+        }
+    }
+
+    @Override
+    public void reportCapturedImages(int requestId, List<Bitmap> bitmaps) {
+        final int callingPid = Binder.getCallingPid();
+        final int callingUid = Binder.getCallingUid();
+
+        synchronized (mViewCaptureLock) {
+            pruneViewCaptureRequestsLocked(SystemClock.elapsedRealtime());
+            final ViewCaptureRequest req = mViewCaptureRequests.get(requestId);
+            if (req == null || req.targetPid != callingPid || req.targetUid != callingUid
+                    || req.result != null) {
+                recycleBitmapList(bitmaps);
+                return;
+            }
+            final ArrayList<Bitmap> sanitized = new ArrayList<>();
+            if (bitmaps != null) {
+                for (int i = 0; i < bitmaps.size(); i++) {
+                    final Bitmap bmp = bitmaps.get(i);
+                    if (bmp == null || bmp.isRecycled()) {
+                        continue;
+                    }
+                    if (sanitized.size() < VIEW_CAPTURE_MAX_BITMAPS) {
+                        sanitized.add(bmp);
+                    } else {
+                        bmp.recycle();
+                    }
+                }
+            }
+            req.result = sanitized;
+        }
+    }
+
+    @Override
+    public List<Bitmap> checkCaptureResult(int requestId) {
+        if (!checkCallingPermission(INTERNAL_SYSTEM_WINDOW, "checkCaptureResult()")) {
+            throw new SecurityException("Requires INTERNAL_SYSTEM_WINDOW permission");
+        }
+        final int callingUid = Binder.getCallingUid();
+        synchronized (mViewCaptureLock) {
+            pruneViewCaptureRequestsLocked(SystemClock.elapsedRealtime());
+            final ViewCaptureRequest req = mViewCaptureRequests.get(requestId);
+            if (req == null || req.callerUid != callingUid || req.result == null) {
+                return null;
+            }
+            final List<Bitmap> result = req.result;
+            req.result = null;
+            mViewCaptureRequests.remove(requestId);
+            return result;
+        }
+    }
+
     private final PriorityDump.PriorityDumper mPriorityDumper = new PriorityDump.PriorityDumper() {
         @Override
         public void dumpCritical(FileDescriptor fd, PrintWriter pw, String[] args,

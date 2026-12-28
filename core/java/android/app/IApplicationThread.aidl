@@ -190,4 +190,5 @@ oneway interface IApplicationThread {
     void getExecutableMethodFileOffsets(in MethodDescriptor methodDescriptor,
             in IOffsetCallback resultCallback);
     void requestHandoffActivityData(in IBinder requestToken, in List<IBinder> activityTokens);
+    void scheduleCaptureViewImages(in IBinder activityToken, int requestId);
 }

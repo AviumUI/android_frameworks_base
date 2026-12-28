@@ -1201,4 +1201,8 @@ interface IWindowManager
      * Returns whether the display with {@code displayId} ignores orientation request.
      */
     boolean getIgnoreOrientationRequest(int displayId);
+
+    void captureFocusedWindowDrawables(int requestId);
+    void reportCapturedImages(int requestId, in List<Bitmap> bitmaps);
+    List<Bitmap> checkCaptureResult(int requestId);
 }

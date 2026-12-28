@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.SystemClock
 import android.os.UserHandle
 import android.provider.Settings
+import android.util.LruCache
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.res.R
@@ -85,7 +86,7 @@ constructor(
         val unmute: Boolean,
     )
 
-    private val metadataCache = ConcurrentHashMap<String, AppMetadata>()
+    private val metadataCache = LruCache<String, AppMetadata>(MAX_METADATA_CACHE_ENTRIES)
     private val lastUserEditMs = ConcurrentHashMap<String, Long>()
     private val pendingVolumeUpdates = ConcurrentHashMap<String, PendingVolumeUpdate>()
     private val volumeUpdateTrigger = Channel<Unit>(Channel.CONFLATED)
@@ -225,6 +226,8 @@ constructor(
             } finally {
                 cr.unregisterContentObserver(observer)
                 audioManager.unregisterAudioPlaybackCallback(playbackCallback)
+                metadataCache.evictAll()
+                lastUserEditMs.clear()
             }
         }
 
@@ -517,7 +520,7 @@ constructor(
     private fun resolveMetadata(packageName: String): AppMetadata {
         val currentUserId = userTracker.userId
         val cacheKey = "$currentUserId:$packageName"
-        metadataCache[cacheKey]?.let { return it }
+        metadataCache.get(cacheKey)?.let { return it }
 
         val candidateUsers = LinkedHashSet<Int>()
         candidateUsers.add(currentUserId)
@@ -532,7 +535,7 @@ constructor(
                 val label = packageManager.getApplicationLabel(appInfo).toString()
                 val icon = packageManager.getApplicationIcon(appInfo)
                 val meta = AppMetadata(label = label, icon = icon)
-                metadataCache[cacheKey] = meta
+                metadataCache.put(cacheKey, meta)
                 return meta
             } catch (_: PackageManager.NameNotFoundException) {
                 // Fall through to check other profiles / user 0.
@@ -544,7 +547,7 @@ constructor(
                 label = packageName,
                 icon = context.getDrawable(R.drawable.ic_app_volume),
             )
-        metadataCache[cacheKey] = fallback
+        metadataCache.put(cacheKey, fallback)
         return fallback
     }
 
@@ -570,5 +573,6 @@ constructor(
     companion object {
         private const val APP_VOLUME_UI_STYLE_EXPANDED = 1
         private const val USER_EDIT_GRACE_MS = 400L
+        private const val MAX_METADATA_CACHE_ENTRIES = 64
     }
 }

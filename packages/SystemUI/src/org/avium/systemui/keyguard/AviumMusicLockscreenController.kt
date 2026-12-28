@@ -145,6 +145,9 @@ class AviumMusicLockscreenController @Inject constructor(
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (!isDragging) {
+                    velocityTracker?.recycle()
+                    velocityTracker = null
+                    activePointerId = MotionEvent.INVALID_POINTER_ID
                     return@OnTouchListener false
                 }
 
@@ -335,6 +338,17 @@ class AviumMusicLockscreenController @Inject constructor(
 
     fun onHidden() {
         albumArtAnimator?.cancel()
+        view.animate().cancel()
+        vinylContainer.animate().cancel()
+        velocityTracker?.recycle()
+        velocityTracker = null
+        activePointerId = MotionEvent.INVALID_POINTER_ID
+        isDragging = false
+        isVerticalDrag = false
+        if (lastAppliedBlurRadius != 0f) {
+            lastAppliedBlurRadius = 0f
+            view.setRenderEffect(null)
+        }
     }
 
     fun onDozingChanged(isDozing: Boolean) {

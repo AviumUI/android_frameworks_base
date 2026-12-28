@@ -21,8 +21,18 @@ import android.os.SystemProperties
 
 object DepthWallpaperSwitch {
     private const val PROP = "persist.avium.depthwallpaper"
+
+    @Volatile
+    private var cachedPropEnabled: Boolean = SystemProperties.getBoolean(PROP, false)
+
+    init {
+        SystemProperties.addChangeCallback {
+            cachedPropEnabled = SystemProperties.getBoolean(PROP, false)
+        }
+    }
+
     fun isEnabled(context: Context): Boolean {
-        return org.avium.systemui.lockscreen.util.CustomLockscreenSettings.isEnabled() &&
-            SystemProperties.getBoolean(PROP, false)
+        return cachedPropEnabled &&
+            org.avium.systemui.lockscreen.util.CustomLockscreenSettings.isEnabled()
     }
 }

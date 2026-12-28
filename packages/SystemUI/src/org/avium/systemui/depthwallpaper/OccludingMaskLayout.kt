@@ -70,8 +70,10 @@ constructor(context: Context, attrs: AttributeSet? = null) :
     private var mStatusBarStateController: StatusBarStateController? = null
     private val depthFilesListener: () -> Unit = {
         post {
-            lastMaskMTime = 0L
-            requestReloadMask()
+            if (isAttachedToWindow) {
+                lastMaskMTime = 0L
+                requestReloadMask()
+            }
         }
     }
 
@@ -268,12 +270,21 @@ constructor(context: Context, attrs: AttributeSet? = null) :
         // Only remove the clock pixels behind the foreground. The real wallpaper and
         // system controls already render below/above this view in the native hierarchy.
         // Repainting them here duplicates their transforms during shade/unlock animations.
-        val layer = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
+        // Avoid a redundant full-screen offscreen FBO when LAYER_TYPE_HARDWARE is already active.
+        val needsSaveLayer = layerType != View.LAYER_TYPE_HARDWARE
+        val layer =
+            if (needsSaveLayer) {
+                canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
+            } else {
+                -1
+            }
         super.dispatchDraw(canvas)
         paint.alpha = ((1f - mDozeAmount) * 255).toInt().coerceIn(0, 255)
         paint.xfermode = dstOutXfermode
         canvas.drawBitmap(mask, drawMatrix, paint)
         paint.xfermode = null
-        canvas.restoreToCount(layer)
+        if (needsSaveLayer) {
+            canvas.restoreToCount(layer)
+        }
     }
 }

@@ -1910,8 +1910,10 @@ void NativeInputManager::interceptMotionBeforeQueueingExt(const MotionEvent& mot
 
     const jint wmActions = env->CallIntMethod(mServiceObj,
             gServiceClassInfo.interceptMotionBeforeQueueing, motionEventObj.get());
+    const bool hadException =
+            checkAndClearExceptionFromCallback(env, "interceptMotionBeforeQueueingExt");
     android_view_MotionEvent_recycle(env, motionEventObj.get());
-    if (checkAndClearExceptionFromCallback(env, "interceptMotionBeforeQueueing")) {
+    if (hadException) {
         return;
     }
 

@@ -443,9 +443,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
     private static final float TRIGGER_MIN_DISTANCE_DP = 30.0f; 
     private static final float TRIGGER_MAX_ANGLE_RAD = (float) Math.toRadians(80.0); 
 
-    private volatile boolean mIsTrackingSystemGesture = false;
     private volatile boolean mIsTrackingSideGesture = false;
     private volatile boolean mGestureTriggered = false;
+    private volatile boolean mDisplayChangedDuringGesture = false;
     private final PointF mGestureStartPoint = new PointF();
     private volatile int mDisplayWidth;
     private volatile int mDisplayHeight;
@@ -6759,21 +6759,36 @@ public class PhoneWindowManager implements WindowManagerPolicy {
 
     //Ext add
     @Override
-    public void notifySystemGestureState(boolean down) {
-        if(AVIUM_DEBUG){
-            Slog.d("AviumGesture", "notifySystemGestureState called with: " + down);
-        }
-        mIsTrackingSystemGesture = down;
-        if (!down) {
-            mGestureTriggered = false;
-        }
-    }
-
-    @Override
     public int interceptMotionBeforeQueueing(MotionEvent event) {
-        boolean isPopupViewEnable = SystemProperties.getBoolean("persist.avium.popup_gesture", false);
-        if(!isPopupViewEnable){
+        if (event.getDisplayId() != Display.DEFAULT_DISPLAY) {
             return SYSTEM_GESTURE_NONE;
+        }
+        final boolean isPopupViewEnable =
+                SystemProperties.getBoolean("persist.avium.popup_gesture", false);
+        if (!isPopupViewEnable) {
+            mDisplayChangedDuringGesture = false;
+            if (mGestureTriggered) {
+                mGestureTriggered = false;
+                mIsTrackingSideGesture = false;
+                return SYSTEM_GESTURE_RESET;
+            }
+            if (mIsTrackingSideGesture) {
+                mIsTrackingSideGesture = false;
+                return SYSTEM_GESTURE_CANCELED;
+            }
+            return SYSTEM_GESTURE_NONE;
+        }
+        if (mDisplayChangedDuringGesture) {
+            mDisplayChangedDuringGesture = false;
+            if (mGestureTriggered) {
+                mGestureTriggered = false;
+                mIsTrackingSideGesture = false;
+                return SYSTEM_GESTURE_RESET;
+            }
+            if (mIsTrackingSideGesture) {
+                mIsTrackingSideGesture = false;
+                return SYSTEM_GESTURE_CANCELED;
+            }
         }
         final int action = event.getActionMasked();
         final float x = event.getRawX();
@@ -6782,49 +6797,63 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         switch (action) {
             case MotionEvent.ACTION_DOWN:
                 mGestureTriggered = false;
+                mIsTrackingSideGesture = false;
+                mDisplayChangedDuringGesture = false;
                 boolean inGestureArea = y > (mDisplayHeight - mGestureAreaHeightPx) &&
-                                        (x < mGestureAreaWidthPx || x > (mDisplayWidth - mGestureAreaWidthPx));
+                        (x < mGestureAreaWidthPx || x > (mDisplayWidth - mGestureAreaWidthPx));
                 if (inGestureArea) {
                     mIsTrackingSideGesture = true;
                     mGestureStartPoint.set(x, y);
-                    if(AVIUM_DEBUG){
-                        Slog.d("AviumGesture", "interceptMotionBeforeQueueing ACTION_DOWN inGestureArea: " + inGestureArea);
+                    if (AVIUM_DEBUG) {
+                        Slog.d("AviumGesture",
+                                "interceptMotionBeforeQueueing ACTION_DOWN inGestureArea: "
+                                        + inGestureArea);
                     }
                     return SYSTEM_GESTURE_DOWN;
                 }
                 break;
 
+            case MotionEvent.ACTION_POINTER_DOWN:
+                if (mIsTrackingSideGesture && !mGestureTriggered) {
+                    mIsTrackingSideGesture = false;
+                    return SYSTEM_GESTURE_CANCELED;
+                }
+                break;
+
             case MotionEvent.ACTION_MOVE:
-                if (mIsTrackingSideGesture || mGestureTriggered) {
+                if (mGestureTriggered) {
+                    sendTouchCoordinatesToApp(x, y, false);
+                    return SYSTEM_GESTURE_MOVE_TRIGGERED;
+                }
+                if (mIsTrackingSideGesture) {
                     final float dx = x - mGestureStartPoint.x;
                     final float dy = y - mGestureStartPoint.y;
                     final float distance = (float) Math.hypot(dx, dy);
-                    if (!mGestureTriggered && distance > mMinGestureDistancePx) {
+                    if (distance > mMinGestureDistancePx) {
                         final float absDx = Math.abs(dx);
                         final float absDy = Math.abs(dy);
                         final float angle = (float) Math.atan2(absDy, absDx);
 
                         if (dy < 0 && angle < TRIGGER_MAX_ANGLE_RAD) {
-                            boolean isLeftSwipe = mGestureStartPoint.x < mGestureAreaWidthPx && dx > 0;
-                            boolean isRightSwipe = mGestureStartPoint.x > (mDisplayWidth - mGestureAreaWidthPx) && dx < 0;
+                            boolean isLeftSwipe =
+                                    mGestureStartPoint.x < mGestureAreaWidthPx && dx > 0;
+                            boolean isRightSwipe =
+                                    mGestureStartPoint.x > (mDisplayWidth - mGestureAreaWidthPx)
+                                            && dx < 0;
 
                             if (isLeftSwipe || isRightSwipe) {
-                                onSideGestureDetected(isRightSwipe, mGestureStartPoint.x, mGestureStartPoint.y); 
+                                onSideGestureDetected(
+                                        isRightSwipe, mGestureStartPoint.x, mGestureStartPoint.y);
                                 mGestureTriggered = true;
-                                mIsTrackingSideGesture = false; 
+                                mIsTrackingSideGesture = false;
+                                sendTouchCoordinatesToApp(x, y, false);
+                                return SYSTEM_GESTURE_MOVE_TRIGGERED;
                             }
                         }
-                        if (!mGestureTriggered) {
-                            mIsTrackingSideGesture = false;
-                            return SYSTEM_GESTURE_RESET;
-                        }
+                        mIsTrackingSideGesture = false;
+                        return SYSTEM_GESTURE_CANCELED;
                     }
-                    if (mGestureTriggered) {
-                        sendTouchCoordinatesToApp(x, y, false);
-                        return SYSTEM_GESTURE_MOVE;
-                    }
-                    
-                    return mGestureTriggered ? SYSTEM_GESTURE_MOVE : SYSTEM_GESTURE_RESET; 
+                    return SYSTEM_GESTURE_MOVE;
                 }
                 break;
 
@@ -6833,11 +6862,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                 if (mGestureTriggered) {
                     sendTouchCoordinatesToApp(x, y, true);
                     mGestureTriggered = false;
+                    mIsTrackingSideGesture = false;
                     return SYSTEM_GESTURE_RESET;
                 }
                 if (mIsTrackingSideGesture) {
                     mIsTrackingSideGesture = false;
-                    return SYSTEM_GESTURE_RESET;
+                    return SYSTEM_GESTURE_CANCELED;
                 }
                 break;
         }
@@ -6878,16 +6908,17 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         intent.putExtra("startX", startX);
         intent.putExtra("startY", startY);
         
-        PendingIntent pendingIntent;
-        pendingIntent = PendingIntent.getForegroundService(
-            mContext, 0, intent, 
-            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-        );
-        try {
-            pendingIntent.send();
-        } catch (Exception e) {
-            //do nothing
-        }
+        mHandler.post(() -> {
+            PendingIntent pendingIntent = PendingIntent.getForegroundService(
+                    mContext, 0, intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+            try {
+                pendingIntent.send();
+            } catch (Exception e) {
+                // do nothing
+            }
+        });
     }
 
     private final DisplayManager.DisplayListener mDisplayListener =
@@ -6902,8 +6933,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         public void onDisplayChanged(int displayId) {
             if (displayId == Display.DEFAULT_DISPLAY) {
                 updateGestureParams();
-                mIsTrackingSideGesture = false;
-                mGestureTriggered = false;
+                if (mIsTrackingSideGesture || mGestureTriggered) {
+                    mDisplayChangedDuringGesture = true;
+                }
             }
         }
     };

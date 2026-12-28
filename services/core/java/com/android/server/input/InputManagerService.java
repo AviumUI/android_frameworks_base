@@ -3341,7 +3341,6 @@ public class InputManagerService extends IInputManager.Stub
         void notifyConfigurationChanged();
 
         //Ext add
-        void notifySystemGestureState(boolean down); 
 
         int interceptMotionBeforeQueueing(MotionEvent event);
 
@@ -4241,12 +4240,6 @@ public class InputManagerService extends IInputManager.Stub
         default void notifyUserActivity() {}
         default void systemRunning() {}
         default void dump(PrintWriter pw) {}
-    }
-
-    //Ext add
-    @SuppressWarnings("unused")
-    private void notifySystemGestureState(boolean down) { 
-        mWindowManagerCallbacks.notifySystemGestureState(down);
     }
 
     // Native callback.

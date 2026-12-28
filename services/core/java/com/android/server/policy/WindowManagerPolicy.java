@@ -1271,7 +1271,6 @@ public interface WindowManagerPolicy extends WindowManagerPolicyConstants {
     boolean isGlobalKey(int keyCode);
 
     //Ext add
-    default void notifySystemGestureState(boolean down) {}
 
     default int interceptMotionBeforeQueueing(MotionEvent event) {
         return SYSTEM_GESTURE_NONE;

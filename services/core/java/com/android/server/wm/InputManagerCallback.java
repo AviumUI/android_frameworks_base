@@ -441,12 +441,6 @@ final class InputManagerCallback implements InputManagerService.WindowManagerCal
         }
     }
 
-    //Ext add
-    @Override
-    public void notifySystemGestureState(boolean down) {
-        mService.mPolicy.notifySystemGestureState(down);
-    }
-
     @Override
     public int interceptMotionBeforeQueueing(MotionEvent event) {
         return mService.mPolicy.interceptMotionBeforeQueueing(event);

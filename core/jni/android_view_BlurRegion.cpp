@@ -68,6 +68,17 @@ static void BlurRegion_nSetBlurRadius(jlong nativePtr, jfloat blurRadius) {
     reinterpret_cast<android::BlurRegionWrapper*>(nativePtr)->blurRadius = blurRadius;
 }
 
+static void BlurRegion_nSetMaterial(jlong nativePtr, jfloat vibrance, jfloat luminanceCurve,
+                                    jint mixColor1, jint mixMode1, jint mixColor2, jint mixMode2) {
+    auto* wrapper = reinterpret_cast<android::BlurRegionWrapper*>(nativePtr);
+    wrapper->vibrance = vibrance;
+    wrapper->luminanceCurve = luminanceCurve;
+    wrapper->mixColor1 = static_cast<uint32_t>(mixColor1);
+    wrapper->mixMode1 = static_cast<uint8_t>(mixMode1);
+    wrapper->mixColor2 = static_cast<uint32_t>(mixColor2);
+    wrapper->mixMode2 = static_cast<uint8_t>(mixMode2);
+}
+
 static jboolean BlurRegion_nEquals(jlong nativePtrA, jlong nativePtrB) {
     if (nativePtrA == nativePtrB) return JNI_TRUE;
     auto* a = reinterpret_cast<const android::BlurRegionWrapper*>(nativePtrA);
@@ -170,6 +181,7 @@ static const JNINativeMethod gBlurRegionMethods[] = {
         {"nSetAlpha", "(JF)V", (void*)BlurRegion_nSetAlpha},
         {"nGetBlurRadius", "(J)F", (void*)BlurRegion_nGetBlurRadius},
         {"nSetBlurRadius", "(JF)V", (void*)BlurRegion_nSetBlurRadius},
+        {"nSetMaterial", "(JFFIIII)V", (void*)BlurRegion_nSetMaterial},
         {"nEquals", "(JJ)Z", (void*)BlurRegion_nEquals},
         {"nHashCode", "(J)I", (void*)BlurRegion_nHashCode},
 };

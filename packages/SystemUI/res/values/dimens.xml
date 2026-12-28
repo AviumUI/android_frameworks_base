@@ -1317,7 +1317,7 @@
 
     <!--  Blur radius on status bar window and power menu  -->
     <dimen name="min_window_blur_radius">1px</dimen>
-    <dimen name="max_window_blur_radius">23px</dimen>
+    <dimen name="max_window_blur_radius">34dp</dimen>
 
     <!-- Blur radius of the Notification Shade content (notifications, footer, shelf) -->
     <dimen name="max_shade_content_blur_radius">@dimen/max_window_blur_radius</dimen>
@@ -2028,7 +2028,7 @@
 
     <!-- Dream overlay complications related dimensions -->
     <!-- The blur radius applied to the dream overlay when entering and exiting dreams -->
-    <dimen name="dream_overlay_anim_blur_radius">50dp</dimen>
+    <dimen name="dream_overlay_anim_blur_radius">34dp</dimen>
     <dimen name="dream_overlay_bottom_affordance_height">64dp</dimen>
     <dimen name="dream_overlay_bottom_affordance_width">64dp</dimen>
     <dimen name="dream_overlay_bottom_affordance_radius">32dp</dimen>

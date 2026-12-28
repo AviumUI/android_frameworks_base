@@ -22,6 +22,7 @@ import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.RenderEffect
 import android.graphics.Shader
+import org.avium.motion.blur.AviumBlurFocusCurve
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.PlaybackState
@@ -122,8 +123,10 @@ class AviumMusicLockscreenController @Inject constructor(
                         
                         val progress = (abs(dy) / (v.height * 0.5f)).coerceIn(0f, 1f)
                         val scale = 1f - progress * 0.1f
-                        val rawBlur = if (dy < 0) progress * 50f else 0f
-                        val quantizedBlur = if (rawBlur < 1f) 0f else (kotlin.math.round(rawBlur / 2f) * 2f)
+                        val maxBlurPx = 34f * v.resources.displayMetrics.density
+                        val rawBlur = if (dy < 0) progress * maxBlurPx else 0f
+                        val focusedBlur = AviumBlurFocusCurve.mapContentFocusBlur(rawBlur, maxBlurPx)
+                        val quantizedBlur = if (focusedBlur < 0.5f) 0f else (kotlin.math.round(focusedBlur * 2f) / 2f)
 
                         view.scaleX = scale
                         view.scaleY = scale

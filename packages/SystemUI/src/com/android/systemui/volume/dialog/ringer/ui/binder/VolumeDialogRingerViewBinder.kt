@@ -42,6 +42,7 @@ import com.android.app.tracing.coroutines.launchInTraced
 import com.android.app.tracing.coroutines.launchTraced
 import com.android.internal.R as internalR
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable
+import org.avium.motion.blur.AviumBlurMaterialPresets
 import com.android.systemui.common.shared.colors.BlurPanelColors.panelWithSE0
 import com.android.systemui.res.R
 import com.android.systemui.volume.dialog.dagger.scope.VolumeDialogScope
@@ -594,6 +595,12 @@ constructor(
                         context.resources.getDimensionPixelSize(
                             R.dimen.volume_dialog_background_surface_blur_radius
                         )
+                    )
+                    AviumBlurMaterialPresets.applyToDrawable(
+                        this,
+                        AviumBlurMaterialPresets.isNightMode(context.resources),
+                        1f,
+                        AviumBlurMaterialPresets.Style.PANEL,
                     )
                     setXfermode(null)
                     setVisible(false, false)

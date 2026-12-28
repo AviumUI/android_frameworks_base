@@ -107,6 +107,7 @@ import com.android.systemui.headline.shared.StatusBarHeadline;
 import com.android.systemui.notifications.intelligence.rules.shared.NmContextualDisplayLaunch;
 import com.android.systemui.notifications.ui.YSpace;
 import com.android.systemui.qs.panels.ui.compose.AviumNotificationPolicy;
+import com.android.systemui.qs.panels.ui.compose.AviumEdgeFadeRenderPlan;
 import com.android.systemui.qs.panels.ui.compose.AviumNotificationWaterfallController;
 import com.android.systemui.qs.panels.ui.compose.AviumNotificationWaterfallTransform;
 import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks;
@@ -632,10 +633,16 @@ public class NotificationStackScrollLayout
     private final Path mLaunchedNotificationClipPath = new Path();
     private final AviumNotificationWaterfallTransform mAviumWaterfallTransform =
             new AviumNotificationWaterfallTransform();
-    private final RenderNode mAviumEdgeFadeNode = new RenderNode("AviumNotifEdgeFade");
+    private final AviumEdgeFadeRenderPlan mAviumEdgeFadePlan = new AviumEdgeFadeRenderPlan();
+    private final RenderNode mAviumTopEdgeFadeNode = new RenderNode("AviumNotifTopEdgeFade");
+    private final RenderNode mAviumBottomEdgeFadeNode = new RenderNode("AviumNotifBottomEdgeFade");
     private boolean mDrawingIntoAviumEdgeFadeNode = false;
+    private boolean mFilterChildrenByAviumBand = false;
+    private float mAviumBandMinY = 0f;
+    private float mAviumBandMaxY = 0f;
     private float mAviumLastRawExpandFraction = 0f;
     private float mAviumLastRawStackScrollTop = Float.NaN;
+    private boolean mAviumPendingLayoutSync = false;
     private YSpace mAviumLastRawStackBounds = null;
     private float mAviumLockscreenStackScrollTop = Float.NaN;
     private YSpace mAviumLockscreenStackBounds = null;
@@ -1476,12 +1483,14 @@ public class NotificationStackScrollLayout
         AviumNotificationWaterfallController wfController =
                 AviumShadeHooks.getNotificationWaterfallController();
         if (wfController != null && wfController.shouldFreezeStackLayout(this)) {
+            mAviumPendingLayoutSync = true;
             return;
         }
         if (stackScrollTop == 0f
                 && mAmbientState.getStackScrollTop() > 1f
                 && wfController != null
                 && wfController.shouldKeepStackExpanded(this)) {
+            mAviumPendingLayoutSync = true;
             return;
         }
         if ((mIsOnLockscreen || mAmbientState.isOnKeyguard()) && stackScrollTop > 1f) {
@@ -1500,12 +1509,14 @@ public class NotificationStackScrollLayout
         AviumNotificationWaterfallController wfController =
                 AviumShadeHooks.getNotificationWaterfallController();
         if (wfController != null && wfController.shouldFreezeStackLayout(this)) {
+            mAviumPendingLayoutSync = true;
             return;
         }
         if (stackBounds.top == 0f && stackBounds.bottom == 0f
                 && mAmbientState.getStackBounds().bottom > 0f
                 && wfController != null
                 && wfController.shouldKeepStackExpanded(this)) {
+            mAviumPendingLayoutSync = true;
             return;
         }
         if ((mIsOnLockscreen || mAmbientState.isOnKeyguard()) && stackBounds.bottom > 0f) {
@@ -2100,6 +2111,15 @@ public class NotificationStackScrollLayout
 
     public void syncAviumRawExpandFractionIfIdle() {
         if (SceneContainerFlag.isUnexpectedlyInLegacyMode()) return;
+        AviumNotificationWaterfallController wfController =
+                AviumShadeHooks.getNotificationWaterfallController();
+        if (wfController != null
+                && (wfController.shouldFreezeStackLayout(this)
+                        || wfController.shouldKeepStackExpanded(this))) {
+            mAviumPendingLayoutSync = true;
+            return;
+        }
+        mAviumPendingLayoutSync = false;
         if (mAviumLastRawExpandFraction <= 0f && mAmbientState.getExpansionFraction() > 0f) {
             setExpandFraction(mAviumLastRawExpandFraction);
         }
@@ -7513,11 +7533,18 @@ public class NotificationStackScrollLayout
     protected void dispatchDraw(@NonNull Canvas canvas) {
         AviumNotificationWaterfallController wfController =
                 AviumShadeHooks.getNotificationWaterfallController();
-        android.graphics.RenderEffect aviumEdgeFade = null;
+        boolean useRegionalEdgeFade = false;
         if (wfController != null) {
             wfController.prepareFrameForDraw(this);
-            if (mBlurEffect == null) {
-                aviumEdgeFade = wfController.getEdgeFadeRenderEffect(this);
+            if (mAviumPendingLayoutSync
+                    && !wfController.shouldFreezeStackLayout(this)
+                    && !wfController.shouldKeepStackExpanded(this)) {
+                mAviumPendingLayoutSync = false;
+                post(this::syncAviumRawExpandFractionIfIdle);
+            }
+            if (mBlurEffect == null && canvas.isHardwareAccelerated()) {
+                useRegionalEdgeFade =
+                        wfController.populateEdgeFadeRenderPlan(this, mAviumEdgeFadePlan);
             }
         }
         if (mBlurEffect != null) {
@@ -7545,18 +7572,13 @@ public class NotificationStackScrollLayout
                     super.drawChild(canvas, child, getDrawingTime());
                 }
             }
-        } else if (aviumEdgeFade != null && canvas.isHardwareAccelerated()) {
-            mAviumEdgeFadeNode.setPosition(0, 0, canvas.getWidth(), canvas.getHeight());
-            mAviumEdgeFadeNode.setClipToBounds(false);
-            mAviumEdgeFadeNode.setRenderEffect(aviumEdgeFade);
-            Canvas fadeCanvas = mAviumEdgeFadeNode.beginRecording();
-            mDrawingIntoAviumEdgeFadeNode = true;
-            try {
-                super.dispatchDraw(fadeCanvas);
-            } finally {
-                mDrawingIntoAviumEdgeFadeNode = false;
-                mAviumEdgeFadeNode.endRecording();
-            }
+        } else if (useRegionalEdgeFade) {
+            final int w = canvas.getWidth();
+            final int h = canvas.getHeight();
+            final AviumEdgeFadeRenderPlan plan = mAviumEdgeFadePlan;
+            final int clearTop = plan.topEffect != null ? plan.clearTopPx : 0;
+            final int clearBottom = plan.bottomEffect != null ? plan.clearBottomPx : h;
+
             int saveCount = canvas.save();
             if (nsslUnclippedSinglePassRendering()) {
                 if (!shouldClipIndividually()) {
@@ -7565,9 +7587,96 @@ public class NotificationStackScrollLayout
             } else if (!mLaunchingNotification) {
                 applyClipToCanvas(canvas);
             }
-            canvas.drawRenderNode(mAviumEdgeFadeNode);
-            canvas.restoreToCount(saveCount);
-            // Draw pinned/tracked HUN banners and launching rows cleanly above the edge-fade node.
+
+            mDrawingIntoAviumEdgeFadeNode = true;
+            mFilterChildrenByAviumBand = true;
+            try {
+                // 1. Direct sharp pass for the clear center zone (zero offscreen FBO / shader).
+                if (clearBottom > clearTop) {
+                    int centerSave = canvas.save();
+                    canvas.clipRect(0, clearTop, w, clearBottom);
+                    mAviumBandMinY = clearTop;
+                    mAviumBandMaxY = clearBottom;
+                    super.dispatchDraw(canvas);
+                    canvas.restoreToCount(centerSave);
+                }
+
+                final float bandScale = plan.bandScale > 0.1f ? plan.bandScale : 1.0f;
+                final boolean needScale = Math.abs(bandScale - 1.0f) > 0.001f;
+                final float invBandScale = needScale ? (1f / bandScale) : 1f;
+
+                // 2. Localized native-resolution top edge-blur strip when intruded.
+                if (plan.topEffect != null && plan.topBandHeight > 0) {
+                    final int topW = needScale ? Math.max(1, Math.round(w * bandScale)) : w;
+                    final int topH = needScale
+                            ? Math.max(1, Math.round(plan.topBandHeight * bandScale))
+                            : plan.topBandHeight;
+                    mAviumTopEdgeFadeNode.setPosition(0, 0, topW, topH);
+                    mAviumTopEdgeFadeNode.setClipToBounds(true);
+                    mAviumTopEdgeFadeNode.setRenderEffect(plan.topEffect);
+                    Canvas topCanvas = mAviumTopEdgeFadeNode.beginRecording();
+                    try {
+                        topCanvas.clipRect(0, 0, topW, topH);
+                        if (needScale) {
+                            topCanvas.scale(bandScale, bandScale);
+                        }
+                        mAviumBandMinY = -Float.MAX_VALUE;
+                        mAviumBandMaxY = plan.topBandHeight;
+                        super.dispatchDraw(topCanvas);
+                    } finally {
+                        mAviumTopEdgeFadeNode.endRecording();
+                    }
+                    int topSave = canvas.save();
+                    canvas.clipRect(0, 0, w, plan.clearTopPx);
+                    if (needScale) {
+                        canvas.scale(invBandScale, invBandScale);
+                    }
+                    canvas.drawRenderNode(mAviumTopEdgeFadeNode);
+                    canvas.restoreToCount(topSave);
+                } else {
+                    clearSingleEdgeFadeNode(mAviumTopEdgeFadeNode);
+                }
+
+                // 3. Localized native-resolution bottom edge-blur strip when intruded.
+                if (plan.bottomEffect != null && plan.bottomBandHeight > 0) {
+                    final int botW = needScale ? Math.max(1, Math.round(w * bandScale)) : w;
+                    final int botH = needScale
+                            ? Math.max(1, Math.round(plan.bottomBandHeight * bandScale))
+                            : plan.bottomBandHeight;
+                    mAviumBottomEdgeFadeNode.setPosition(0, 0, botW, botH);
+                    mAviumBottomEdgeFadeNode.setClipToBounds(true);
+                    mAviumBottomEdgeFadeNode.setRenderEffect(plan.bottomEffect);
+                    Canvas botCanvas = mAviumBottomEdgeFadeNode.beginRecording();
+                    try {
+                        botCanvas.clipRect(0, 0, botW, botH);
+                        if (needScale) {
+                            botCanvas.scale(bandScale, bandScale);
+                        }
+                        botCanvas.translate(0f, -plan.bottomBandTop);
+                        mAviumBandMinY = plan.bottomBandTop;
+                        mAviumBandMaxY = Float.MAX_VALUE;
+                        super.dispatchDraw(botCanvas);
+                    } finally {
+                        mAviumBottomEdgeFadeNode.endRecording();
+                    }
+                    int botSave = canvas.save();
+                    canvas.clipRect(0, plan.clearBottomPx, w, h);
+                    canvas.translate(0f, plan.bottomBandTop);
+                    if (needScale) {
+                        canvas.scale(invBandScale, invBandScale);
+                    }
+                    canvas.drawRenderNode(mAviumBottomEdgeFadeNode);
+                    canvas.restoreToCount(botSave);
+                } else {
+                    clearSingleEdgeFadeNode(mAviumBottomEdgeFadeNode);
+                }
+            } finally {
+                mFilterChildrenByAviumBand = false;
+                mDrawingIntoAviumEdgeFadeNode = false;
+                canvas.restoreToCount(saveCount);
+            }
+
+            // Draw pinned/tracked HUN banners and launching rows cleanly above edge-fade strips.
             for (int i = 0; i < getChildCount(); i++) {
                 ExpandableView child = getChildAtIndex(i);
                 if (shouldBypassAviumEdgeFade(child)) {
@@ -7754,11 +7863,16 @@ public class NotificationStackScrollLayout
         }
     }
 
-    private void clearAviumEdgeFadeNode() {
-        if (mAviumEdgeFadeNode.hasDisplayList()) {
-            mAviumEdgeFadeNode.setRenderEffect(null);
-            mAviumEdgeFadeNode.discardDisplayList();
+    private void clearSingleEdgeFadeNode(RenderNode node) {
+        if (node.hasDisplayList()) {
+            node.setRenderEffect(null);
+            node.discardDisplayList();
         }
+    }
+
+    private void clearAviumEdgeFadeNode() {
+        clearSingleEdgeFadeNode(mAviumTopEdgeFadeNode);
+        clearSingleEdgeFadeNode(mAviumBottomEdgeFadeNode);
     }
 
     private boolean shouldBypassAviumEdgeFade(@Nullable ExpandableView child) {
@@ -7802,6 +7916,9 @@ public class NotificationStackScrollLayout
                     return false;
                 }
                 final float ty = mAviumWaterfallTransform.translationYPx;
+                if (mFilterChildrenByAviumBand && isOutsideAviumBand(child, actualHeight, ty)) {
+                    return false;
+                }
                 final float sc = mAviumWaterfallTransform.scale;
                 final float al = mAviumWaterfallTransform.alpha;
                 final float targetTransitionAlpha = al < 0.999f ? Math.max(0f, al) : 1f;
@@ -7829,10 +7946,24 @@ public class NotificationStackScrollLayout
                 return drawChildCore(canvas, child, drawingTime);
             }
         }
+        if (mFilterChildrenByAviumBand) {
+            int childH = (child instanceof ExpandableView ev)
+                    ? ev.getActualHeight()
+                    : child.getHeight();
+            if (isOutsideAviumBand(child, childH, 0f)) {
+                return false;
+            }
+        }
         if (child.getTransitionAlpha() != 1f) {
             child.setTransitionAlpha(1f);
         }
         return drawChildCore(canvas, child, drawingTime);
+    }
+
+    private boolean isOutsideAviumBand(View child, int actualHeight, float extraTy) {
+        final float topY = child.getTop() + child.getTranslationY() + extraTy;
+        final int h = Math.max(actualHeight, child.getHeight());
+        return (topY + h + 64f < mAviumBandMinY) || (topY - 64f > mAviumBandMaxY);
     }
 
     private boolean drawChildCore(Canvas canvas, View child, long drawingTime) {

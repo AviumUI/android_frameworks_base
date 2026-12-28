@@ -96,6 +96,7 @@ import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenEl
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementProvider
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenScope
 import com.android.systemui.res.R
+import org.avium.motion.blur.AviumBlurMaterialPresets
 import com.android.systemui.shade.ShadeDisplayAware
 import com.android.systemui.shared.system.BlurUtils.isLockscreenBlurEnabled
 import com.android.systemui.statusbar.KeyguardIndicationController
@@ -335,7 +336,8 @@ constructor(
         currentAlphaFlow: Flow<Float>,
     ): Modifier {
         if (isLockscreenBlurEnabled) {
-            val viewRootImpl = LocalView.current.viewRootImpl
+            val hostView = LocalView.current
+            val viewRootImpl = hostView.viewRootImpl
             val drawable = remember {
                 viewRootImpl.createBackgroundBlurDrawable().apply {
                     setBlurRadius(0)
@@ -352,10 +354,17 @@ constructor(
                 val alpha by currentAlphaFlow.collectAsStateWithLifecycle(0f)
                 return drawBehind {
                     drawable.apply {
-                        setBlurRadius(blurRadius.roundToPx())
+                        val rPx = blurRadius.roundToPx()
+                        setBlurRadius(rPx)
                         setCornerRadius(cornerRadius.toPx())
                         val backgroundAlpha = if (viewModel.isDimmed) DIM_ALPHA else alpha
                         setAlpha((backgroundAlpha * 255).toInt())
+                        AviumBlurMaterialPresets.applyToDrawable(
+                            this,
+                            AviumBlurMaterialPresets.isNightMode(hostView.resources),
+                            if (rPx > 0) backgroundAlpha.coerceIn(0f, 1f) else 0f,
+                            AviumBlurMaterialPresets.Style.PANEL,
+                        )
                     }
                     drawIntoCanvas { canvas ->
                         drawable.setBounds(0, 0, size.width.toInt(), size.height.toInt())

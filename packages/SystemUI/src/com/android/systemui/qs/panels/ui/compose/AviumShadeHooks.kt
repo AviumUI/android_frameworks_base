@@ -171,6 +171,16 @@ interface AviumNotificationWaterfallController {
 
     fun getEdgeFadeRenderEffect(stackView: ViewGroup): RenderEffect?
 
+    /**
+     * Populates a regional edge-fade plan so the center sharp clear zone can be drawn directly
+     * onto the main canvas with zero offscreen copies while only intruded top/bottom strips use
+     * tightly cropped hardware RenderNodes.
+     */
+    fun populateEdgeFadeRenderPlan(
+        stackView: ViewGroup,
+        outPlan: AviumEdgeFadeRenderPlan,
+    ): Boolean = false
+
     fun setIdleOpenProvider(stackView: ViewGroup, provider: () -> Boolean) {}
 
     fun setExitSettledCallback(stackView: ViewGroup, callback: Runnable?) {}
@@ -182,6 +192,34 @@ interface AviumNotificationWaterfallController {
     fun shouldKeepStackExpanded(stackView: ViewGroup): Boolean = false
 
     fun shouldFreezeStackLayout(stackView: ViewGroup): Boolean = false
+}
+
+/**
+ * Reusable zero-allocation draw plan for regional progressive edge blur in
+ * `NotificationStackScrollLayout`. Integer pixel boundaries (`clearTopPx`, `clearBottomPx`)
+ * guarantee mutually exclusive pixel coverage with zero 1px seam between direct sharp draw
+ * and localized top/bottom blurred bands.
+ */
+class AviumEdgeFadeRenderPlan {
+    @JvmField var clearTopPx: Int = 0
+    @JvmField var clearBottomPx: Int = 0
+    @JvmField var topEffect: RenderEffect? = null
+    @JvmField var topBandHeight: Int = 0
+    @JvmField var bottomEffect: RenderEffect? = null
+    @JvmField var bottomBandTop: Int = 0
+    @JvmField var bottomBandHeight: Int = 0
+    @JvmField var bandScale: Float = 1.0f
+
+    fun reset() {
+        clearTopPx = 0
+        clearBottomPx = 0
+        topEffect = null
+        topBandHeight = 0
+        bottomEffect = null
+        bottomBandTop = 0
+        bottomBandHeight = 0
+        bandScale = 1.0f
+    }
 }
 
 /** Bridge handle exposing QuickSettings over-pull tracking implemented in `AviumShade`. */

@@ -37,6 +37,7 @@ import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
 
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable;
+import org.avium.motion.blur.AviumBlurMaterialPresets;
 import com.android.internal.util.ContrastColorUtil;
 import com.android.systemui.Dumpable;
 import com.android.systemui.common.shared.colors.SurfaceEffectColors;
@@ -338,6 +339,11 @@ public class NotificationBackgroundView extends View implements Dumpable,
         if (mShouldBlurBehind && mBlurDrawable == null) {
             mBlurDrawable = getViewRootImpl().createBackgroundBlurDrawable();
             mBlurDrawable.setBlurRadius(mBlurRadius);
+            AviumBlurMaterialPresets.applyToDrawable(
+                    mBlurDrawable,
+                    AviumBlurMaterialPresets.isNightMode(getResources()),
+                    mBlurRadius > 0 ? 1.0f : 0.0f,
+                    AviumBlurMaterialPresets.Style.PANEL);
             mBlurDrawable.setXfermode(null);
             updateBackgroundRadii();
             mBlurDrawable.setVisible(false, false);

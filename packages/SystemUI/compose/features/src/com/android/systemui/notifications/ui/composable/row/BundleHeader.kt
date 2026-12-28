@@ -78,6 +78,7 @@ import com.android.compose.animation.scene.rememberMutableSceneTransitionLayoutS
 import com.android.compose.animation.scene.transitions
 import com.android.compose.ui.graphics.painter.rememberDrawablePainter
 import com.android.systemui.res.R
+import org.avium.motion.blur.AviumBlurMaterialPresets
 import com.android.systemui.statusbar.notification.row.ui.viewmodel.BundleHeaderViewModel
 
 object BundleHeader {
@@ -207,7 +208,14 @@ private fun Background(
                             viewModel.bottomRadius,
                             viewModel.bottomRadius,
                         )
-                        setBlurRadius(blurRadius.roundToPx())
+                        val rPx = blurRadius.roundToPx()
+                        setBlurRadius(rPx)
+                        AviumBlurMaterialPresets.applyToDrawable(
+                            this,
+                            AviumBlurMaterialPresets.isNightMode(view.resources),
+                            if (rPx > 0) viewModel.blurAlpha.coerceIn(0f, 1f) else 0f,
+                            AviumBlurMaterialPresets.Style.PANEL,
+                        )
                     }
                     drawIntoCanvas { canvas ->
                         drawable.setBounds(0, 0, size.width.toInt(), size.height.toInt())

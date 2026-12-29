@@ -37,6 +37,7 @@ import java.util.Set;
 public final class AppListAccessHook {
 
     private static final String LINEAGE_PREFIX = "org.lineageos.";
+    private static final String LINEAGE_PLATFORM_PREFIX = "lineageos.";
     private static final String LOS_HAL_SHIM_APEX = "com.avium.loshalshim";
     private static final String LOS_HAL_SHIM_APEX_PREFIX = "com.avium.loshalshim.";
     private static final String LOS_HAL_SHIM_PKG = "org.avium.loshalshim";
@@ -106,16 +107,14 @@ public final class AppListAccessHook {
         if (VISIBLE_LINEAGE_USER_APPS.contains(packageName)) {
             return false;
         }
-        if (packageName.startsWith("org.lineageos.settings.")
+        if (packageName.startsWith(LINEAGE_PREFIX)
+                || packageName.startsWith(LINEAGE_PLATFORM_PREFIX)
                 || packageName.startsWith(LOS_HAL_SHIM_APEX_PREFIX)
                 || packageName.startsWith(LOS_HAL_SHIM_PKG_PREFIX)) {
             return true;
         }
-        if (packageName.startsWith(LINEAGE_PREFIX)) {
-            final String lower = packageName.toLowerCase(Locale.ROOT);
-            return lower.endsWith("overlay") || lower.contains(".overlay.");
-        }
-        return false;
+        final String lower = packageName.toLowerCase(Locale.ROOT);
+        return lower.endsWith(".overlay.lineage") || lower.contains(".overlay.lineage.");
     }
 
     public static boolean isHiddenLineageFeature(@Nullable String featureName) {
@@ -123,6 +122,7 @@ public final class AppListAccessHook {
             return false;
         }
         return featureName.startsWith(LINEAGE_PREFIX)
+                || featureName.startsWith(LINEAGE_PLATFORM_PREFIX)
                 || featureName.startsWith(LOS_HAL_SHIM_PKG_PREFIX)
                 || featureName.startsWith(LOS_HAL_SHIM_APEX_PREFIX);
     }
@@ -132,6 +132,7 @@ public final class AppListAccessHook {
             return false;
         }
         return libName.startsWith(LINEAGE_PREFIX)
+                || libName.startsWith(LINEAGE_PLATFORM_PREFIX)
                 || LOS_HAL_SHIM_PKG.equals(libName)
                 || LOS_HAL_SHIM_APEX.equals(libName)
                 || libName.startsWith(LOS_HAL_SHIM_PKG_PREFIX)

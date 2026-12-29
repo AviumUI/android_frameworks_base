@@ -1629,6 +1629,28 @@ final class DefaultPermissionGrantPolicy {
         if (dir.isDirectory() && dir.canRead()) {
             Collections.addAll(ret, dir.listFiles());
         }
+        File apexRoot = Environment.getApexDirectory();
+        if (apexRoot != null && apexRoot.isDirectory() && apexRoot.canRead()) {
+            File[] apexDirs = apexRoot.listFiles();
+            if (apexDirs != null) {
+                for (File apexDir : apexDirs) {
+                    if (apexDir == null || !apexDir.isDirectory()) {
+                        continue;
+                    }
+                    String apexName = apexDir.getName();
+                    if (apexName.contains("@") || !apexName.startsWith("org.avium.gms")) {
+                        continue;
+                    }
+                    dir = new File(apexDir, "etc/default-permissions");
+                    if (dir.isDirectory() && dir.canRead()) {
+                        File[] files = dir.listFiles();
+                        if (files != null) {
+                            Collections.addAll(ret, files);
+                        }
+                    }
+                }
+            }
+        }
         return ret.isEmpty() ? null : ret.toArray(new File[0]);
     }
 

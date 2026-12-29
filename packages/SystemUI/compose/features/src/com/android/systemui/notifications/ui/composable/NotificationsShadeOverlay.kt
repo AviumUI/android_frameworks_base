@@ -768,8 +768,12 @@ constructor(
                             modifier =
                                 Modifier.padding(
                                     top =
-                                        shadeDimensions?.contentPaddingTop
-                                            ?: notificationStackPadding
+                                        if (useAviumNotificationUi) {
+                                            headerSpacerDp
+                                        } else {
+                                            shadeDimensions?.contentPaddingTop
+                                                ?: notificationStackPadding
+                                        }
                                 ),
                         )
 

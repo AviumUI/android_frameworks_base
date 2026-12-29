@@ -1014,15 +1014,28 @@ public class StackScrollAlgorithm {
             float unmodifiedEndLocation = childState.getYTranslation() + childState.height;
             if (mIsExpanded) {
                 if (SceneContainerFlag.isEnabled()) {
-                    if (shouldHunBeVisibleWhenScrolled(row.isHeadsUp(),
-                            childState.headsUpIsVisible, row.showingPulsing(),
-                            ambientState.isOnKeyguard(), row.getEntryAdapter().canPeek())) {
+                    final boolean isHunToShadeTransition =
+                            ambientState.getTrackedHeadsUpRow() == row;
+                    final AviumNotificationPolicy aviumPolicy =
+                            AviumShadeHooks.getNotificationPolicy();
+                    final boolean keepUnpinnedHunInStack =
+                            aviumPolicy != null
+                                    && !isHunToShadeTransition
+                                    && !row.showingPulsing()
+                                    && !ambientState.isOnKeyguard()
+                                    && aviumPolicy.shouldUseInShadeAddForHeadsUp(
+                                            ambientState.isShadeExpanded(),
+                                            /* isPinnedAndClosed= */ false,
+                                            row.isPinned());
+                    if (!keepUnpinnedHunInStack
+                            && shouldHunBeVisibleWhenScrolled(row.isHeadsUp(),
+                                    childState.headsUpIsVisible, row.showingPulsing(),
+                                    ambientState.isOnKeyguard(), row.getEntryAdapter().canPeek())) {
                         // the height of this child before clamping it to the top
                         float unmodifiedChildHeight = childState.height;
 
                         // When HUN first shows above QS overlay in dual shade, we need to snap the
                         // HUN to the correct Y position from the placeholder.
-                        boolean isHunToShadeTransition = ambientState.getTrackedHeadsUpRow() == row;
                         if (ambientState.shouldApplyHunTranslation() && !isHunToShadeTransition) {
                             childState.setYTranslation(headsUpTranslation,
                                     "StackScrollAlgorithm.updateHeadsUpStates.applyHunTranslation");

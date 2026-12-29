@@ -18,6 +18,7 @@ package com.android.systemui.statusbar
 
 import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.content.res.Configuration
 import android.content.res.Resources
 import android.gui.EarlyWakeupInfo
 import android.os.Binder
@@ -28,6 +29,7 @@ import android.os.Trace.TRACE_TAG_APP
 import android.util.IndentingPrintWriter
 import android.util.Log
 import android.util.MathUtils
+import android.view.BlurRegion
 import android.view.CrossWindowBlurListeners
 import android.view.CrossWindowBlurListeners.CROSS_WINDOW_BLUR_SUPPORTED
 import android.view.SurfaceControl
@@ -48,7 +50,7 @@ import javax.inject.Inject
 open class BlurUtils
 @Inject
 constructor(
-    @Main resources: Resources,
+    @Main private val resources: Resources,
     blurConfig: BlurConfig,
     private val crossWindowBlurListeners: CrossWindowBlurListeners,
     dumpManager: DumpManager,
@@ -64,6 +66,8 @@ constructor(
     private var lastAppliedBlur = 0
     private var lastAppliedOpaque = false
     private var lastAppliedScale = 1.0f
+    private var lastAppliedNightMode: Boolean? = null
+    private var lastAppliedAutoThrottleFps = 0
     private var hasAppliedBlurState = false
     private var lastAppliedSurfaceControl: SurfaceControl? = null
     private var lastAppliedSurfaceLayerId = -1
@@ -154,16 +158,21 @@ constructor(
             return
         }
         val surfaceLayerId = surfaceControl.layerId
+        val isNightMode =
+            (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
         val willApplyBlur = shouldBlur(radius)
         val effectiveRadius = if (willApplyBlur) radius else lastAppliedBlur
         val scaleUnchanged = kotlin.math.abs(lastAppliedScale - scale) < 0.0005f
+        val materialUnchanged = !willApplyBlur || lastAppliedNightMode == isNightMode
         if (
             hasAppliedBlurState &&
                 lastAppliedSurfaceControl === surfaceControl &&
                 lastAppliedSurfaceLayerId == surfaceLayerId &&
                 lastAppliedBlur == effectiveRadius &&
                 lastAppliedOpaque == opaque &&
-                scaleUnchanged
+                scaleUnchanged &&
+                materialUnchanged
         ) {
             return
         }
@@ -173,6 +182,52 @@ constructor(
         if (willApplyBlur) {
             builder.withBackgroundBlurRadius(radius)
             builder.withBackgroundBlurScale(scale)
+            val progress =
+                if (maxBlurRadius > 1f) {
+                    (radius.toFloat() / maxBlurRadius).coerceIn(0f, 1f)
+                } else if (radius > 0) {
+                    1f
+                } else {
+                    0f
+                }
+            // ColorOS-inspired multi-tier throttling: full refresh rate during swipe animations,
+            // 24fps live cap once settled at full blur (and 0fps via RenderEngine dirty-skip when
+            // underlying layers are static).
+            val targetThrottleFps =
+                if (radius > 0 && progress >= 0.98f) 24 else 0
+            if (targetThrottleFps != lastAppliedAutoThrottleFps) {
+                builder.withBlurThrottlingTargetFps(targetThrottleFps)
+                lastAppliedAutoThrottleFps = targetThrottleFps
+            }
+
+            if (isNightMode) {
+                // Dark frosted glass: smooth vibrance + HSV V-cap (tames pure white without
+                // darkening normal wallpapers) + ColorOS Luminosity + Overlay (mode 9).
+                val lumAlpha = ((0x24 * progress) + 0.5f).toInt().coerceIn(0, 0x24)
+                val ovAlpha = ((0x1A * progress) + 0.5f).toInt().coerceIn(0, 0x1A)
+                builder.withBackgroundBlurMaterial(
+                    1.0f + 0.40f * progress,
+                    -0.18f * progress,
+                    (lumAlpha shl 24) or 0x0020242E,
+                    if (lumAlpha > 0) BlurRegion.MIX_MODE_LUMINOSITY else BlurRegion.MIX_MODE_NONE,
+                    (ovAlpha shl 24) or 0x00141822,
+                    if (ovAlpha > 0) 9 /* MIX_MODE_OVERLAY */ else BlurRegion.MIX_MODE_NONE,
+                )
+            } else {
+                // Light frosted glass: smooth vibrance + HSV V-floor (lifts deep blacks while
+                // keeping colors vibrant) + ColorOS Luminosity + premultiplied ColorDodge.
+                val lumAlpha = ((0x2E * progress) + 0.5f).toInt().coerceIn(0, 0x2E)
+                val dodgeAlpha = ((0x16 * progress) + 0.5f).toInt().coerceIn(0, 0x16)
+                builder.withBackgroundBlurMaterial(
+                    1.0f + 0.36f * progress,
+                    0.20f * progress,
+                    (lumAlpha shl 24) or 0x00F2F5FA,
+                    if (lumAlpha > 0) BlurRegion.MIX_MODE_LUMINOSITY else BlurRegion.MIX_MODE_NONE,
+                    (dodgeAlpha shl 24) or 0x00DCE4F2,
+                    if (dodgeAlpha > 0) BlurRegion.MIX_MODE_COLOR_DODGE else BlurRegion.MIX_MODE_NONE,
+                )
+            }
+            lastAppliedNightMode = isNightMode
             if (lastAppliedBlur == 0 && radius != 0) {
                 Trace.instantForTrack(TRACE_TAG_APP, TRACK_NAME, "notifyRendererForGpuLoadUp")
                 viewRootImpl.notifyRendererForGpuLoadUp("applyBlur")

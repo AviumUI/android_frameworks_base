@@ -47,6 +47,7 @@ public class SyncRtSurfaceTransactionApplier {
     public static final int FLAG_EARLY_WAKEUP_END = 1 << 10;
     public static final int FLAG_OPAQUE = 1 << 11;
     public static final int FLAG_BLUR_THROTTLING_TARGET_FPS = 1 << 12;
+    public static final int FLAG_BACKGROUND_BLUR_MATERIAL = 1 << 13;
 
     private SurfaceControl mTargetSc;
     private final ViewRootImpl mTargetViewRootImpl;
@@ -134,6 +135,11 @@ public class SyncRtSurfaceTransactionApplier {
         if ((params.flags & FLAG_BACKGROUND_BLUR_SCALE) != 0) {
             t.setBackgroundBlurScale(params.surface, params.backgroundBlurScale);
         }
+        if ((params.flags & FLAG_BACKGROUND_BLUR_MATERIAL) != 0) {
+            t.setBackgroundBlurMaterial(params.surface, params.blurVibrance,
+                    params.blurLuminanceCurve, params.blurMixColor1, params.blurMixMode1,
+                    params.blurMixColor2, params.blurMixMode2);
+        }
         if ((params.flags & FLAG_VISIBILITY) != 0) {
             if (params.visible) {
                 t.show(params.surface);
@@ -193,6 +199,12 @@ public class SyncRtSurfaceTransactionApplier {
             float cornerRadius;
             int backgroundBlurRadius;
             float backgroundBlurScale;
+            float blurVibrance;
+            float blurLuminanceCurve;
+            int blurMixColor1;
+            int blurMixMode1;
+            int blurMixColor2;
+            int blurMixMode2;
             Matrix matrix;
             Rect windowCrop;
             int layer;
@@ -280,6 +292,21 @@ public class SyncRtSurfaceTransactionApplier {
             }
 
             /**
+             * Configures single-pass backdrop blur material blending on the target surface.
+             */
+            public Builder withBackgroundBlurMaterial(float vibrance, float luminanceCurve,
+                    int mixColor1, int mixMode1, int mixColor2, int mixMode2) {
+                this.blurVibrance = vibrance;
+                this.blurLuminanceCurve = luminanceCurve;
+                this.blurMixColor1 = mixColor1;
+                this.blurMixMode1 = mixMode1;
+                this.blurMixColor2 = mixColor2;
+                this.blurMixMode2 = mixMode2;
+                flags |= FLAG_BACKGROUND_BLUR_MATERIAL;
+                return this;
+            }
+
+            /**
              * @param visible The visibility to apply to the surface.
              * @return this Builder
              */
@@ -347,7 +374,9 @@ public class SyncRtSurfaceTransactionApplier {
             public SurfaceParams build() {
                 return new SurfaceParams(surface, flags, alpha, matrix, windowCrop, layer,
                         cornerRadius, backgroundBlurRadius, backgroundBlurScale, visible,
-                        mergeTransaction, opaque, earlyWakeupInfo, blurThrottlingTargetFps);
+                        mergeTransaction, opaque, earlyWakeupInfo, blurThrottlingTargetFps,
+                        blurVibrance, blurLuminanceCurve, blurMixColor1, blurMixMode1,
+                        blurMixColor2, blurMixMode2);
             }
         }
 
@@ -355,7 +384,8 @@ public class SyncRtSurfaceTransactionApplier {
                 Rect windowCrop, int layer, float cornerRadius,
                 int backgroundBlurRadius, float backgroundBlurScale, boolean visible,
                 Transaction mergeTransaction, boolean opaque, EarlyWakeupInfo earlyWakeupInfo,
-                int blurThrottlingTargetFps) {
+                int blurThrottlingTargetFps, float blurVibrance, float blurLuminanceCurve,
+                int blurMixColor1, int blurMixMode1, int blurMixColor2, int blurMixMode2) {
             this.flags = params;
             this.surface = surface;
             this.alpha = alpha;
@@ -370,6 +400,12 @@ public class SyncRtSurfaceTransactionApplier {
             this.opaque = opaque;
             this.earlyWakeupInfo = earlyWakeupInfo;
             this.blurThrottlingTargetFps = blurThrottlingTargetFps;
+            this.blurVibrance = blurVibrance;
+            this.blurLuminanceCurve = blurLuminanceCurve;
+            this.blurMixColor1 = blurMixColor1;
+            this.blurMixMode1 = blurMixMode1;
+            this.blurMixColor2 = blurMixColor2;
+            this.blurMixMode2 = blurMixMode2;
         }
 
         private final int flags;
@@ -388,6 +424,13 @@ public class SyncRtSurfaceTransactionApplier {
 
         @VisibleForTesting
         public final float backgroundBlurScale;
+
+        public final float blurVibrance;
+        public final float blurLuminanceCurve;
+        public final int blurMixColor1;
+        public final int blurMixMode1;
+        public final int blurMixColor2;
+        public final int blurMixMode2;
 
         @VisibleForTesting
         public final Matrix matrix;

@@ -41,6 +41,13 @@ struct BlurRegionWrapper {
 
     std::vector<uint8_t> pathData;
 
+    float vibrance = 0.0f;
+    float luminanceCurve = 0.0f;
+    uint32_t mixColor1 = 0;
+    uint8_t mixMode1 = 0;
+    uint32_t mixColor2 = 0;
+    uint8_t mixMode2 = 0;
+
     inline bool operator==(const BlurRegionWrapper& other) const {
         return alpha == other.alpha && blurRadius == other.blurRadius &&
                 cornerRadiusTLX == other.cornerRadiusTLX &&
@@ -52,7 +59,10 @@ struct BlurRegionWrapper {
                 cornerRadiusBRX == other.cornerRadiusBRX &&
                 cornerRadiusBRY == other.cornerRadiusBRY && left == other.left &&
                 top == other.top && right == other.right && bottom == other.bottom &&
-                pathData == other.pathData;
+                pathData == other.pathData && vibrance == other.vibrance &&
+                luminanceCurve == other.luminanceCurve && mixColor1 == other.mixColor1 &&
+                mixMode1 == other.mixMode1 && mixColor2 == other.mixColor2 &&
+                mixMode2 == other.mixMode2;
     }
 
     inline bool operator!=(const BlurRegionWrapper& other) const {
@@ -73,7 +83,9 @@ struct hash<android::BlurRegionWrapper> {
                                     region.cornerRadiusTRY, region.cornerRadiusBLX,
                                     region.cornerRadiusBLY, region.cornerRadiusBRX,
                                     region.cornerRadiusBRY, region.left, region.top, region.right,
-                                    region.bottom, std::hash<std::string_view>{}(sv));
+                                    region.bottom, std::hash<std::string_view>{}(sv),
+                                    region.vibrance, region.luminanceCurve, region.mixColor1,
+                                    region.mixMode1, region.mixColor2, region.mixMode2);
     }
 };
 } // namespace std

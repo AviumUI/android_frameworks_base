@@ -70,6 +70,12 @@ public final class BackgroundBlurDrawable extends Drawable {
     // RenderThread to avoid interference with UiThread updates.
     private int mBlurRadius;
     private int mAlpha = 255;
+    private float mVibrance = 0.0f;
+    private float mLuminanceCurve = 0.0f;
+    private int mMixColor1 = 0;
+    private int mMixMode1 = BlurRegion.MIX_MODE_NONE;
+    private int mMixColor2 = 0;
+    private int mMixMode2 = BlurRegion.MIX_MODE_NONE;
 
     // Do not update from UiThread. This holds the latest position for this drawable. It is used
     // by the Aggregator from RenderThread to get the final position of the blur region sent to SF
@@ -161,6 +167,25 @@ public final class BackgroundBlurDrawable extends Drawable {
     public void setBlurRadius(int blurRadius) {
         if (mBlurRadius != blurRadius) {
             mBlurRadius = blurRadius;
+            invalidateSelf();
+            mAggregator.onBlurDrawableUpdated(this);
+        }
+    }
+
+    /**
+     * Configures optional single-pass backdrop blur material blending for this drawable.
+     */
+    public void setBlurMaterial(float vibrance, float luminanceCurve,
+            int mixColor1, int mixMode1, int mixColor2, int mixMode2) {
+        if (mVibrance != vibrance || mLuminanceCurve != luminanceCurve
+                || mMixColor1 != mixColor1 || mMixMode1 != mixMode1
+                || mMixColor2 != mixColor2 || mMixMode2 != mixMode2) {
+            mVibrance = vibrance;
+            mLuminanceCurve = luminanceCurve;
+            mMixColor1 = mixColor1;
+            mMixMode1 = mixMode1;
+            mMixColor2 = mixColor2;
+            mMixMode2 = mixMode2;
             invalidateSelf();
             mAggregator.onBlurDrawableUpdated(this);
         }
@@ -419,8 +444,12 @@ public final class BackgroundBlurDrawable extends Drawable {
                 for (int i = 0; i < size; i++) {
                     BackgroundBlurDrawable drawable = mDrawables.valueAt(i);
                     mDrawablesForFrame[i] = drawable;
-                    mBlurRegionsForFrame[i] = new RoundedRectBlurRegion(EMPTY_RECT_F,
+                    RoundedRectBlurRegion region = new RoundedRectBlurRegion(EMPTY_RECT_F,
                             drawable.mCornerRadii, drawable.mAlpha / 255f, drawable.mBlurRadius);
+                    region.setMaterial(drawable.mVibrance, drawable.mLuminanceCurve,
+                            drawable.mMixColor1, drawable.mMixMode1,
+                            drawable.mMixColor2, drawable.mMixMode2);
+                    mBlurRegionsForFrame[i] = region;
                 }
                 mHasUiUpdates = false;
             }

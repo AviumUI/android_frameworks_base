@@ -135,6 +135,36 @@ public abstract class BlurRegion {
         nSetAlpha(mNativePtr, alpha);
     }
 
+    @Hide
+    public static final int MIX_MODE_NONE = 0;
+    @Hide
+    public static final int MIX_MODE_SRC_OVER = 1;
+    @Hide
+    public static final int MIX_MODE_LUMINOSITY = 2;
+    @Hide
+    public static final int MIX_MODE_PLUS_LIGHTER = 3;
+    @Hide
+    public static final int MIX_MODE_PLUS_DARKER = 4;
+    @Hide
+    public static final int MIX_MODE_COLOR_DODGE = 5;
+    @Hide
+    public static final int MIX_MODE_MULTIPLY = 6;
+    @Hide
+    public static final int MIX_MODE_SOFT_LIGHT = 7;
+    @Hide
+    public static final int MIX_MODE_SCREEN = 8;
+
+    /**
+     * Configures optional single-pass optical vibrance, luminance curve, and cross-window color
+     * blending layers for this blur region.
+     */
+    @Hide
+    public void setMaterial(float vibrance, float luminanceCurve,
+            int mixColor1, int mixMode1, int mixColor2, int mixMode2) {
+        nSetMaterial(mNativePtr, vibrance, luminanceCurve,
+                mixColor1, mixMode1, mixColor2, mixMode2);
+    }
+
     // ------------------ Regular JNI ------------------------
     private static native long nCreate(float alpha, float blurRadius);
     private static native long nCopy(long nativePtr);
@@ -153,4 +183,7 @@ public abstract class BlurRegion {
     private static native float nGetAlpha(long nativePtr);
     @CriticalNative
     private static native void nSetAlpha(long nativePtr, float alpha);
+    @CriticalNative
+    private static native void nSetMaterial(long nativePtr, float vibrance, float luminanceCurve,
+            int mixColor1, int mixMode1, int mixColor2, int mixMode2);
 }

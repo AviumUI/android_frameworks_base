@@ -1014,6 +1014,12 @@ static void nativeSetBlurRegions(JNIEnv* env, jclass clazz, jlong transactionObj
             transformedRegion.cornerRadiusBLY = wrapper->cornerRadiusBLY * scaleY;
             transformedRegion.cornerRadiusBRX = wrapper->cornerRadiusBRX * scaleX;
             transformedRegion.cornerRadiusBRY = wrapper->cornerRadiusBRY * scaleY;
+            transformedRegion.material.vibrance = wrapper->vibrance;
+            transformedRegion.material.luminanceCurve = wrapper->luminanceCurve;
+            transformedRegion.material.mixColor1 = wrapper->mixColor1;
+            transformedRegion.material.mixMode1 = wrapper->mixMode1;
+            transformedRegion.material.mixColor2 = wrapper->mixColor2;
+            transformedRegion.material.mixMode2 = wrapper->mixMode2;
 
             if (!wrapper->pathData.empty()) {
                 auto pathOpt =
@@ -1368,6 +1374,21 @@ static void nativeSetBackgroundBlurScale(JNIEnv* env, jclass clazz, jlong transa
 
     auto ctrl = SpFromRawPtr<SurfaceControl>(nativeObject);
     transaction->setBackgroundBlurScale(ctrl, blurScale);
+}
+
+static void nativeSetBackgroundBlurMaterial(JNIEnv* env, jclass clazz, jlong transactionObj,
+         jlong nativeObject, jfloat vibrance, jfloat luminanceCurve,
+         jint mixColor1, jint mixMode1, jint mixColor2, jint mixMode2) {
+    auto transaction = reinterpret_cast<SurfaceComposerClient::Transaction*>(transactionObj);
+    auto ctrl = SpFromRawPtr<SurfaceControl>(nativeObject);
+    BlurMaterial material;
+    material.vibrance = vibrance;
+    material.luminanceCurve = luminanceCurve;
+    material.mixColor1 = static_cast<uint32_t>(mixColor1);
+    material.mixMode1 = static_cast<uint8_t>(mixMode1);
+    material.mixColor2 = static_cast<uint32_t>(mixColor2);
+    material.mixMode2 = static_cast<uint8_t>(mixMode2);
+    transaction->setBackgroundBlurMaterial(ctrl, material);
 }
 
 static void nativeSetLayerStack(JNIEnv* env, jclass clazz, jlong transactionObj,
@@ -3067,6 +3088,8 @@ static const JNINativeMethod sSurfaceControlMethods[] = {
             (void*)nativeSetBlurThrottlingTargetFps },
     {"nativeSetBackgroundBlurScale", "(JJF)V",
             (void*)nativeSetBackgroundBlurScale },
+    {"nativeSetBackgroundBlurMaterial", "(JJFFIIII)V",
+            (void*)nativeSetBackgroundBlurMaterial },
     {"nativeSetLayerStack", "(JJI)V",
             (void*)nativeSetLayerStack },
     {"nativeSetBlurRegions", "(JJ[JIIIFF)V",

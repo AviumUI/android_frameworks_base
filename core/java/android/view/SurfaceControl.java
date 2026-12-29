@@ -211,6 +211,9 @@ public final class SurfaceControl implements Parcelable {
             long nativeObject, int blurThrottlingTargetFps);
     private static native void nativeSetBackgroundBlurScale(long transactionObj, long nativeObject,
             float blurScale);
+    private static native void nativeSetBackgroundBlurMaterial(long transactionObj,
+            long nativeObject, float vibrance, float luminanceCurve,
+            int mixColor1, int mixMode1, int mixColor2, int mixMode2);
     private static native void nativeSetLayerStack(long transactionObj, long nativeObject,
             int layerStack);
     private static native void nativeSetBlurRegions(long transactionObj, long nativeObj,
@@ -4487,6 +4490,19 @@ public final class SurfaceControl implements Parcelable {
                         "setBackgroundBlurScale", this, sc, "scale=" + scale);
             }
             nativeSetBackgroundBlurScale(mNativeObject, sc.mNativeObject, scale);
+            return this;
+        }
+
+        /**
+         * Configures optional single-pass backdrop blur material parameters (vibrance, luminance
+         * curve, and up to two cross-window color blend layers) on the {@link SurfaceControl}.
+         */
+        @Hide
+        public Transaction setBackgroundBlurMaterial(SurfaceControl sc, float vibrance,
+                float luminanceCurve, int mixColor1, int mixMode1, int mixColor2, int mixMode2) {
+            checkPreconditions(sc);
+            nativeSetBackgroundBlurMaterial(mNativeObject, sc.mNativeObject, vibrance,
+                    luminanceCurve, mixColor1, mixMode1, mixColor2, mixMode2);
             return this;
         }
 

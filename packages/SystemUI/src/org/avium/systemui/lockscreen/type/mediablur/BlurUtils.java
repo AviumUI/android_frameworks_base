@@ -21,8 +21,17 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.HardwareRenderer;
+import android.graphics.PixelFormat;
+import android.graphics.RecordingCanvas;
+import android.graphics.RenderEffect;
+import android.graphics.RenderNode;
+import android.graphics.Shader;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
+import android.hardware.HardwareBuffer;
+import android.media.Image;
+import android.media.ImageReader;
 import android.os.ParcelFileDescriptor;
 
 import java.io.FileDescriptor;
@@ -57,6 +66,79 @@ public class BlurUtils {
         if (source == null || source.isRecycled()) {
             return null;
         }
+        if (radius >= 1 && source.getWidth() > 0 && source.getHeight() > 0) {
+            Bitmap hw = hardwareBlur(source, radius);
+            if (hw != null) {
+                return hw;
+            }
+        }
+        return stackBlurCpu(source, radius);
+    }
+
+    /**
+     * Hardware-accelerated offscreen GPU Gaussian blur via HardwareRenderer + RenderEffect,
+     * eliminating CPU StackBlur stalls in MediaBlurClockController & GlassClockManager.
+     */
+    private static Bitmap hardwareBlur(Bitmap source, int radius) {
+        final int w = source.getWidth();
+        final int h = source.getHeight();
+        ImageReader imageReader = null;
+        HardwareRenderer renderer = null;
+        Image image = null;
+        try {
+            imageReader = ImageReader.newInstance(
+                    w, h, PixelFormat.RGBA_8888, 1,
+                    HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE | HardwareBuffer.USAGE_GPU_COLOR_OUTPUT);
+            renderer = new HardwareRenderer();
+            renderer.setSurface(imageReader.getSurface());
+            renderer.setOpaque(false);
+
+            RenderNode node = new RenderNode("AviumLockscreenHwBlur");
+            node.setPosition(0, 0, w, h);
+            float r = Math.max(1f, radius * 1.25f);
+            node.setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP));
+            RecordingCanvas canvas = node.beginRecording(w, h);
+            canvas.drawBitmap(source, 0f, 0f, null);
+            node.endRecording();
+
+            renderer.setContentRoot(node);
+            renderer.createRenderRequest().setWaitForPresent(true).syncAndDraw();
+
+            image = imageReader.acquireNextImage();
+            if (image == null) {
+                return null;
+            }
+            HardwareBuffer hwBuffer = image.getHardwareBuffer();
+            if (hwBuffer == null) {
+                return null;
+            }
+            try {
+                Bitmap hwBitmap = Bitmap.wrapHardwareBuffer(hwBuffer, source.getColorSpace());
+                if (hwBitmap == null) {
+                    return null;
+                }
+                Bitmap result = hwBitmap.copy(Bitmap.Config.ARGB_8888, true);
+                hwBitmap.recycle();
+                return result;
+            } finally {
+                hwBuffer.close();
+            }
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (image != null) {
+                image.close();
+            }
+            if (renderer != null) {
+                renderer.destroy();
+            }
+            if (imageReader != null) {
+                imageReader.close();
+            }
+        }
+    }
+
+    private static Bitmap stackBlurCpu(Bitmap source, int radius) {
         Bitmap bitmap = source.getConfig() == Bitmap.Config.ARGB_8888 && source.isMutable()
                 ? source.copy(Bitmap.Config.ARGB_8888, true)
                 : source.copy(Bitmap.Config.ARGB_8888, true);

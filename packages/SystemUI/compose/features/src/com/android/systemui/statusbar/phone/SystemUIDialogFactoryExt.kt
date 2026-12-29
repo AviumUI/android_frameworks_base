@@ -76,6 +76,7 @@ import com.android.compose.theme.LocalAndroidColorScheme
 import com.android.compose.theme.PlatformTheme
 import com.android.internal.graphics.ColorUtils
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable
+import org.avium.motion.blur.AviumBlurMaterialPresets
 import com.android.systemui.keyboard.shortcut.ui.composable.hasCompactWindowSize
 import com.android.systemui.res.R
 import com.android.systemui.shared.system.BlurUtils.isVolumeAndPowerBlurEnabled
@@ -219,6 +220,14 @@ fun SystemUIDialogFactory.createBottomSheet(
                                 drawable.apply {
                                     setBlurRadius(bottomsheetBlurRadius.roundToPx())
                                     setCornerRadius(cornerRadius.toPx())
+                                    AviumBlurMaterialPresets.applyToDrawable(
+                                        this,
+                                        AviumBlurMaterialPresets.isNightMode(
+                                            dialog.context.resources
+                                        ),
+                                        1f,
+                                        AviumBlurMaterialPresets.Style.DIALOG,
+                                    )
                                 }
                                 drawIntoCanvas { canvas ->
                                     drawable.setBounds(

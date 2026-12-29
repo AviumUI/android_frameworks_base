@@ -47,6 +47,7 @@ import androidx.core.view.setPadding
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable
+import org.avium.motion.blur.AviumBlurMaterialPresets
 import com.android.systemui.animation.view.LaunchableFrameLayout
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Main
@@ -1197,13 +1198,13 @@ constructor(
             capsuleContainer,
             blurDrawable,
             active && atRest && drawerProgress == 0f && shadeProgress == 0f,
-            18f,
+            AviumBlurMaterialPresets.COMPACT_BLUR_RADIUS_DP,
         )
         updateBlurSurface(
             floatingPanel,
             panelBlurDrawable,
             active && (drawerTransition.isRunning || drawerProgress > 0f) && shadeProgress == 0f,
-            24f,
+            AviumBlurMaterialPresets.STANDARD_BLUR_RADIUS_DP,
         )
         syncBlurPreDrawListener()
     }
@@ -1258,8 +1259,13 @@ constructor(
                 drawable.setBounds(left, top, right, bottom)
             }
         }
-        drawable.setBlurRadius(
-            if (alpha > 0f) (radiusDp * context.resources.displayMetrics.density).toInt() else 0
+        val rPx = if (alpha > 0f) (radiusDp * context.resources.displayMetrics.density).toInt() else 0
+        drawable.setBlurRadius(rPx)
+        AviumBlurMaterialPresets.applyToDrawable(
+            drawable,
+            AviumBlurMaterialPresets.isNightMode(context.resources),
+            if (rPx > 0) alpha.coerceIn(0f, 1f) else 0f,
+            AviumBlurMaterialPresets.Style.PANEL,
         )
     }
 

@@ -1141,6 +1141,13 @@ public class NotificationChildrenContainer extends ViewGroup
 
     @Override
     protected boolean drawChild(@NonNull Canvas canvas, View child, long drawingTime) {
+        if (child instanceof ExpandableView ev) {
+            final float top = child.getTop() + child.getTranslationY();
+            final float height = Math.max(ev.getActualHeight(), child.getHeight());
+            if (canvas.quickReject(-100000f, top - 32f, 100000f, top + height + 32f)) {
+                return false;
+            }
+        }
         boolean isCanvasChanged = false;
 
         Path clipPath = mChildClipPath;

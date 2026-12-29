@@ -40,6 +40,7 @@ import com.android.systemui.keyguard.ui.viewmodel.DeviceEntryIconViewModel
 import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.plugins.FalsingManager
 import com.android.systemui.res.R
+import org.avium.motion.blur.AviumBlurMaterialPresets
 import com.android.systemui.shared.system.BlurUtils.isLockscreenBlurEnabled
 import com.android.systemui.statusbar.VibratorHelper
 import com.android.systemui.util.kotlin.DisposableHandles
@@ -293,10 +294,16 @@ object DeviceEntryIconViewBinder {
                     if (isLockscreenBlurEnabled()) {
                         bgView.background =
                             bgView.viewRootImpl.createBackgroundBlurDrawable().apply {
-                                setBlurRadius(
+                                val rPx =
                                     bgView.context.resources.getDimensionPixelOffset(
                                         R.dimen.fingerprint_icon_blur_radius
                                     )
+                                setBlurRadius(rPx)
+                                AviumBlurMaterialPresets.applyToDrawable(
+                                    this,
+                                    AviumBlurMaterialPresets.isNightMode(bgView.context.resources),
+                                    if (rPx > 0) 1f else 0f,
+                                    AviumBlurMaterialPresets.Style.PANEL,
                                 )
                                 // Alpha blending doesn't work correctly with the default.
                                 // Seems like the default mode is revealing content behind

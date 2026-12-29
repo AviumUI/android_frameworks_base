@@ -514,6 +514,8 @@ android_library {
     }),
     defaults: ["SystemUI-srcs-defaults"],
     static_libs: [
+        "AviumBlurMotionCore",
+        "AviumBlurMotionPlatform",
         "avium-popupview-shell",
         "//frameworks/libs/systemui/mechanics/compose:mechanics-compose",
         "//frameworks/libs/systemui:SystemUI-compile-constants",

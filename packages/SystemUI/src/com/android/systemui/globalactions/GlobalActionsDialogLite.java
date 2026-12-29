@@ -80,7 +80,10 @@ import android.view.IWindowManager;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.Surface;
+import android.view.SurfaceControl;
 import android.view.View;
+import org.avium.motion.blur.AviumBlurFocusCurve;
+import org.avium.motion.blur.AviumBlurMaterialPresets;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
@@ -3134,7 +3137,26 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
 
         private void setBlurRadius(int blurRadius) {
             if (mShowBlur && mCurrentDialog != null) {
-                mCurrentDialog.getWindow().setBackgroundBlurRadius(blurRadius);
+                int shapedRadius = Math.round(
+                        AviumBlurFocusCurve.mapWindowBlurRadius(blurRadius, mBlurRadius));
+                Window window = mCurrentDialog.getWindow();
+                window.setBackgroundBlurRadius(shapedRadius);
+                View decor = window.peekDecorView();
+                if (decor != null && decor.getViewRootImpl() != null) {
+                    SurfaceControl sc = decor.getViewRootImpl().getSurfaceControl();
+                    if (sc != null && sc.isValid()) {
+                        float progress = AviumBlurMaterialPresets.normalizedProgress(
+                                shapedRadius, mBlurRadius);
+                        boolean isNight = AviumBlurMaterialPresets.isNightMode(
+                                window.getContext().getResources());
+                        try (SurfaceControl.Transaction tx = new SurfaceControl.Transaction()) {
+                            AviumBlurMaterialPresets.applyToTransaction(
+                                    tx, sc, isNight, progress,
+                                    AviumBlurMaterialPresets.Style.PANEL);
+                            tx.apply();
+                        }
+                    }
+                }
             }
         }
 

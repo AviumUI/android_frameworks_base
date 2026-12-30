@@ -8595,5 +8595,9 @@
 
     <!-- Default value for AVIUM_DISABLE_SENSOR_APPS -->
     <string name="config_avium_disable_sensor_apps_default" translatable="false"></string>
-</resources>
+    <!-- Whether fingerprint authentication on screen-off wakes and unlocks the device -->
+    <bool name="config_fingerprintWakeAndUnlock">true</bool>
 
+    <!-- Whether to cleanup fingerprints upon connection to the daemon and when user switches -->
+    <bool name="config_cleanupUnusedFingerprints">true</bool>
+</resources>

@@ -13,4 +13,5 @@
 
     <!-- Biometrics -->
     <java-symbol type="bool" name="config_cleanupUnusedFingerprints" />
+    <java-symbol type="bool" name="config_fingerprintWakeAndUnlock" />
 </resources>

@@ -155,3 +155,13 @@
 -keep class com.android.server.wm.PopUpViewWmBridgeImpl { *; }
 -keep class com.android.server.wm.PopUpViewManagerInternal { *; }
 -keep class com.android.server.wm.PopUpViewManagerInternal$* { *; }
+
+# Preserve Avium LosHalShim APEX <-> services.jar SPI and shared server classes
+-keep class com.android.server.policy.LosHalShimKeyHandlerInternal { *; }
+-keep class com.android.server.display.color.DisplayTransformManager {
+  public void setColorMatrix(int, float[]);
+}
+-keep class com.android.server.UiThread {
+  public static com.android.server.UiThread get();
+  public static android.os.Handler getHandler();
+}

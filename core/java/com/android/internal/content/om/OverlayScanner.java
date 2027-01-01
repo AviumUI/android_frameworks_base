@@ -32,6 +32,8 @@ import android.util.Pair;
 
 import com.android.internal.annotations.VisibleForTesting;
 
+import org.avium.internal.loshalshim.LosHalShimFrameworkHooks;
+
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -58,7 +60,8 @@ public class OverlayScanner {
                 int targetSdkVersion, boolean isStatic, int priority, File path,
                 @Nullable File preInstalledApexPath) {
             this.packageName = packageName;
-            this.targetPackageName = targetPackageName;
+            this.targetPackageName =
+                    LosHalShimFrameworkHooks.resolveOverlayTargetPackage(targetPackageName);
             this.targetSdkVersion = targetSdkVersion;
             this.isStatic = isStatic;
             this.priority = priority;

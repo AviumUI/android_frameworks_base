@@ -62,6 +62,19 @@ using PolicyBitmask = android::ResTable_overlayable_policy_header::PolicyBitmask
 namespace {
 
 constexpr std::string_view kFrameworkPath = "/system/framework/framework-res.apk";
+bool IsLosHalShimFrameworkPath(std::string_view path) {
+  constexpr std::string_view kPrefix = "/apex/com.avium.loshalshim/app/LosHalShimRes";
+  constexpr std::string_view kSuffix = "/LosHalShimRes.apk";
+  if (path.size() <= kPrefix.size() + kSuffix.size() - 1) {
+    return false;
+  }
+  if (!path.starts_with(kPrefix) || !path.ends_with(kSuffix)) {
+    return false;
+  }
+  const std::string_view mid =
+      path.substr(kPrefix.size(), path.size() - kPrefix.size() - kSuffix.size());
+  return (mid.empty() || mid.front() == '@') && mid.find('/') == std::string_view::npos;
+}
 
 Status ok() {
   return Status::ok();
@@ -281,9 +294,10 @@ Status Idmap2Service::verifyOrCreateIdmaps(const std::vector<os::IdmapParams>& p
 idmap2::Result<Idmap2Service::TargetResourceContainerPtr> Idmap2Service::GetTargetContainer(
     const std::string& target_path) {
   const bool is_framework = target_path == kFrameworkPath;
+  const bool is_loshalshim_framework = IsLosHalShimFrameworkPath(target_path);
   bool use_cache;
   struct stat st = {};
-  if (is_framework || !::stat(target_path.c_str(), &st)) {
+  if (is_framework || is_loshalshim_framework || !::stat(target_path.c_str(), &st)) {
     use_cache = true;
   } else {
     LOG(WARNING) << "failed to stat target path '" << target_path << "' for the cache";
@@ -294,7 +308,7 @@ idmap2::Result<Idmap2Service::TargetResourceContainerPtr> Idmap2Service::GetTarg
     std::lock_guard lock(container_cache_mutex_);
     if (auto cache_it = container_cache_.find(target_path); cache_it != container_cache_.end()) {
       const auto& item = cache_it->second;
-      if (is_framework ||
+      if (is_framework || is_loshalshim_framework ||
         (item.dev == st.st_dev && item.inode == st.st_ino && item.size == st.st_size
           && item.mtime.tv_sec == st.st_mtim.tv_sec && item.mtime.tv_nsec == st.st_mtim.tv_nsec)) {
         return {item.apk};

@@ -54,6 +54,8 @@ import com.android.internal.util.CollectionUtils;
 import com.android.server.pm.pkg.AndroidPackage;
 import com.android.server.pm.pkg.PackageState;
 
+import org.avium.internal.loshalshim.LosHalShimFrameworkHooks;
+
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -1049,7 +1051,8 @@ final class OverlayManagerServiceImpl {
             OverlayInfo info) {
         // Idmaps for immutable RROs targeting "android", i.e. framework-res.apk, are created at
         // boot time in OverlayConfig.createImmutableFrameworkIdmapsInZygote().
-        return targetPackage != null && !("android".equals(info.getTargetPackageName())
+        return targetPackage != null && !(("android".equals(info.getTargetPackageName())
+                || LosHalShimFrameworkHooks.isLosHalShimTargetPackage(info.getTargetPackageName()))
                 && !isPackageConfiguredMutable(overlayPackage));
     }
 

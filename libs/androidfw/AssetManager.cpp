@@ -37,7 +37,9 @@
 #include <utils/Timers.h>
 #include <utils/Trace.h>
 #ifndef _WIN32
+#include <dirent.h>
 #include <sys/file.h>
+#include <unistd.h>
 #endif
 
 #include <assert.h>
@@ -63,6 +65,7 @@ static const bool kIsDebug = false;
 static const char* kAssetsRoot = "assets";
 static const char* kAppZipName = NULL; //"classes.jar";
 static const char* kSystemAssets = "framework/framework-res.apk";
+static const char* kLosHalShimAppDir = "/apex/com.avium.loshalshim/app";
 static const char* kResourceCache = "resource-cache";
 
 static const char* kExcludeExtension = ".EXCLUDE";
@@ -370,7 +373,26 @@ bool AssetManager::addDefaultAssets()
     String8 path(root);
     appendPath(path, kSystemAssets);
 
-    return addAssetPath(path, NULL, false /* appAsLib */, true /* isSystemAsset */);
+    bool success = addAssetPath(path, NULL, false /* appAsLib */, true /* isSystemAsset */);
+#ifndef _WIN32
+    if (DIR* dir = opendir(kLosHalShimAppDir)) {
+        while (struct dirent* entry = readdir(dir)) {
+            if (strcmp(entry->d_name, "LosHalShimRes") == 0 ||
+                strncmp(entry->d_name, "LosHalShimRes@", 14) == 0) {
+                String8 losPath(kLosHalShimAppDir);
+                appendPath(losPath, entry->d_name);
+                appendPath(losPath, "LosHalShimRes.apk");
+                if (access(losPath.c_str(), R_OK) == 0) {
+                    success &= addAssetPath(losPath, NULL, false /* appAsLib */,
+                                            true /* isSystemAsset */);
+                    break;
+                }
+            }
+        }
+        closedir(dir);
+    }
+#endif
+    return success;
 }
 
 int32_t AssetManager::nextAssetPath(const int32_t cookie) const

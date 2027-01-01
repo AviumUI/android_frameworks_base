@@ -138,6 +138,8 @@ import com.android.internal.pm.split.SplitAssetLoader;
 import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.XmlUtils;
 
+import org.avium.internal.loshalshim.LosHalShimFrameworkHooks;
+
 import libcore.io.IoUtils;
 import libcore.util.EmptyArray;
 import libcore.util.HexEncoding;
@@ -3305,7 +3307,8 @@ public class ParsingPackageUtils {
             Resources res, XmlResourceParser parser) {
         TypedArray sa = res.obtainAttributes(parser, R.styleable.AndroidManifestResourceOverlay);
         try {
-            String target = sa.getString(R.styleable.AndroidManifestResourceOverlay_targetPackage);
+            String target = LosHalShimFrameworkHooks.resolveOverlayTargetPackage(
+                    sa.getString(R.styleable.AndroidManifestResourceOverlay_targetPackage));
             int priority = anInt(0, R.styleable.AndroidManifestResourceOverlay_priority, sa);
 
             if (target == null) {

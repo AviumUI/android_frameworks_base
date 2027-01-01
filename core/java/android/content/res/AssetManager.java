@@ -54,6 +54,8 @@ import com.android.internal.content.om.OverlayConfig;
 import com.android.internal.ravenwood.RavenwoodHelperBridge;
 import com.android.modules.utils.ravenwood.RavenwoodHelper;
 
+import org.avium.internal.loshalshim.LosHalShimFrameworkHooks;
+
 import java.io.FileDescriptor;
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -349,6 +351,9 @@ public final class AssetManager implements AutoCloseable {
                     OverlayConfig.getZygoteInstance().createImmutableFrameworkIdmapsInZygote();
             for (String idmapPath : systemIdmapPaths) {
                 apkAssets.add(ApkAssets.loadOverlayFromPath(idmapPath, ApkAssets.PROPERTY_SYSTEM));
+            }
+            if (!RavenwoodHelper.isRunningOnRavenwood()) {
+                LosHalShimFrameworkHooks.maybeLoadSystemApkAssets(apkAssets);
             }
 
             sSystemApkAssetsSet = new ArraySet<>(apkAssets);

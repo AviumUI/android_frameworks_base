@@ -19,6 +19,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -432,7 +433,14 @@ Result<ResourceId> ApkResourceContainer::GetResourceId(const std::string& name) 
   if (!state) {
     return state.GetError();
   }
-  auto id = (*state)->am->GetResourceId(name, "", (*state)->package->GetPackageName());
+  const std::string& pkg_name = (*state)->package->GetPackageName();
+  std::string lookup_name = name;
+  constexpr std::string_view kLegacyLineagePrefix = "lineageos.platform:";
+  if (pkg_name == "org.avium.loshalshim.res" &&
+      lookup_name.compare(0, kLegacyLineagePrefix.size(), kLegacyLineagePrefix) == 0) {
+    lookup_name = pkg_name + ":" + lookup_name.substr(kLegacyLineagePrefix.size());
+  }
+  auto id = (*state)->am->GetResourceId(lookup_name, "", pkg_name);
   if (!id.has_value()) {
     return Error("failed to find resource '%s'", name.c_str());
   }

@@ -155,6 +155,21 @@ bool FileDescriptorAllowlist::IsAllowed(const std::string& path) const {
         }
     }
 
+    // Allow LosHalShimRes framework resource APK inside com.avium.loshalshim APEX
+    // (supports both LosHalShimRes/ and build-stamped LosHalShimRes@<BUILD_ID>/).
+    static const char* kLosHalShimAppPrefix = "/apex/com.avium.loshalshim/app/LosHalShimRes";
+    static const char* kLosHalShimApkSuffix = "/LosHalShimRes.apk";
+    if (android::base::StartsWith(path, kLosHalShimAppPrefix) &&
+        android::base::EndsWith(path, kLosHalShimApkSuffix) &&
+        path.find("/../") == std::string::npos) {
+        const std::string dirname = android::base::Dirname(path);
+        const std::string base = android::base::Basename(dirname);
+        if (android::base::Dirname(dirname) == "/apex/com.avium.loshalshim/app" &&
+            (base == "LosHalShimRes" || android::base::StartsWith(base, "LosHalShimRes@"))) {
+            return true;
+        }
+    }
+
     static const char* kOverlayIdmapPrefix = "/data/resource-cache/";
     static const char* kOverlayIdmapSuffix = ".apk@idmap";
     if (android::base::StartsWith(path, kOverlayIdmapPrefix) &&

@@ -52,6 +52,8 @@ import com.android.internal.pm.pkg.component.flags.Flags;
 import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.XmlUtils;
 
+import org.avium.internal.loshalshim.LosHalShimFrameworkHooks;
+
 import libcore.io.IoUtils;
 import libcore.util.HexEncoding;
 
@@ -772,7 +774,8 @@ public class ApkLiteParseUtils {
                         "requiredSystemPropertyName");
                 requiredSystemPropertyValue = parser.getAttributeValue(ANDROID_RES_NAMESPACE,
                         "requiredSystemPropertyValue");
-                targetPackage = parser.getAttributeValue(ANDROID_RES_NAMESPACE, "targetPackage");
+                targetPackage = LosHalShimFrameworkHooks.resolveOverlayTargetPackage(
+                        parser.getAttributeValue(ANDROID_RES_NAMESPACE, "targetPackage"));
                 overlayIsStatic = parser.getAttributeBooleanValue(ANDROID_RES_NAMESPACE, "isStatic",
                         false);
                 overlayPriority = parser.getAttributeIntValue(ANDROID_RES_NAMESPACE, "priority", 0);

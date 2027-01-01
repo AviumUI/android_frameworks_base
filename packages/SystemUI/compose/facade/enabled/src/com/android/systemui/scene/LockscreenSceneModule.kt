@@ -19,6 +19,7 @@ package com.android.systemui.scene
 import android.view.View
 import com.android.internal.jank.InteractionJankMonitor
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.hooks.LockscreenContentHook
 import com.android.systemui.keyguard.KeyguardViewConfigurator
 import com.android.systemui.keyguard.domain.interactor.KeyguardClockInteractor
 import com.android.systemui.keyguard.qualifiers.KeyguardRootView
@@ -31,14 +32,12 @@ import com.android.systemui.keyguard.ui.viewmodel.LockscreenBehindScrimViewModel
 import com.android.systemui.keyguard.ui.viewmodel.LockscreenContentViewModel
 import com.android.systemui.keyguard.ui.viewmodel.LockscreenFrontScrimViewModel
 import com.android.systemui.scene.ui.composable.Scene
-import com.android.systemui.statusbar.notification.domain.interactor.ActiveNotificationsInteractor
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
 import dagger.multibindings.IntoSet
+import java.util.Optional
 import javax.inject.Provider
-import org.avium.systemui.lockscreen.CustomLockscreenClockManager
-import org.avium.systemui.lockscreen.CustomLockscreenRepository
 
 @Module(includes = [ElementProviderModule::class, NotificationStackModule::class])
 interface LockscreenSceneModule {
@@ -61,9 +60,7 @@ interface LockscreenSceneModule {
             lockscreenElements: LockscreenElements,
             clockInteractor: KeyguardClockInteractor,
             interactionJankMonitor: InteractionJankMonitor,
-            customLockscreenRepository: CustomLockscreenRepository,
-            customLockscreenClockManager: CustomLockscreenClockManager,
-            activeNotificationsInteractor: ActiveNotificationsInteractor,
+            lockscreenContentHook: Optional<LockscreenContentHook>,
         ): LockscreenContent {
             return LockscreenContent(
                 viewModelFactory,
@@ -72,9 +69,7 @@ interface LockscreenSceneModule {
                 lockscreenElements,
                 clockInteractor,
                 interactionJankMonitor,
-                customLockscreenRepository,
-                customLockscreenClockManager,
-                activeNotificationsInteractor,
+                lockscreenContentHook.orElse(null),
             )
         }
     }

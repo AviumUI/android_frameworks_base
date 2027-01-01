@@ -23,13 +23,9 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
@@ -41,14 +37,13 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.android.internal.policy.SystemBarUtils
 import com.android.compose.animation.scene.ElementContentScope
 import com.android.systemui.Flags
 import com.android.systemui.customization.clocks.R as clocksR
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.deviceentry.domain.interactor.DeviceEntryInteractor
+import com.android.systemui.hooks.LockscreenContentHook
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardClockViewModel
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardSmartspaceViewModel
 import com.android.systemui.plugins.keyguard.VRectF
@@ -63,8 +58,9 @@ import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenSc
 import com.android.systemui.res.R
 import com.android.systemui.shade.ShadeDisplayAware
 import dagger.Lazy
+import java.util.Optional
 import javax.inject.Inject
-import org.avium.systemui.lockscreen.CustomLockscreenRepository
+import kotlin.jvm.optionals.getOrNull
 
 @SysUISingleton
 /** Provides default clock regions, if not overridden by the clock itself */
@@ -75,7 +71,7 @@ constructor(
     private val keyguardClockViewModel: KeyguardClockViewModel,
     private val keyguardSmartspaceViewModel: KeyguardSmartspaceViewModel,
     private val deviceEntryInteractor: Lazy<DeviceEntryInteractor>,
-    private val customLockscreenRepository: CustomLockscreenRepository,
+    private val lockscreenContentHook: Optional<LockscreenContentHook> = Optional.empty(),
 ) : LockscreenElementProvider {
     override val elements: List<LockscreenElement> by lazy {
         listOf(SmallClockRegionElement(), LargeClockRegionElement())
@@ -88,39 +84,14 @@ constructor(
 
         @Composable
         override fun LockscreenScope<ElementContentScope>.LockscreenElement() {
-            val isCustomLockscreenEnabled: Boolean by
-                customLockscreenRepository.isEnabled.collectAsStateWithLifecycle()
-            if (isCustomLockscreenEnabled) {
-                val customClockBottomPx: Int by
-                    customLockscreenRepository.customClockBottomPx.collectAsStateWithLifecycle()
-                val density = LocalDensity.current
-                val appContext = this@ClockRegionElementProvider.context
-                val screenHeightPx = appContext.resources.displayMetrics.heightPixels
-                val statusBarHeightPx =
-                    maxOf(
-                        WindowInsets.statusBars.getTop(density),
-                        SystemBarUtils.getStatusBarHeight(appContext),
-                    )
-                val minBottomPx =
-                    statusBarHeightPx +
-                        with(density) {
-                            (dimensionResource(R.dimen.keyguard_clock_top_margin) +
-                                    dimensionResource(clocksR.dimen.small_clock_height) +
-                                    dimensionResource(clocksR.dimen.date_weather_view_height))
-                                .roundToPx()
-                        }
-                val fallbackBottomPx = (screenHeightPx * 0.36f).toInt()
-                val maxBottomPx = (screenHeightPx * 0.48f).toInt().coerceAtLeast(minBottomPx)
-                val targetBottomPx =
-                    (if (customClockBottomPx > 0) customClockBottomPx else fallbackBottomPx)
-                        .coerceIn(minBottomPx, maxBottomPx)
-                val gapPx = with(density) { 16.dp.roundToPx() }
-                val spacerHeightDp =
-                    with(density) {
-                        (targetBottomPx + gapPx - statusBarHeightPx).coerceAtLeast(0).toDp()
-                    }
-                Spacer(modifier = Modifier.fillMaxWidth().height(spacerHeightDp))
-                return
+            val hook = lockscreenContentHook.getOrNull()
+            if (hook != null) {
+                val isCustomLockscreenEnabled: Boolean by
+                    hook.isCustomLockscreenEnabled.collectAsStateWithLifecycle()
+                if (isCustomLockscreenEnabled) {
+                    hook.RenderCustomClockSpacer(Modifier)
+                    return
+                }
             }
             val shouldDateWeatherBeBelowSmallClock: Boolean by
                 keyguardClockViewModel.shouldDateWeatherBeBelowSmallClock
@@ -180,10 +151,13 @@ constructor(
 
         @Composable
         override fun LockscreenScope<ElementContentScope>.LockscreenElement() {
-            val isCustomLockscreenEnabled: Boolean by
-                customLockscreenRepository.isEnabled.collectAsStateWithLifecycle()
-            if (isCustomLockscreenEnabled) {
-                return
+            val hook = lockscreenContentHook.getOrNull()
+            if (hook != null) {
+                val isCustomLockscreenEnabled: Boolean by
+                    hook.isCustomLockscreenEnabled.collectAsStateWithLifecycle()
+                if (isCustomLockscreenEnabled) {
+                    return
+                }
             }
             val shouldDateWeatherBeBelowLargeClock: Boolean by
                 keyguardClockViewModel.shouldDateWeatherBeBelowLargeClock

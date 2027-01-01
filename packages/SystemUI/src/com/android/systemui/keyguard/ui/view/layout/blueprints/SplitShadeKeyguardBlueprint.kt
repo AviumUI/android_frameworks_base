@@ -18,6 +18,7 @@
 package com.android.systemui.keyguard.ui.view.layout.blueprints
 
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.hooks.KeyguardBlueprintHook
 import com.android.systemui.keyguard.shared.model.KeyguardBlueprint
 import com.android.systemui.keyguard.shared.model.KeyguardSection
 import com.android.systemui.keyguard.ui.view.layout.sections.AccessibilityActionsSection
@@ -41,9 +42,6 @@ import com.android.systemui.util.kotlin.getOrNull
 import java.util.Optional
 import javax.inject.Inject
 import javax.inject.Named
-import org.avium.systemui.lockscreen.CustomLockscreenRepository
-import org.avium.systemui.lockscreen.sections.CustomClockSection
-import org.avium.systemui.lockscreen.sections.NotificationIconsSection
 
 /**
  * Split-shade layout, mostly used for larger devices like foldables and tablets when in landscape
@@ -73,9 +71,7 @@ constructor(
     keyguardSliceViewSection: KeyguardSliceViewSection,
     smartspaceSection: SmartspaceSection,
     mediaSection: SplitShadeMediaSection,
-    private val customLockscreenRepository: CustomLockscreenRepository,
-    private val customClockSection: CustomClockSection,
-    private val notificationIconsSection: NotificationIconsSection,
+    private val blueprintHook: Optional<KeyguardBlueprintHook> = Optional.empty(),
 ) : KeyguardBlueprint {
     override val id: String = ID
 
@@ -103,15 +99,7 @@ constructor(
     override val sections: List<KeyguardSection>
         get() {
             SceneContainerFlag.assertInLegacyMode()
-            return if (customLockscreenRepository.isEnabled.value) {
-                allSections.filterNot {
-                    it is ClockSection || it is SmartspaceSection ||
-                        it is KeyguardSliceViewSection || it is AodNotificationIconsSection ||
-                        it is AodPromotedNotificationSection
-                } + customClockSection + notificationIconsSection
-            } else {
-                allSections
-            }
+            return blueprintHook.getOrNull()?.transformSections(id, allSections) ?: allSections
         }
 
     companion object {

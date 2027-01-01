@@ -23,6 +23,7 @@ import android.transition.TransitionManager
 import androidx.constraintlayout.widget.ConstraintLayout
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.keyguard.domain.interactor.KeyguardBlueprintInteractor
+import com.android.systemui.keyguard.shared.model.KeyguardSection
 import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor
 import com.android.systemui.keyguard.shared.model.KeyguardState
 import com.android.systemui.keyguard.ui.view.layout.blueprints.transitions.IntraBlueprintTransition
@@ -47,8 +48,10 @@ constructor(
 ) {
     private val logger = Logger(blueprintLog, "KeyguardBlueprintViewModel")
     val blueprint = keyguardBlueprintInteractor.blueprint
-    val customLockscreenSettingsVersion =
-        keyguardBlueprintInteractor.customLockscreenSettingsVersion
+    val invalidationVersion = keyguardBlueprintInteractor.invalidationVersion
+
+    fun sectionsToRebuildOnInvalidation(sections: List<KeyguardSection>): List<KeyguardSection> =
+        keyguardBlueprintInteractor.sectionsToRebuildOnInvalidation(sections)
     val blueprintId = keyguardBlueprintInteractor.blueprintId
     val refreshTransition = keyguardBlueprintInteractor.refreshTransition
 

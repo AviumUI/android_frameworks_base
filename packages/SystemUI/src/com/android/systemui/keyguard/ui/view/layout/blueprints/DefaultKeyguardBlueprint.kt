@@ -18,6 +18,7 @@
 package com.android.systemui.keyguard.ui.view.layout.blueprints
 
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.hooks.KeyguardBlueprintHook
 import com.android.systemui.keyguard.shared.model.KeyguardBlueprint
 import com.android.systemui.keyguard.shared.model.KeyguardSection
 import com.android.systemui.keyguard.ui.view.layout.sections.AccessibilityActionsSection
@@ -40,9 +41,6 @@ import java.util.Optional
 import javax.inject.Inject
 import javax.inject.Named
 import kotlin.jvm.optionals.getOrNull
-import org.avium.systemui.lockscreen.sections.CustomClockSection
-import org.avium.systemui.lockscreen.sections.NotificationIconsSection
-import org.avium.systemui.lockscreen.CustomLockscreenRepository
 
 /**
  * Positions elements of the lockscreen to the default position.
@@ -72,9 +70,7 @@ constructor(
     private val smartspaceSection: SmartspaceSection,
     private val keyguardSliceViewSection: KeyguardSliceViewSection,
     private val udfpsAccessibilityOverlaySection: DefaultUdfpsAccessibilityOverlaySection,
-    private val customClockSection: CustomClockSection,
-    private val notificationIconsSection: NotificationIconsSection,
-    private val customLockscreenRepository: CustomLockscreenRepository,
+    private val blueprintHook: Optional<KeyguardBlueprintHook> = Optional.empty(),
 ) : KeyguardBlueprint {
     override val id: String = DEFAULT
 
@@ -100,15 +96,7 @@ constructor(
                     udfpsAccessibilityOverlaySection, // Add LAST: Intentionally has z-order above others
                 )
 
-            return if (customLockscreenRepository.isEnabled.value) {
-                allSections.filterNot {
-                    it is ClockSection || it is SmartspaceSection ||
-                        it is KeyguardSliceViewSection || it is AodNotificationIconsSection ||
-                        it is AodPromotedNotificationSection
-                } + customClockSection + notificationIconsSection
-            } else {
-                allSections
-            }
+            return blueprintHook.getOrNull()?.transformSections(id, allSections) ?: allSections
         }
 
     companion object {

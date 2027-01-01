@@ -226,14 +226,13 @@ import java.util.function.Consumer;
 import javax.inject.Inject;
 import javax.inject.Provider;
 
-import org.avium.systemui.lockscreen.CustomLockscreenClockManager;
+import com.android.systemui.hooks.KeyguardBlueprintHook;
 
 @SysUISingleton
 public final class NotificationPanelViewController implements
         ShadeSurface, Dumpable, BrightnessMirrorShowingInteractor {
 
     public static final String TAG = NotificationPanelView.class.getSimpleName();
-    private static final String AVIUM_TAG = "AVIUM_LOCKSCREEN";
     private static final boolean DEBUG_LOGCAT = Log.isLoggable(TAG, Log.DEBUG);
     private static final boolean DEBUG_DRAWABLE = false;
     /** The parallax amount of the quick settings translation when dragging down the panel. */
@@ -242,8 +241,7 @@ public final class NotificationPanelViewController implements
     private static final long SHADE_OPEN_SPRING_OUT_DURATION = 350L;
     private static final long SHADE_OPEN_SPRING_BACK_DURATION = 400L;
 
-    //Ext add
-    private final CustomLockscreenClockManager mCustomLockscreenClockManager;
+    private final Optional<KeyguardBlueprintHook> mKeyguardBlueprintHook;
 
     /**
      * The factor of the usual high velocity that is needed in order to reach the maximum overshoot
@@ -657,7 +655,7 @@ public final class NotificationPanelViewController implements
             BrightnessMirrorShowingRepository brightnessMirrorShowingRepository,
             BlurConfig blurConfig,
             Lazy<ShadeDisplaysRepository> shadeDisplaysRepository,
-            CustomLockscreenClockManager customLockscreenClockManager,
+            Optional<KeyguardBlueprintHook> keyguardBlueprintHook,
             WindowRootViewBlurInteractor windowRootViewBlurInteractor,
             HeadsUpNotificationInteractor headsUpNotificationInteractor) {
         mBlurConfig = blurConfig;
@@ -669,8 +667,7 @@ public final class NotificationPanelViewController implements
                 updateExpandedHeightToMaxHeight();
             }
         });
-        //Ext add
-        mCustomLockscreenClockManager = customLockscreenClockManager;
+        mKeyguardBlueprintHook = keyguardBlueprintHook;
         mAmbientState = ambientState;
         mView = view;
         mStatusBarKeyguardViewManager = statusBarKeyguardViewManager;
@@ -3446,7 +3443,8 @@ public final class NotificationPanelViewController implements
             ExpandableView.OnHeightChangedListener {
         @Override
         public void onHeightChanged(ExpandableView view, boolean needsAnimation, String caller) {
-            mCustomLockscreenClockManager.onNotificationStateChanged(hasVisibleNotifications());
+            mKeyguardBlueprintHook.ifPresent(
+                    hook -> hook.onNotificationStateChanged(hasVisibleNotifications()));
             // Block update if we are in QS and just the top padding changed (i.e. view == null).
             if (view == null && mQsController.getExpanded()) {
                 return;
@@ -3469,7 +3467,8 @@ public final class NotificationPanelViewController implements
 
         @Override
         public void onReset(ExpandableView view) {
-            mCustomLockscreenClockManager.onNotificationStateChanged(hasVisibleNotifications());
+            mKeyguardBlueprintHook.ifPresent(
+                    hook -> hook.onNotificationStateChanged(hasVisibleNotifications()));
         }
     }
 
@@ -3675,7 +3674,8 @@ public final class NotificationPanelViewController implements
             mConfigurationListener.onThemeChanged();
             mFalsingManager.addTapListener(mFalsingTapListener);
             mKeyguardIndicationController.init();
-            mCustomLockscreenClockManager.onNotificationStateChanged(hasVisibleNotifications());
+            mKeyguardBlueprintHook.ifPresent(
+                    hook -> hook.onNotificationStateChanged(hasVisibleNotifications()));
         }
 
         @Override

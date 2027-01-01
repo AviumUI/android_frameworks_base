@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import com.android.compose.animation.scene.ContentScope
 import com.android.compose.animation.scene.ElementContentScope
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.hooks.LockscreenContentHook
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.notifications.ui.composable.ConstrainedNotificationStack
 import com.android.systemui.plugins.keyguard.ui.composable.elements.BaseLockscreenElement.ElementSource
@@ -40,7 +41,9 @@ import com.android.systemui.statusbar.notification.stack.ui.viewbinder.SharedNot
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.NotificationsPlaceholderViewModel
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.SharedNotificationContainerViewModel
 import dagger.Lazy
+import java.util.Optional
 import javax.inject.Inject
+import kotlin.jvm.optionals.getOrNull
 
 @SysUISingleton
 class NotificationStackElementProvider
@@ -53,6 +56,7 @@ constructor(
     sharedNotificationContainerViewModel: SharedNotificationContainerViewModel,
     stackScrollLayout: NotificationStackScrollLayout,
     sharedNotificationContainerBinder: SharedNotificationContainerBinder,
+    private val lockscreenContentHook: Optional<LockscreenContentHook> = Optional.empty(),
 ) : LockscreenElementProvider {
     override val elements: List<LockscreenElement> by lazy { listOf(NotificationElement()) }
 
@@ -87,11 +91,27 @@ constructor(
 
     @Composable
     private fun ContentScope.NotificationStack(modifier: Modifier = Modifier) {
-        ConstrainedNotificationStack(
-            stackScrollView = stackScrollView.get(),
-            viewModel =
-                rememberViewModel("Notifications") { viewModelFactory.create(Scenes.Lockscreen) },
-            modifier = modifier.fillMaxSize(),
-        )
+        val hook = lockscreenContentHook.getOrNull()
+        if (hook != null) {
+            with(hook) {
+                RenderNotificationStackSlot(modifier = modifier) { slotModifier ->
+                    ConstrainedNotificationStack(
+                        stackScrollView = stackScrollView.get(),
+                        viewModel =
+                            rememberViewModel("Notifications") {
+                                viewModelFactory.create(Scenes.Lockscreen)
+                            },
+                        modifier = slotModifier.fillMaxSize(),
+                    )
+                }
+            }
+        } else {
+            ConstrainedNotificationStack(
+                stackScrollView = stackScrollView.get(),
+                viewModel =
+                    rememberViewModel("Notifications") { viewModelFactory.create(Scenes.Lockscreen) },
+                modifier = modifier.fillMaxSize(),
+            )
+        }
     }
 }

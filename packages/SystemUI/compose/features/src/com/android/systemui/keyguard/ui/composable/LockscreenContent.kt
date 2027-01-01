@@ -17,29 +17,22 @@
 package com.android.systemui.keyguard.ui.composable
 
 import android.view.View
-import android.view.ViewGroup
-import android.view.ViewTreeObserver
-import android.widget.FrameLayout
 import androidx.annotation.VisibleForTesting
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.animation.scene.ContentScope
 import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.compose.snapshot.ObserveReads
@@ -48,6 +41,7 @@ import com.android.internal.jank.Cuj.CujType
 import com.android.internal.jank.InteractionJankMonitor
 import com.android.systemui.common.ui.compose.RecompositionScope
 import com.android.systemui.compose.modifiers.sysuiResTag
+import com.android.systemui.hooks.LockscreenContentHook
 import com.android.systemui.keyguard.domain.interactor.KeyguardClockInteractor
 import com.android.systemui.keyguard.shared.model.KeyguardState
 import com.android.systemui.keyguard.shared.transition.KeyguardTransitionAnimationCallback
@@ -63,9 +57,6 @@ import com.android.systemui.qs.panels.ui.compose.AviumShadeHooks
 import com.android.systemui.scene.shared.model.Overlays
 import kotlin.math.min
 import kotlinx.coroutines.flow.first
-import com.android.systemui.statusbar.notification.domain.interactor.ActiveNotificationsInteractor
-import org.avium.systemui.lockscreen.CustomLockscreenClockManager
-import org.avium.systemui.lockscreen.CustomLockscreenRepository
 import platform.test.motion.compose.values.MotionTestValueKey
 import platform.test.motion.compose.values.motionTestValues
 
@@ -82,9 +73,7 @@ class LockscreenContent(
     private val lockscreenElements: LockscreenElements,
     private val clockInteractor: KeyguardClockInteractor,
     private val interactionJankMonitor: InteractionJankMonitor,
-    private val customLockscreenRepository: CustomLockscreenRepository? = null,
-    private val customLockscreenClockManager: CustomLockscreenClockManager? = null,
-    private val activeNotificationsInteractor: ActiveNotificationsInteractor? = null,
+    private val lockscreenContentHook: LockscreenContentHook? = null,
 ) {
     @Composable
     fun ContentScope.Content(modifier: Modifier = Modifier) {
@@ -176,130 +165,12 @@ class LockscreenContent(
             lockscreenBehindScrimViewModel,
             Modifier.element(LockscreenElementKeys.BehindScrim),
         )
-        if (customLockscreenRepository != null && customLockscreenClockManager != null) {
-            val customLockscreenEnabled: Boolean by
-                customLockscreenRepository.isEnabled.collectAsStateWithLifecycle()
-            val customLockscreenVersion: Long by
-                customLockscreenRepository.settingsVersion.collectAsStateWithLifecycle()
-            val hasNotifications: Boolean by
-                if (activeNotificationsInteractor != null) {
-                    activeNotificationsInteractor.areAnyNotificationsPresent
-                        .collectAsStateWithLifecycle(
-                            initialValue =
-                                activeNotificationsInteractor.areAnyNotificationsPresentValue
-                        )
-                } else {
-                    remember { mutableStateOf(false) }
-                }
-            var customClockContainer by remember { mutableStateOf<FrameLayout?>(null) }
-            LaunchedEffect(customLockscreenEnabled, customLockscreenVersion, hasNotifications) {
-                if (customLockscreenEnabled) {
-                    customLockscreenClockManager.onNotificationStateChanged(hasNotifications)
-                    customClockContainer?.let { container ->
-                        container.post {
-                            customLockscreenRepository.setCustomClockBottomPx(
-                                measureUpperCustomClockBottomPx(container)
-                            )
-                        }
-                    }
-                } else {
-                    customLockscreenRepository.setCustomClockBottomPx(0)
-                }
-            }
-            if (customLockscreenEnabled) {
-                DisposableEffect(Unit) {
-                    onDispose {
-                        customClockContainer = null
-                        customLockscreenRepository.setCustomClockBottomPx(0)
-                        customLockscreenClockManager.onDestroy()
-                    }
-                }
-                key(customLockscreenVersion) {
-                    AndroidView(
-                        factory = { ctx ->
-                            customLockscreenClockManager.reload()
-                            val clockView = customLockscreenClockManager.view
-                            customLockscreenClockManager.onNotificationStateChanged(
-                                hasNotifications
-                            )
-                            FrameLayout(ctx).apply {
-                                if (clockView != null) {
-                                    (clockView.parent as? ViewGroup)?.removeView(clockView)
-                                    addView(
-                                        clockView,
-                                        FrameLayout.LayoutParams(
-                                            ViewGroup.LayoutParams.MATCH_PARENT,
-                                            ViewGroup.LayoutParams.MATCH_PARENT,
-                                        ),
-                                    )
-                                }
-                                val updateClockBounds = {
-                                    customLockscreenRepository.setCustomClockBottomPx(
-                                        measureUpperCustomClockBottomPx(this)
-                                    )
-                                }
-                                val layoutListener =
-                                    ViewTreeObserver.OnGlobalLayoutListener { updateClockBounds() }
-                                addOnAttachStateChangeListener(
-                                    object : View.OnAttachStateChangeListener {
-                                        override fun onViewAttachedToWindow(v: View) {
-                                            v.viewTreeObserver.addOnGlobalLayoutListener(
-                                                layoutListener
-                                            )
-                                            v.post { updateClockBounds() }
-                                        }
-
-                                        override fun onViewDetachedFromWindow(v: View) {
-                                            if (v.viewTreeObserver.isAlive) {
-                                                v.viewTreeObserver.removeOnGlobalLayoutListener(
-                                                    layoutListener
-                                                )
-                                            }
-                                        }
-                                    }
-                                )
-                                customClockContainer = this
-                            }
-                        },
-                        modifier =
-                            Modifier.fillMaxSize().graphicsLayer {
-                                val transitions = layoutState.currentTransitions
-                                val hideForDualShadeSwitch =
-                                    AviumShadeHooks.provider != null &&
-                                        transitions.isNotEmpty() &&
-                                        ((transitions.any {
-                                            it.fromContent == Overlays.NotificationsShade ||
-                                                it.fromContent == Overlays.QuickSettingsShade
-                                        } &&
-                                            transitions.any {
-                                                it.toContent == Overlays.NotificationsShade ||
-                                                    it.toContent == Overlays.QuickSettingsShade
-                                            }) ||
-                                            (Overlays.QuickSettingsShade in
-                                                layoutState.currentOverlays &&
-                                                transitions.any {
-                                                    it.fromContent == Overlays.NotificationsShade
-                                                }) ||
-                                            (Overlays.NotificationsShade in
-                                                layoutState.currentOverlays &&
-                                                transitions.any {
-                                                    it.fromContent == Overlays.QuickSettingsShade
-                                                }))
-                                val rootAlpha =
-                                    if (hideForDualShadeSwitch) {
-                                        0f
-                                    } else {
-                                        LockscreenElementKeys.Root.currentAlpha() ?: 1f
-                                    }
-                                val rootScale = LockscreenElementKeys.Root.currentScale()
-                                alpha = min(viewModel.alpha, contentAlphaAnimatable.value) * rootAlpha
-                                if (rootScale != null) {
-                                    scaleX = rootScale.scaleX
-                                    scaleY = rootScale.scaleY
-                                }
-                            },
-                    )
-                }
+        lockscreenContentHook?.let { hook ->
+            with(hook) {
+                RenderCustomLockscreenOverlay(
+                    contentAlphaProvider = { min(viewModel.alpha, contentAlphaAnimatable.value) },
+                    modifier = Modifier,
+                )
             }
         }
         with(lockscreenElements) {
@@ -387,36 +258,3 @@ private class KeyguardTransitionAnimationCallbackImpl(
     }
 }
 
-private fun measureUpperCustomClockBottomPx(root: ViewGroup): Int {
-    val containerHeight = root.height
-    if (containerHeight <= 0) return 0
-    val maxLeafHeight = (containerHeight * 0.6f).toInt()
-    val maxUpperTop = (containerHeight * 0.55f).toInt()
-    val maxUpperBottom = (containerHeight * 0.72f).toInt()
-    var maxBottom = 0
-
-    fun walk(view: View, offsetY: Float) {
-        if (view.visibility != View.VISIBLE) return
-        if (view is ViewGroup) {
-            for (i in 0 until view.childCount) {
-                val child = view.getChildAt(i)
-                walk(child, offsetY + child.top + child.translationY)
-            }
-            return
-        }
-        val width = view.width
-        val height = view.height
-        if (width <= 0 || height <= 0 || height >= maxLeafHeight) return
-        val top = offsetY.toInt()
-        val bottom = (offsetY + height).toInt()
-        if (top < maxUpperTop && bottom <= maxUpperBottom && bottom > maxBottom) {
-            maxBottom = bottom
-        }
-    }
-
-    for (i in 0 until root.childCount) {
-        val child = root.getChildAt(i)
-        walk(child, child.top + child.translationY)
-    }
-    return maxBottom
-}

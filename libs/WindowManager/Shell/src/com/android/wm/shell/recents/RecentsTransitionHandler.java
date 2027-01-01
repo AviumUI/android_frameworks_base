@@ -281,6 +281,11 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
         ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
                 "RecentsTransitionHandler.startRealRecentsTransition(): displayId=%d", displayId);
 
+        final float[] aviumMidOpenBounds =
+                options != null ? options.getFloatArray("avium_mid_open_bounds") : null;
+        if (options != null && aviumMidOpenBounds != null) {
+            options.remove("avium_mid_open_bounds");
+        }
         final WindowContainerTransaction wct = requestWct != null
                 ? requestWct : new WindowContainerTransaction();
         wct.sendPendingIntent(intent, fillIn, options);
@@ -306,6 +311,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
 
         final RecentsController controller = new RecentsController(listener, displayId,
                 mDesktopState);
+        controller.setAviumMidOpenBounds(aviumMidOpenBounds);
         if (transition != null) {
             controller.setTransition(transition);
             mControllers.add(controller);
@@ -512,6 +518,11 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
         private TransitionInfo mMergingInfo;
         private boolean mOpeningSeparateHome = false;
         private boolean mPausingSeparateHome = false;
+        @Nullable private float[] mAviumMidOpenBounds = null;
+
+        void setAviumMidOpenBounds(@Nullable float[] bounds) {
+            mAviumMidOpenBounds = bounds;
+        }
         private ArrayMap<SurfaceControl, SurfaceControl> mLeashMap = null;
         private PictureInPictureSurfaceTransaction mPipTransaction = null;
         // This is the transition that backs the entire recents transition, and the one that the
@@ -848,6 +859,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
             } catch (RemoteException e) {
                 Slog.e(TAG, "Error canceling previous recents animation", e);
             }
+            restoreSyntheticHomeTaskSurface();
             cleanUp();
             return true;
         }
@@ -874,9 +886,26 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                     Slog.e(TAG, "Failed to report transition finished", e);
                 }
             }
-            // TODO(b/366021931): Clean up leashes accordingly
+            // Restore real Home task surface handed out directly by startSyntheticTransition()
+            // so a synthetic gesture-to-home can never leave Task=1 stuck at alpha=0 (b/366021931).
+            restoreSyntheticHomeTaskSurface();
             cleanUp();
             return true;
+        }
+
+        private void restoreSyntheticHomeTaskSurface() {
+            final SurfaceControl homeSurface = mShellTaskOrganizer.getHomeTaskSurface(mDisplayId);
+            if (homeSurface != null && homeSurface.isValid()) {
+                final SurfaceControl.Transaction resetTx = new SurfaceControl.Transaction();
+                resetTx.setMatrix(homeSurface, 1f, 0f, 0f, 1f)
+                        .setPosition(homeSurface, 0f, 0f)
+                        .setWindowCrop(homeSurface, null)
+                        .setCornerRadius(homeSurface, 0f)
+                        .setAlpha(homeSurface, 1f)
+                        .show(homeSurface)
+                        .apply();
+                resetTx.close();
+            }
         }
 
         boolean start(TransitionInfo info, SurfaceControl.Transaction t,
@@ -982,12 +1011,53 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                             // wallpapers go into the "below" layer space
                             belowLayers - i, info, t, mLeashMap);
                     wallpapers.add(target);
-                    // Make all the wallpapers opaque since we want them visible from the start
-                    t.setAlpha(target.leash, 1);
+                    // Make all the wallpapers visible and opaque from the start
+                    t.show(target.leash).setAlpha(target.leash, 1);
                 } else if (leafTaskFilter.test(change)) {
                     // start by putting everything into the "below" layer space.
                     final RemoteAnimationTarget target = TransitionUtil.newTarget(change,
                             belowLayers - i, info, t, mLeashMap);
+                    if (mAviumMidOpenBounds != null
+                            && mAviumMidOpenBounds.length >= 6
+                            && taskInfo != null
+                            && TransitionUtil.isClosingType(change.getMode())
+                            && taskInfo.taskId == Math.round(mAviumMidOpenBounds[0])
+                            && target.leash != null && target.leash.isValid()) {
+                        // Reset raw inner task surface to identity and stamp the mid-open bounds
+                        // onto the outer target.leash BEFORE t.apply(), preserving centerCrop
+                        // anchor on cold launches so Splash emblems never jump downward (r9).
+                        final float dispW = Math.max(1f, change.getEndAbsBounds().width());
+                        final float dispH = Math.max(1f, change.getEndAbsBounds().height());
+                        final float left = mAviumMidOpenBounds[1];
+                        final float top = mAviumMidOpenBounds[2];
+                        final float width = mAviumMidOpenBounds[3];
+                        final float height = mAviumMidOpenBounds[4];
+                        final float cornerRadius = mAviumMidOpenBounds[5];
+                        final boolean centerCrop =
+                                mAviumMidOpenBounds.length >= 7 && mAviumMidOpenBounds[6] > 0.5f;
+                        if (width > 1f && width < dispW * 0.96f) {
+                            final float scale = Math.max(0.01f, Math.min(1f, width / dispW));
+                            final int cropW = Math.round(dispW);
+                            final int cropH = Math.round(Math.max(
+                                    dispW * 0.5f, Math.min(dispH, height / scale)));
+                            final int cropTop = centerCrop ? Math.round((dispH - cropH) * 0.5f) : 0;
+                            final Rect crop = new Rect(0, cropTop, cropW, cropTop + cropH);
+                            final SurfaceControl rawLeash = change.getLeash();
+                            if (rawLeash != null && rawLeash.isValid()) {
+                                t.setMatrix(rawLeash, 1f, 0f, 0f, 1f)
+                                        .setPosition(rawLeash, 0f, 0f)
+                                        .setCrop(rawLeash, null)
+                                        .setCornerRadius(rawLeash, 0f)
+                                        .setAlpha(rawLeash, 1f);
+                            }
+                            t.setMatrix(target.leash, scale, 0f, 0f, scale)
+                                    .setPosition(target.leash, left, top - cropTop * scale)
+                                    .setCrop(target.leash, crop)
+                                    .setCornerRadius(target.leash, cornerRadius / scale)
+                                    .setAlpha(target.leash, 1f);
+                        }
+                        mAviumMidOpenBounds = null;
+                    }
                     addCornerRadiusToRemoteAnimationTarget(target, taskInfo);
                     apps.add(target);
                     if (TransitionUtil.isClosingType(change.getMode())) {
@@ -1019,13 +1089,10 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                         // the pausing apps.
                         t.setLayer(target.leash, layer);
                     } else if (taskInfo != null && taskInfo.topActivityType == ACTIVITY_TYPE_HOME) {
-                        if (!mDesktopState.shouldShowHomeBehindDesktop(mDisplayId)) {
+                        if (!mDesktopState.shouldShowHomeBehindDesktop(mDisplayId)
+                                && mPausingSeparateHome) {
                             ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
                                     "  hiding home taskId=%d", taskInfo.taskId);
-                            // Hide the Home task (Launcher) so that it doesn't cause a flicker by
-                            // appearing before the animation itself starts.
-                            // TODO: b/399160023 remove this when we stop using transition-type
-                            //  checks in transition utils.
                             t.setAlpha(target.leash, 0f);
                         }
                     } else if (TransitionUtil.isOpeningType(change.getMode())) {
@@ -1999,6 +2066,13 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                     ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
                             "  reorder task#%d to top", taskState.mTaskInfo.taskId);
                     wct.reorder(taskState.mToken, true /* onTop */);
+                    if (taskState.mTaskInfo != null && !taskState.mTaskInfo.isFreeform()) {
+                        t.setMatrix(taskState.mTaskSurface, 1f, 0f, 0f, 1f)
+                                .setPosition(taskState.mTaskSurface, 0f, 0f)
+                                .setWindowCrop(taskState.mTaskSurface, null)
+                                .setCornerRadius(taskState.mTaskSurface, 0f)
+                                .setAlpha(taskState.mTaskSurface, 1f);
+                    }
                     t.show(taskState.mTaskSurface);
                 }
                 setCornerRadiusForFreeformTasks(mRecentTasksController.getContext(), t,
@@ -2008,6 +2082,46 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                 }
                 // We are manipulating the window hierarchy, which should only be done with the
                 // bookend transition
+                requiresBookendTransition = true;
+            } else if (toHome && mState == STATE_NEW_TASK
+                    && mOpeningTasks != null && !mOpeningTasks.isEmpty()
+                    && mRecentsTask != null && !mOpeningSeparateHome) {
+                ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
+                        "  returning to home from interrupted new task");
+                wct.reorder(mRecentsTask, true /* onTop */);
+                SurfaceControl recentsSurface = null;
+                if (mInfo != null) {
+                    final TransitionInfo.Change recentsChange = mInfo.getChange(mRecentsTask);
+                    if (recentsChange != null) {
+                        recentsSurface = recentsChange.getLeash();
+                    }
+                }
+                if (recentsSurface == null && mTaskStates != null) {
+                    final TaskState recentsState = mTaskStates.get(mRecentsTask);
+                    if (recentsState != null) {
+                        recentsSurface = recentsState.mTaskSurface;
+                    }
+                }
+                if (recentsSurface == null) {
+                    recentsSurface = mShellTaskOrganizer.getHomeTaskSurface(mDisplayId);
+                }
+                if (recentsSurface != null && recentsSurface.isValid()) {
+                    t.setMatrix(recentsSurface, 1f, 0f, 0f, 1f)
+                            .setPosition(recentsSurface, 0f, 0f)
+                            .setWindowCrop(recentsSurface, null)
+                            .setCornerRadius(recentsSurface, 0f)
+                            .setAlpha(recentsSurface, 1f)
+                            .show(recentsSurface);
+                }
+                for (int i = 0; i < mOpeningTasks.size(); ++i) {
+                    cleanUpPausingOrClosingTask(mOpeningTasks.get(i), wct, t, sendUserLeaveHint);
+                }
+                for (int i = 0; i < mPausingTasks.size(); ++i) {
+                    cleanUpPausingOrClosingTask(mPausingTasks.get(i), wct, t, sendUserLeaveHint);
+                }
+                for (int i = 0; i < mClosingTasks.size(); ++i) {
+                    cleanUpPausingOrClosingTask(mClosingTasks.get(i), wct, t, sendUserLeaveHint);
+                }
                 requiresBookendTransition = true;
             } else if (toHome && mOpeningSeparateHome && mPausingTasks != null) {
                 ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION, "  3p launching home");
@@ -2309,7 +2423,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
             ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
                     "[%d] RecentsController.detachNavigationBarFromApp", mInstanceId);
             mExecutor.execute(() -> {
-                if (mTransition == null) return;
+                if (mTransition == null || isSyntheticTransition()) return;
                 try {
                     ActivityTaskManager.getService().detachNavigationBarFromApp(mTransition);
                 } catch (RemoteException e) {

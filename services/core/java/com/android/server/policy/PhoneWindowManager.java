@@ -275,6 +275,7 @@ import com.android.server.wm.WindowManagerInternal;
 import com.android.server.wm.WindowManagerInternal.AppTransitionListener;
 
 import org.avium.server.policy.DeviceKeyHandlerHook;
+import org.avium.server.policy.HardwareKeysHook;
 
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -770,6 +771,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
     private boolean mInteractiveDozeEnabled;
 
     private final DeviceKeyHandlerHook mDeviceKeyHandlerHook = new DeviceKeyHandlerHook();
+    private final HardwareKeysHook mHardwareKeysHook = HardwareKeysHook.getInstance();
 
     private final boolean mVisibleBackgroundUsersEnabled = isVisibleBackgroundFullUsersEnabled();
 
@@ -2552,6 +2554,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                         && mContext.getResources().getBoolean(
                                 com.android.internal.R.bool.config_enableInteractiveDoze);
         mDeviceKeyHandlerHook.init(mContext, getClass().getClassLoader(), DEBUG_INPUT);
+        mHardwareKeysHook.init(mContext, mHandler);
     }
 
     /**
@@ -4537,6 +4540,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         final boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
         boolean isWakeKey = (policyFlags & WindowManagerPolicyConstants.FLAG_WAKE) != 0
                 || event.isWakeKey();
+        isWakeKey = mHardwareKeysHook.isWakeKey(keyCode, isWakeKey);
         boolean isKeyGestureTriggered =
                 (policyFlags & WindowManagerPolicyConstants.FLAG_KEY_GESTURE_TRIGGERED) != 0;
         // Events with unknown target display should fallback to the top focused display, except
@@ -4700,6 +4704,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
 
         if (mDeviceKeyHandlerHook.dispatchKeyEvent(event, DEBUG_INPUT)) {
             return 0;
+        }
+        if (interactive && down && mHardwareKeysHook.isHardwareButtonKey(keyCode)) {
+            mHardwareKeysHook.onUserActivity(true);
         }
 
         // Handle special keys.
@@ -5222,6 +5229,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      * is always considered a wake key.
      */
     private boolean isWakeKeyWhenScreenOff(int keyCode) {
+        final Boolean hardwareWakeOverride = mHardwareKeysHook.getWakeKeyOverride(keyCode);
+        if (hardwareWakeOverride != null) {
+            return hardwareWakeOverride;
+        }
         switch (keyCode) {
             case KeyEvent.KEYCODE_DPAD_UP:
             case KeyEvent.KEYCODE_DPAD_DOWN:
@@ -5574,6 +5585,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         setPendingSleepingGroup(displayGroupId);
 
         mKeyguardDelegate.onStartedGoingToSleep(pmSleepReason);
+        if (displayGroupId == Display.DEFAULT_DISPLAY_GROUP) {
+            mHardwareKeysHook.onInteractiveChanged(false);
+        }
     }
 
     // Called on the PowerManager's Notifier thread.
@@ -5675,6 +5689,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         mKeyguardDelegate.onFinishedWakingUp();
         if (mDisplayFoldController != null) {
             mDisplayFoldController.finishedWakingUp();
+        }
+        if (displayGroupId == Display.DEFAULT_DISPLAY_GROUP) {
+            mHardwareKeysHook.onInteractiveChanged(true);
         }
     }
 
@@ -6344,6 +6361,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
 
         mAutofillManagerInternal = LocalServices.getService(AutofillManagerInternal.class);
         mGestureLauncherService = LocalServices.getService(GestureLauncherService.class);
+        mHardwareKeysHook.systemReady();
     }
 
     /** {@inheritDoc} */
@@ -6873,6 +6891,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
             statusBar.setCurrentUser(newUserId);
         }
         mModifierShortcutManager.setCurrentUser(UserHandle.of(newUserId));
+        mHardwareKeysHook.onUserSwitched(newUserId);
     }
 
     @Override

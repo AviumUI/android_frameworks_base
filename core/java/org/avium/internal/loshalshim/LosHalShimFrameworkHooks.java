@@ -148,6 +148,40 @@ public final class LosHalShimFrameworkHooks {
     }
 
     /**
+     * Resolves an integer resource from {@link #LOSHALSHIM_PACKAGE_NAME} without a compile-time
+     * R-class dependency, falling back to {@code defaultValue} if the resource is unavailable.
+     */
+    public static int getInteger(
+            @NonNull Resources res, @NonNull String name, int defaultValue) {
+        final int resId = res.getIdentifier(name, "integer", LOSHALSHIM_PACKAGE_NAME);
+        if (resId == 0) {
+            return defaultValue;
+        }
+        try {
+            return res.getInteger(resId);
+        } catch (Resources.NotFoundException e) {
+            return defaultValue;
+        }
+    }
+
+    /**
+     * Resolves a float ({@code dimen}) resource from {@link #LOSHALSHIM_PACKAGE_NAME} without a
+     * compile-time R-class dependency, falling back to {@code defaultValue} if unavailable.
+     */
+    public static float getFloat(
+            @NonNull Resources res, @NonNull String name, float defaultValue) {
+        final int resId = res.getIdentifier(name, "dimen", LOSHALSHIM_PACKAGE_NAME);
+        if (resId == 0) {
+            return defaultValue;
+        }
+        try {
+            return res.getFloat(resId);
+        } catch (Resources.NotFoundException e) {
+            return defaultValue;
+        }
+    }
+
+    /**
      * Resolves a string-array resource from {@link #LOSHALSHIM_PACKAGE_NAME} without a
      * compile-time R-class dependency, returning {@code null} if unavailable.
      */

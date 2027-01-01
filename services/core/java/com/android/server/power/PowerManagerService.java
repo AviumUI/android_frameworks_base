@@ -167,6 +167,8 @@ import com.android.server.wm.WindowManagerInternal;
 
 import dalvik.annotation.optimization.NeverCompile;
 
+import org.avium.server.policy.HardwareKeysHook;
+
 import java.io.FileDescriptor;
 import java.io.PrintWriter;
 import java.lang.annotation.Retention;
@@ -367,6 +369,7 @@ public final class PowerManagerService extends SystemService
     private boolean mDisableScreenWakeLocksWhileCached;
 
     private LightsManager mLightsManager;
+    private HardwareKeysHook mHardwareKeysHook;
     private BatteryManagerInternal mBatteryManagerInternal;
     private PccSandboxManagerInternal mPccSandboxManagerInternal;
     private DisplayManagerInternal mDisplayManagerInternal;
@@ -792,6 +795,10 @@ public final class PowerManagerService extends SystemService
             // Release wake lock when default display is not interactive.
             if (mScreenTimeoutOverridePolicy != null && groupId == Display.DEFAULT_DISPLAY_GROUP) {
                 mScreenTimeoutOverridePolicy.onWakefulnessChange(mWakeLockSummary, wakefulness);
+            }
+            if (mHardwareKeysHook != null && groupId == Display.DEFAULT_DISPLAY_GROUP
+                    && mHardwareKeysHook.hasButtonOrKeyboardBacklight()) {
+                mHardwareKeysHook.onInteractiveChanged(wakefulness == WAKEFULNESS_AWAKE);
             }
 
             mDirty |= DIRTY_DISPLAY_GROUP_WAKEFULNESS;
@@ -1513,6 +1520,13 @@ public final class PowerManagerService extends SystemService
 
             mLightsManager = getLocalService(LightsManager.class);
             mAttentionLight = mLightsManager.getLight(LightsManager.LIGHT_ID_ATTENTION);
+            mHardwareKeysHook = HardwareKeysHook.getInstance();
+            mHardwareKeysHook.init(mContext, mHandler);
+            if (mHardwareKeysHook.hasButtonOrKeyboardBacklight()) {
+                mDisplayManager.registerDisplayListener(
+                        mHardwareKeysHook.createBrightnessDisplayListener(mDisplayManager),
+                        mHandler, DisplayManager.EVENT_TYPE_DISPLAY_BRIGHTNESS);
+            }
             updateDeviceConfigLocked();
             mDeviceConfigProvider.addOnPropertiesChangedListener(BackgroundThread.getExecutor(),
                     properties -> {
@@ -2348,6 +2362,11 @@ public final class PowerManagerService extends SystemService
                     || wakefulness == WAKEFULNESS_DOZING
                     || (flags & PowerManager.USER_ACTIVITY_FLAG_INDIRECT) != 0) {
                 return false;
+            }
+            if (mHardwareKeysHook != null && groupId == Display.DEFAULT_DISPLAY_GROUP
+                    && (flags & PowerManager.USER_ACTIVITY_FLAG_NO_CHANGE_LIGHTS) == 0
+                    && mHardwareKeysHook.hasButtonOrKeyboardBacklight()) {
+                mHardwareKeysHook.onUserActivity(event == PowerManager.USER_ACTIVITY_EVENT_BUTTON);
             }
 
             maybeUpdateForegroundProfileLastActivityLocked(eventTime);

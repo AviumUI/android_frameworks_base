@@ -143,12 +143,16 @@ bool FileDescriptorAllowlist::IsAllowed(const std::string& path) const {
         return true;
     }
 
-    // Allow Runtime Resource Overlays inside APEXes.
+    // Allow Runtime Resource Overlays inside APEXes (both /apex/<apex>/overlay/<name>.apk
+    // and nested /apex/<apex>/overlay/<subdir>/<name>.apk).
     static const char* kOverlayPathSuffix = "/overlay";
     if (android::base::StartsWith(path, kApexPrefix) &&
-        android::base::EndsWith(android::base::Dirname(path), kOverlayPathSuffix) &&
         android::base::EndsWith(path, kApkSuffix) && path.find("/../") == std::string::npos) {
-        return true;
+        const std::string dirname = android::base::Dirname(path);
+        if (android::base::EndsWith(dirname, kOverlayPathSuffix) ||
+            android::base::EndsWith(android::base::Dirname(dirname), kOverlayPathSuffix)) {
+            return true;
+        }
     }
 
     static const char* kOverlayIdmapPrefix = "/data/resource-cache/";

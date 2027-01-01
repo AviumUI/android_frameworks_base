@@ -25,7 +25,7 @@ import com.android.systemui.notifications.data.model.ActiveNotificationEntryMode
 import com.android.systemui.notifications.data.model.ActiveNotificationGroupModel
 import com.android.systemui.notifications.data.model.ActiveNotificationModel
 import com.android.systemui.notifications.data.model.CallType
-import org.avium.systemui.island.data.AviumIslandSettingsRepository
+import com.android.systemui.hooks.IslandPolicyHook
 import com.android.systemui.notifications.data.repository.ActiveNotificationListRepository
 import com.android.systemui.notifications.data.repository.ActiveNotificationsStore
 import com.android.systemui.notifications.data.repository.get
@@ -244,7 +244,7 @@ constructor(
     @Background bgContext: CoroutineContext,
     private val iconsInteractor: NotificationIconsInteractor,
     settingsRepository: NotificationListenerSettingsRepository,
-    private val aviumIslandSettingsRepository: AviumIslandSettingsRepository,
+    private val islandPolicyHook: Optional<IslandPolicyHook> = Optional.empty(),
 ) {
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -270,7 +270,9 @@ constructor(
         interactor: NotificationIconsInteractor,
         showLowPriority: Boolean,
     ): Flow<Set<ActiveNotificationIconModel>> {
-        return aviumIslandSettingsRepository.isEffectivelyEnabled.flatMapLatest { islandEnabled ->
+        val islandEnabledFlow =
+            islandPolicyHook.getOrNull()?.isEffectivelyEnabled ?: flowOf(false)
+        return islandEnabledFlow.flatMapLatest { islandEnabled ->
             interactor.filteredNotifSet(
                 showAmbient = false,
                 showLowPriority = showLowPriority,

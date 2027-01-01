@@ -63,7 +63,8 @@ import java.util.function.Consumer
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import org.avium.systemui.island.data.AviumIslandSettingsRepository
+import com.android.systemui.hooks.IslandPolicyHook
+import java.util.Optional
 
 /**
  * Coordinates heads up notification (HUN) interactions with the notification pipeline based on the
@@ -99,7 +100,7 @@ constructor(
     private val statusBarChipsUiEventLogger: StatusBarChipsUiEventLogger,
     @param:IncomingHeader private val mIncomingHeaderController: NodeController,
     @param:Main private val mExecutor: DelayableExecutor,
-    private val aviumIslandSettingsRepository: AviumIslandSettingsRepository,
+    private val islandPolicyHook: Optional<IslandPolicyHook> = Optional.empty(),
 ) : Coordinator {
     private val mEntriesBindingUntil = ArrayMap<String, Long>()
     private val mEntriesUpdateTimes = ArrayMap<String, Long>()
@@ -608,7 +609,7 @@ constructor(
     }
 
     private fun bindForAsyncHeadsUp(posted: PostedEntry) {
-        if (aviumIslandSettingsRepository.shouldSuppressHeadsUp(posted.entry.sbn)) {
+        if (islandPolicyHook.orElse(null)?.shouldSuppressHeadsUp(posted.entry.sbn) == true) {
             return
         }
         val isFromUserOpenAction = posted.isFromUserAction

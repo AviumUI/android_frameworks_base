@@ -52,7 +52,7 @@ import com.android.systemui.user.ui.viewmodel.StatusBarUserChipViewModel;
 import com.android.systemui.util.leak.RotationUtils;
 
 import java.util.Objects;
-import org.avium.systemui.island.ui.window.AviumIslandStatusBarClearance;
+import com.android.systemui.hooks.SysUIHooks;
 import java.util.function.BooleanSupplier;
 
 public class PhoneStatusBarView extends FrameLayout {
@@ -66,14 +66,14 @@ public class PhoneStatusBarView extends FrameLayout {
     private float mLastIslandEdgePushEndTx = 0f;
     private final android.view.animation.PathInterpolator mIslandEdgePushInterpolator =
             new android.view.animation.PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f);
-    private final AviumIslandStatusBarClearance.Listener mIslandClearanceListener =
+    private final SysUIHooks.IslandReservedSpanListener mIslandClearanceListener =
             (leftPx, rightPx) -> post(() -> applyLegacyIconClearanceFade(leftPx, rightPx));
-    private final AviumIslandStatusBarClearance.EdgePushListener mIslandEdgePushListener =
+    private final SysUIHooks.IslandEdgePushListener mIslandEdgePushListener =
             (leftClearX, rightClearFromEndPx) ->
                     post(() -> applyEdgePushAnimation(leftClearX, rightClearFromEndPx));
     private final ViewTreeObserver.OnPreDrawListener mIslandPreDrawListener = () -> {
-        final int rLeft = AviumIslandStatusBarClearance.getReservedLeftPx();
-        final int rRight = AviumIslandStatusBarClearance.getReservedRightPx();
+        final int rLeft = SysUIHooks.islandClearance.getReservedLeftPx();
+        final int rRight = SysUIHooks.islandClearance.getReservedRightPx();
         if (rRight > rLeft || mHasOccludedLegacyViews) {
             applyLegacyIconClearanceFade(rLeft, rRight);
         }
@@ -154,8 +154,8 @@ public class PhoneStatusBarView extends FrameLayout {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        AviumIslandStatusBarClearance.addListener(mIslandClearanceListener);
-        AviumIslandStatusBarClearance.addEdgePushListener(mIslandEdgePushListener);
+        SysUIHooks.islandClearance.addReservedSpanListener(mIslandClearanceListener);
+        SysUIHooks.islandClearance.addEdgePushListener(mIslandEdgePushListener);
         getViewTreeObserver().addOnPreDrawListener(mIslandPreDrawListener);
         if (updateDisplayParameters()) {
             updateLayoutForCutout();
@@ -170,8 +170,8 @@ public class PhoneStatusBarView extends FrameLayout {
     @Override
     protected void onDetachedFromWindow() {
         getViewTreeObserver().removeOnPreDrawListener(mIslandPreDrawListener);
-        AviumIslandStatusBarClearance.removeListener(mIslandClearanceListener);
-        AviumIslandStatusBarClearance.removeEdgePushListener(mIslandEdgePushListener);
+        SysUIHooks.islandClearance.removeReservedSpanListener(mIslandClearanceListener);
+        SysUIHooks.islandClearance.removeEdgePushListener(mIslandEdgePushListener);
         resetEdgePushViews();
         super.onDetachedFromWindow();
         mDisplayCutout = null;
@@ -422,14 +422,14 @@ public class PhoneStatusBarView extends FrameLayout {
                 && legacyClock.getWidth() > 0) {
             int[] loc = new int[2];
             legacyClock.getLocationOnScreen(loc);
-            AviumIslandStatusBarClearance.updateClockRightPx(loc[0] + legacyClock.getWidth());
+            SysUIHooks.islandClearance.updateClockRightPx(loc[0] + legacyClock.getWidth());
         }
         applyLegacyIconClearanceFade(
-                AviumIslandStatusBarClearance.getReservedLeftPx(),
-                AviumIslandStatusBarClearance.getReservedRightPx());
+                SysUIHooks.islandClearance.getReservedLeftPx(),
+                SysUIHooks.islandClearance.getReservedRightPx());
         applyEdgePushAnimation(
-                AviumIslandStatusBarClearance.getEdgePushLeftClearX(),
-                AviumIslandStatusBarClearance.getEdgePushRightClearFromEndPx());
+                SysUIHooks.islandClearance.getEdgePushLeftClearX(),
+                SysUIHooks.islandClearance.getEdgePushRightClearFromEndPx());
     }
 
     private void resetEdgePushViews() {

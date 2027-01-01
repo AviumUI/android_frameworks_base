@@ -20,7 +20,7 @@ import android.content.Context
 import android.graphics.drawable.Drawable
 import android.os.UserHandle
 import androidx.compose.foundation.layout.Box
-import org.avium.systemui.island.ui.window.aviumIslandClearanceFade
+import com.android.systemui.hooks.islandClearanceFade
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -74,7 +74,7 @@ fun SystemStatusIcons(
             ) {
                 visibleIcons.forEach { iconViewModel ->
                     item(key = iconViewModel.slotName) {
-                        Box(modifier = Modifier.aviumIslandClearanceFade()) {
+                        Box(modifier = Modifier.islandClearanceFade()) {
                         when (iconViewModel) {
                             is SystemStatusIconViewModel.Default ->
                                 iconViewModel.icon?.let {

@@ -43,6 +43,7 @@ import androidx.annotation.NonNull;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.systemui.dagger.qualifiers.LongRunning;
+import com.android.systemui.hooks.SysUIHooks;
 import com.android.systemui.settings.UserTracker;
 import com.android.systemui.util.concurrency.DelayableExecutor;
 import com.android.systemui.utils.windowmanager.WindowManagerProvider;
@@ -215,6 +216,18 @@ public class ImageWallpaper extends WallpaperService {
         @Override
         public boolean shouldZoomOutWallpaper() {
             return true;
+        }
+
+        @Override
+        public void onZoomChanged(float zoom) {
+            super.onZoomChanged(zoom);
+            if ((getWallpaperFlags() & FLAG_LOCK) != 0) {
+                Context context = getDisplayContext();
+                if (context != null
+                        && SysUIHooks.wallpaperZoom.isLockscreenZoomTrackingEnabled(context)) {
+                    SysUIHooks.wallpaperZoom.onLockWallpaperZoomChanged(zoom);
+                }
+            }
         }
 
         @Override

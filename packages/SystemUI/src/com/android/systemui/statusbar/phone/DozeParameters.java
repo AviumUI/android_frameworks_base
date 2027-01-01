@@ -59,7 +59,7 @@ import com.android.systemui.tuner.TunerService;
 import com.android.systemui.unfold.FoldAodAnimationController;
 import com.android.systemui.unfold.SysUIUnfoldComponent;
 import com.android.systemui.util.settings.SecureSettings;
-import org.avium.systemui.aod.AviumAodController;
+import com.android.systemui.hooks.AodPolicyHook;
 
 import java.io.PrintWriter;
 import java.util.Optional;
@@ -97,14 +97,8 @@ public class DozeParameters implements
     private final UserTracker mUserTracker;
     private final SecureSettings mSecureSettings;
     private final Optional<MinModeManager> mMinModeManager;
-    private final AviumAodController mAviumAodController;
-    private final AviumAodController.Callback mAviumAodCallback =
-            new AviumAodController.Callback() {
-                @Override
-                public void onAviumAodPolicyChanged() {
-                    dispatchAlwaysOnEvent();
-                }
-            };
+    private final Optional<AodPolicyHook> mAodPolicyHook;
+    private final AodPolicyHook.Callback mAodPolicyCallback = this::dispatchAlwaysOnEvent;
 
     private boolean mDozeAlwaysOn;
     private boolean mControlScreenOffAnimation;
@@ -131,6 +125,54 @@ public class DozeParameters implements
                 }
             };
 
+    @VisibleForTesting
+    protected DozeParameters(
+            Context context,
+            @Background Handler handler,
+            @Main Executor uiExecutor,
+            @Main Resources resources,
+            AmbientDisplayConfiguration ambientDisplayConfiguration,
+            AlwaysOnDisplayPolicy alwaysOnDisplayPolicy,
+            PowerManager powerManager,
+            BatteryController batteryController,
+            TunerService tunerService,
+            DumpManager dumpManager,
+            ScreenOffAnimationController screenOffAnimationController,
+            Optional<SysUIUnfoldComponent> sysUiUnfoldComponent,
+            UnlockedScreenOffAnimationController unlockedScreenOffAnimationController,
+            KeyguardUpdateMonitor keyguardUpdateMonitor,
+            ConfigurationController configurationController,
+            StatusBarStateController statusBarStateController,
+            UserTracker userTracker,
+            DozeInteractor dozeInteractor,
+            KeyguardTransitionInteractor transitionInteractor,
+            SecureSettings secureSettings,
+            Optional<MinModeManager> minModeManager) {
+        this(
+                context,
+                handler,
+                uiExecutor,
+                resources,
+                ambientDisplayConfiguration,
+                alwaysOnDisplayPolicy,
+                powerManager,
+                batteryController,
+                tunerService,
+                dumpManager,
+                screenOffAnimationController,
+                sysUiUnfoldComponent,
+                unlockedScreenOffAnimationController,
+                keyguardUpdateMonitor,
+                configurationController,
+                statusBarStateController,
+                userTracker,
+                dozeInteractor,
+                transitionInteractor,
+                secureSettings,
+                minModeManager,
+                Optional.empty());
+    }
+
     @Inject
     protected DozeParameters(
             Context context,
@@ -154,7 +196,7 @@ public class DozeParameters implements
             KeyguardTransitionInteractor transitionInteractor,
             SecureSettings secureSettings,
             Optional<MinModeManager> minModeManager,
-            AviumAodController aviumAodController) {
+            Optional<AodPolicyHook> aodPolicyHook) {
         mResources = resources;
         mAmbientDisplayConfiguration = ambientDisplayConfiguration;
         mAlwaysOnPolicy = alwaysOnDisplayPolicy;
@@ -172,7 +214,7 @@ public class DozeParameters implements
         mTransitionInteractor = transitionInteractor;
         mSecureSettings = secureSettings;
         mMinModeManager = minModeManager;
-        mAviumAodController = aviumAodController;
+        mAodPolicyHook = aodPolicyHook;
 
         uiExecutor.execute(
                 () -> keyguardUpdateMonitor.registerCallback(mKeyguardVisibilityCallback));
@@ -201,9 +243,7 @@ public class DozeParameters implements
                 }
             });
 
-        if (mAviumAodController != null) {
-            mAviumAodController.addCallback(mAviumAodCallback);
-        }
+        mAodPolicyHook.ifPresent(hook -> hook.addCallback(mAodPolicyCallback));
     }
 
     private void updateQuickPickupEnabled() {
@@ -308,12 +348,14 @@ public class DozeParameters implements
      * @return {@code true} if enabled and available.
      */
     public boolean getAlwaysOn() {
-        return isAviumAodAllowed(
+        return isAodAllowed(
                 (mDozeAlwaysOn && !mBatteryController.isAodPowerSave()) || isMinModeActive());
     }
 
-    private boolean isAviumAodAllowed(boolean baseAlwaysOn) {
-        return mAviumAodController == null || mAviumAodController.isAodAllowed(baseAlwaysOn);
+    private boolean isAodAllowed(boolean baseAlwaysOn) {
+        return mAodPolicyHook
+                .map(hook -> hook.isAodAllowed(baseAlwaysOn))
+                .orElse(baseAlwaysOn);
     }
 
     /**
@@ -488,36 +530,6 @@ public class DozeParameters implements
         }
 
         dispatchAlwaysOnEvent();
-    }
-
-    protected DozeParameters(
-            Context context,
-            @Background Handler handler,
-            @Main Executor uiExecutor,
-            @Main Resources resources,
-            AmbientDisplayConfiguration ambientDisplayConfiguration,
-            AlwaysOnDisplayPolicy alwaysOnDisplayPolicy,
-            PowerManager powerManager,
-            BatteryController batteryController,
-            TunerService tunerService,
-            DumpManager dumpManager,
-            ScreenOffAnimationController screenOffAnimationController,
-            Optional<SysUIUnfoldComponent> sysUiUnfoldComponent,
-            UnlockedScreenOffAnimationController unlockedScreenOffAnimationController,
-            KeyguardUpdateMonitor keyguardUpdateMonitor,
-            ConfigurationController configurationController,
-            StatusBarStateController statusBarStateController,
-            UserTracker userTracker,
-            DozeInteractor dozeInteractor,
-            KeyguardTransitionInteractor transitionInteractor,
-            SecureSettings secureSettings,
-            Optional<MinModeManager> minModeManager) {
-        this(context, handler, uiExecutor, resources, ambientDisplayConfiguration,
-                alwaysOnDisplayPolicy, powerManager, batteryController, tunerService, dumpManager,
-                screenOffAnimationController, sysUiUnfoldComponent,
-                unlockedScreenOffAnimationController, keyguardUpdateMonitor,
-                configurationController, statusBarStateController, userTracker, dozeInteractor,
-                transitionInteractor, secureSettings, minModeManager, null);
     }
 
     @Override

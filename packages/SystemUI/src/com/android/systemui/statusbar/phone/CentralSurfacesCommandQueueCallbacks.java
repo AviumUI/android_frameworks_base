@@ -50,6 +50,7 @@ import com.android.systemui.camera.domain.interactor.CameraNotifyWarmUpInteracto
 import com.android.systemui.dagger.SysUISingleton;
 import com.android.systemui.dagger.qualifiers.DisplayId;
 import com.android.systemui.dagger.qualifiers.Main;
+import com.android.systemui.hooks.SysUIHooks;
 import com.android.systemui.emergency.EmergencyGesture;
 import com.android.systemui.emergency.EmergencyGestureModule.EmergencyGestureIntentFactory;
 import com.android.systemui.keyguard.WakefulnessLifecycle;
@@ -379,7 +380,7 @@ public class CentralSurfacesCommandQueueCallbacks implements CommandQueue.Callba
         vibrateForCameraGesture();
 
         if (source == StatusBarManager.CAMERA_LAUNCH_SOURCE_POWER_DOUBLE_TAP) {
-            org.avium.systemui.mistouch.MistouchInteractor.get().handleDoubleTapPowerGesture();
+            SysUIHooks.mistouch.onDoubleTapPowerGesture();
             Log.v(CentralSurfaces.TAG, "Camera launch");
             mKeyguardUpdateMonitor.onCameraLaunched();
         }

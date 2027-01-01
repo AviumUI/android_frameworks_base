@@ -39,18 +39,14 @@ import dagger.Provides
 import dagger.multibindings.ClassKey
 import dagger.multibindings.IntoMap
 import dagger.multibindings.StringKey
-import org.avium.systemui.aod.di.AviumAodModule
 import org.avium.systemui.bubbles.AviumBubbleLaunchController
 import org.avium.systemui.chips.di.AviumChipsModule
 import org.avium.systemui.keyguard.AviumMusicLockscreenController
 import org.avium.systemui.lockscreen.di.AviumLockscreenModule
-import org.avium.systemui.mistouch.di.MistouchModule
 
 @Module(includes = [
-    AviumAodModule::class,
     AviumChipsModule::class,
-    AviumLockscreenModule::class,
-    MistouchModule::class
+    AviumLockscreenModule::class
 ])
 abstract class AviumSystemUIModule {
 

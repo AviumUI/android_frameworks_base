@@ -51,6 +51,26 @@ import android.window.TransitionInfo;
 import com.android.wm.shell.shared.CounterRotator;
 
 public abstract class RemoteAnimationRunnerCompat extends IRemoteAnimationRunner.Stub {
+
+    /**
+     * Optional process-local hook allowing Launcher to preserve live mid-open surface bounds
+     * across transition cancellation / return-to-home startup without a 100%-fullscreen flash.
+     */
+    public interface TransitionInterruptHook {
+        void onBeforeMergeCancel(TransitionInfo activeOpenInfo,
+                ArrayMap<SurfaceControl, SurfaceControl> activeLeashMap,
+                SurfaceControl.Transaction finishTransaction);
+
+        void onBeforeReturnToHomeStart(TransitionInfo info,
+                ArrayMap<SurfaceControl, SurfaceControl> leashMap,
+                SurfaceControl.Transaction startTransaction);
+
+        default void onBeforeAppLaunchStart(TransitionInfo info,
+                ArrayMap<SurfaceControl, SurfaceControl> leashMap,
+                SurfaceControl.Transaction startTransaction) {}
+    }
+
+    public static volatile TransitionInterruptHook sInterruptHook;
     private static final String TAG = "RemoteAnimRunnerCompat";
 
     public abstract void onAnimationStart(@WindowManager.TransitionOldType int transit,
@@ -82,12 +102,28 @@ public abstract class RemoteAnimationRunnerCompat extends IRemoteAnimationRunner
     public static RemoteTransitionStub wrap(IRemoteAnimationRunner runner) {
         return new RemoteTransitionStub() {
             final ArrayMap<IBinder, Runnable> mFinishRunnables = new ArrayMap<>();
+            final ArrayMap<IBinder, Runnable> mMergeCancelRunnables = new ArrayMap<>();
             final ArrayMap<IBinder, SparseBooleanArray> mOpeningTaskIds = new ArrayMap<>();
 
             @Override
             public void startAnimation(IBinder token, TransitionInfo info,
                     SurfaceControl.Transaction t,
                     IRemoteTransitionFinishedCallback finishCallback) throws RemoteException {
+                // When re-tapping an app icon mid-close while RecentsTransition is finishing,
+                // WM Core marks the still-visible task as TRANSIT_CHANGE + FLAG_MOVED_TO_TOP.
+                // Promote it to TRANSIT_TO_FRONT on OPEN transitions so AppLaunchAnimationRunner
+                // reverses it seamlessly from mid-air instead of hard-cutting to 100% fullscreen.
+                if (info.getType() == TRANSIT_OPEN || info.getType() == TRANSIT_TO_FRONT) {
+                    for (int i = info.getChanges().size() - 1; i >= 0; --i) {
+                        final TransitionInfo.Change c = info.getChanges().get(i);
+                        if (c.getMode() == android.view.WindowManager.TRANSIT_CHANGE
+                                && (c.getFlags() & TransitionInfo.FLAG_MOVED_TO_TOP) != 0
+                                && c.getTaskInfo() != null
+                                && c.getTaskInfo().getActivityType() != ACTIVITY_TYPE_HOME) {
+                            c.setMode(TRANSIT_TO_FRONT);
+                        }
+                    }
+                }
                 final ArrayMap<SurfaceControl, SurfaceControl> leashMap = new ArrayMap<>();
                 final RemoteAnimationTarget[] apps =
                         RemoteAnimationTargetCompat.wrapApps(info, t, leashMap);
@@ -168,6 +204,10 @@ public abstract class RemoteAnimationRunnerCompat extends IRemoteAnimationRunner
                         t.setAlpha(wallpapers[i].leash, 1.f);
                     }
                     resetLauncherAlphaOnDesktopExit(info, launcherTask, leashMap, t);
+                    final TransitionInterruptHook hook = sInterruptHook;
+                    if (hook != null) {
+                        hook.onBeforeReturnToHomeStart(info, leashMap, t);
+                    }
                 } else {
                     if (launcherTask != null) {
                         counterLauncher.addChild(t, leashMap.get(launcherTask.getLeash()));
@@ -186,12 +226,20 @@ public abstract class RemoteAnimationRunnerCompat extends IRemoteAnimationRunner
                             counterWallpaper.addChild(t, leashMap.get(wallpaper.getLeash()));
                         }
                     }
+                    final TransitionInterruptHook hook = sInterruptHook;
+                    if (hook != null) {
+                        hook.onBeforeAppLaunchStart(info, leashMap, t);
+                    }
                 }
                 t.apply();
 
                 final Runnable animationFinishedCallback = () -> {
                     final SurfaceControl.Transaction finishTransaction =
                             new SurfaceControl.Transaction();
+                    final TransitionInterruptHook hook = sInterruptHook;
+                    if (hook != null) {
+                        hook.onBeforeMergeCancel(info, leashMap, finishTransaction);
+                    }
                     counterLauncher.cleanUp(finishTransaction);
                     counterWallpaper.cleanUp(finishTransaction);
                     // Release surface references now. This is apparently to free GPU memory
@@ -199,6 +247,24 @@ public abstract class RemoteAnimationRunnerCompat extends IRemoteAnimationRunner
                     info.releaseAllSurfaces();
                     // Don't release here since launcher might still be using them. Instead
                     // let launcher release them (eg. via RemoteAnimationTargets)
+                    leashMap.clear();
+                    try {
+                        finishCallback.onTransitionFinished(null /* wct */, finishTransaction);
+                        finishTransaction.close();
+                    } catch (RemoteException e) {
+                        Log.e(TAG, "Failed to call app controlled animation finished callback", e);
+                    }
+                };
+                final Runnable mergeCancelCallback = () -> {
+                    final SurfaceControl.Transaction finishTransaction =
+                            new SurfaceControl.Transaction();
+                    final TransitionInterruptHook hook = sInterruptHook;
+                    if (hook != null) {
+                        hook.onBeforeMergeCancel(info, leashMap, finishTransaction);
+                    }
+                    counterLauncher.cleanUp(finishTransaction);
+                    counterWallpaper.cleanUp(finishTransaction);
+                    info.releaseAllSurfaces();
                     leashMap.clear();
                     try {
                         finishCallback.onTransitionFinished(null /* wct */, finishTransaction);
@@ -216,6 +282,7 @@ public abstract class RemoteAnimationRunnerCompat extends IRemoteAnimationRunner
                 }
                 synchronized (mFinishRunnables) {
                     mFinishRunnables.put(token, animationFinishedCallback);
+                    mMergeCancelRunnables.put(token, mergeCancelCallback);
                     if (openingTaskIds.size() > 0) {
                         mOpeningTaskIds.put(token, openingTaskIds);
                     }
@@ -227,6 +294,7 @@ public abstract class RemoteAnimationRunnerCompat extends IRemoteAnimationRunner
                             public void onAnimationFinished() {
                                 synchronized (mFinishRunnables) {
                                     if (mFinishRunnables.remove(token) == null) return;
+                                    mMergeCancelRunnables.remove(token);
                                     mOpeningTaskIds.remove(token);
                                 }
                                 animationFinishedCallback.run();
@@ -244,17 +312,18 @@ public abstract class RemoteAnimationRunnerCompat extends IRemoteAnimationRunner
                     SurfaceControl.Transaction t, IBinder mergeTarget,
                     IRemoteTransitionFinishedCallback finishCallback) throws RemoteException {
                 final boolean shouldMerge;
-                final Runnable finishRunnable;
+                final Runnable mergeCancel;
                 synchronized (mFinishRunnables) {
                     shouldMerge = mFinishRunnables.containsKey(mergeTarget)
                             && shouldMergeIntraTaskActivityTransition(
                                     info, mOpeningTaskIds.get(mergeTarget));
                     if (shouldMerge) {
-                        finishRunnable = null;
+                        mergeCancel = null;
                     } else {
                         // TODO: hook up merge to recents onTaskAppeared if applicable. Until then,
                         //       adapt to legacy cancel.
-                        finishRunnable = mFinishRunnables.remove(mergeTarget);
+                        mFinishRunnables.remove(mergeTarget);
+                        mergeCancel = mMergeCancelRunnables.remove(mergeTarget);
                         mOpeningTaskIds.remove(mergeTarget);
                     }
                 }
@@ -285,9 +354,11 @@ public abstract class RemoteAnimationRunnerCompat extends IRemoteAnimationRunner
                 // Since we're not actually animating, release native memory now
                 t.close();
                 info.releaseAllSurfaces();
-                if (finishRunnable == null) return;
+                if (mergeCancel == null) return;
+                // Capture active mid-open bounds synchronously into finishTransaction BEFORE
+                // WM Shell finishes the OPEN transition, eliminating the 100% fullscreen snap!
+                mergeCancel.run();
                 runner.onAnimationCancelled();
-                finishRunnable.run();
             }
 
             @Override
@@ -297,6 +368,7 @@ public abstract class RemoteAnimationRunnerCompat extends IRemoteAnimationRunner
                 // was merged into another transition or aborted
                 synchronized (mFinishRunnables) {
                     mFinishRunnables.remove(transition);
+                    mMergeCancelRunnables.remove(transition);
                     mOpeningTaskIds.remove(transition);
                 }
                 runner.onAnimationCancelled();

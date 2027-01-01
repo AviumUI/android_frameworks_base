@@ -50,6 +50,8 @@ import android.window.TransitionInfo;
 
 import com.android.wm.shell.shared.CounterRotator;
 
+import java.util.ArrayList;
+
 public abstract class RemoteAnimationRunnerCompat extends IRemoteAnimationRunner.Stub {
 
     /**
@@ -180,6 +182,7 @@ public abstract class RemoteAnimationRunnerCompat extends IRemoteAnimationRunner
                     }
                 }
 
+                final ArrayList<SurfaceControl> mountedClosingSnapshots = new ArrayList<>();
                 if (isReturnToHome) {
                     if (counterLauncher.getSurface() != null) {
                         t.setLayer(counterLauncher.getSurface(), info.getChanges().size() * 3);
@@ -196,6 +199,20 @@ public abstract class RemoteAnimationRunnerCompat extends IRemoteAnimationRunner
                         if (mode == TRANSIT_CLOSE || mode == TRANSIT_TO_BACK) {
                             t.setLayer(leash, info.getChanges().size() * 3 - i);
                             counterLauncher.addChild(t, leash);
+                            final SurfaceControl snapshot = change.getSnapshot();
+                            if (snapshot != null && snapshot.isValid()
+                                    && (change.getFlags() & TransitionInfo.FLAG_TRANSLUCENT) == 0) {
+                                // Hand off real closing app visibility & input before Launcher
+                                // accepts clicks: hide the foreign-UID task leash and render the
+                                // remaining shrink via the system-managed non-interactive snapshot.
+                                t.reparent(snapshot, leash)
+                                        .setLayer(snapshot, 1)
+                                        .setPosition(snapshot, 0f, 0f)
+                                        .setAlpha(snapshot, 1f)
+                                        .show(snapshot);
+                                t.hide(change.getLeash()).setAlpha(change.getLeash(), 0f);
+                                mountedClosingSnapshots.add(snapshot);
+                            }
                         }
                     }
                     // Make wallpaper visible immediately since launcher apparently won't do this.
@@ -240,6 +257,13 @@ public abstract class RemoteAnimationRunnerCompat extends IRemoteAnimationRunner
                     if (hook != null) {
                         hook.onBeforeMergeCancel(info, leashMap, finishTransaction);
                     }
+                    for (int i = mountedClosingSnapshots.size() - 1; i >= 0; --i) {
+                        final SurfaceControl snap = mountedClosingSnapshots.get(i);
+                        if (snap != null && snap.isValid()) {
+                            finishTransaction.reparent(snap, null);
+                        }
+                    }
+                    mountedClosingSnapshots.clear();
                     counterLauncher.cleanUp(finishTransaction);
                     counterWallpaper.cleanUp(finishTransaction);
                     // Release surface references now. This is apparently to free GPU memory
@@ -262,6 +286,13 @@ public abstract class RemoteAnimationRunnerCompat extends IRemoteAnimationRunner
                     if (hook != null) {
                         hook.onBeforeMergeCancel(info, leashMap, finishTransaction);
                     }
+                    for (int i = mountedClosingSnapshots.size() - 1; i >= 0; --i) {
+                        final SurfaceControl snap = mountedClosingSnapshots.get(i);
+                        if (snap != null && snap.isValid()) {
+                            finishTransaction.reparent(snap, null);
+                        }
+                    }
+                    mountedClosingSnapshots.clear();
                     counterLauncher.cleanUp(finishTransaction);
                     counterWallpaper.cleanUp(finishTransaction);
                     info.releaseAllSurfaces();

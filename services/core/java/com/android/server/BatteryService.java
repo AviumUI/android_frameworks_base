@@ -98,6 +98,8 @@ import com.android.server.health.HealthServiceWrapper;
 import com.android.server.lights.LightsManager;
 import com.android.server.lights.LogicalLight;
 
+import org.avium.server.lights.LineageLightsHook;
+
 import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
@@ -348,6 +350,7 @@ public final class BatteryService extends SystemService {
     private boolean mIsFirstBatteryChangedUpdate = true;
 
     private Led mLed;
+    private final LineageLightsHook mLineageLightsHook = LineageLightsHook.getInstance();
 
     private boolean mSentLowBatteryBroadcast = false;
 
@@ -573,6 +576,14 @@ public final class BatteryService extends SystemService {
     @Override
     public void onBootPhase(int phase) {
         if (phase == PHASE_ACTIVITY_MANAGER_READY) {
+            mLineageLightsHook.systemReady(mContext, null);
+            mLineageLightsHook.setBatteryLightsCallback(() -> {
+                synchronized (mLock) {
+                    if (mHealthInfo != null) {
+                        mLed.updateLightsLocked();
+                    }
+                }
+            }, mHandler);
             // check our power situation now that it is safe to display the shutdown dialog.
             synchronized (mLock) {
                 ContentObserver obs = new ContentObserver(mHandler) {
@@ -638,6 +649,7 @@ public final class BatteryService extends SystemService {
         }
         mLowBatteryCloseWarningLevel = mLowBatteryWarningLevel + mContext.getResources().getInteger(
                 com.android.internal.R.integer.config_lowBatteryCloseWarningBump);
+        mLineageLightsHook.setLowBatteryWarningLevel(mLowBatteryWarningLevel);
         processValuesLocked(true);
     }
 
@@ -1877,6 +1889,10 @@ public final class BatteryService extends SystemService {
             }
             final int level = mHealthInfo.batteryLevel;
             final int status = mHealthInfo.batteryStatus;
+            if (mLineageLightsHook.updateBatteryLight(mBatteryLight, level, status,
+                    mLineageLightsHook.isScreenOn(), mLineageLightsHook.isZenSuppressed())) {
+                return;
+            }
             if (level < mLowBatteryWarningLevel) {
                 switch (mBatteryLowBehavior) {
                     case LOW_BATTERY_BEHAVIOR_SOLID:

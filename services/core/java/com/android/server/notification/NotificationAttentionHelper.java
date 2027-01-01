@@ -94,6 +94,8 @@ import com.android.server.lights.LightsManager;
 import com.android.server.lights.LogicalLight;
 import com.android.server.modes.ZenLog;
 
+import org.avium.server.lights.LineageLightsHook;
+
 import java.io.PrintWriter;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -261,6 +263,7 @@ public final class NotificationAttentionHelper {
     private String mPriorityNotificationLightKey;
 
     private LogicalLight mNotificationLight;
+    private final LineageLightsHook mLineageLightsHook = LineageLightsHook.getInstance();
     private LogicalLight mPriorityNotificationLight;
 
     boolean mHasNotificationLight;
@@ -509,9 +512,16 @@ public final class NotificationAttentionHelper {
         mContext.getContentResolver().registerContentObserver(
                 SettingsObserver.NOTIFICATION_COOLDOWN_VIBRATE_UNLOCKED_URI, false,
                 mSettingsObserver, UserHandle.USER_ALL);
+        mLineageLightsHook.systemReady(mContext, null);
+        mLineageLightsHook.setNotificationLightsCallback(() -> {
+            synchronized (mLock) {
+                updateNotificationLightLocked();
+            }
+        });
     }
 
     private void loadUserSettings() {
+        mLineageLightsHook.reloadSettings();
         boolean pulseEnabled = Settings.System.getIntForUser(mContext.getContentResolver(),
                 Settings.System.NOTIFICATION_LIGHT_PULSE, 0, UserHandle.USER_CURRENT) != 0;
         synchronized (mLock) {
@@ -1281,7 +1291,8 @@ public final class NotificationAttentionHelper {
             return;
         }
 
-        if (mNotificationLightKey == null || isInCall() || mScreenOn) {
+        if (mNotificationLightKey == null || isInCall()
+                || (mScreenOn && !mLineageLightsHook.isScreenOnLightEnabled())) {
             mNotificationLight.turnOff();
             return;
         }
@@ -1294,9 +1305,12 @@ public final class NotificationAttentionHelper {
 
         NotificationRecord.Light light = ledNotification.getLight();
         if (light != null && mNotificationPulseEnabled) {
-            // pulse repeatedly
-            mNotificationLight.setFlashing(
-                    light.color, LogicalLight.LIGHT_FLASH_TIMED, light.onMs, light.offMs);
+            if (!mLineageLightsHook.applyNotificationLedPolicy(
+                    mNotificationLight, light.color, light.onMs, light.offMs, mScreenOn)) {
+                // pulse repeatedly
+                mNotificationLight.setFlashing(
+                        light.color, LogicalLight.LIGHT_FLASH_TIMED, light.onMs, light.offMs);
+            }
         }
     }
 
@@ -1406,7 +1420,8 @@ public final class NotificationAttentionHelper {
             return LIGHT_REASON_NOTIFICATION_BELOW_THRESHOLD;
         }
         // suppressed due to DND
-        if ((record.getSuppressedVisualEffects() & SUPPRESSED_EFFECT_LIGHTS) != 0) {
+        if ((record.getSuppressedVisualEffects() & SUPPRESSED_EFFECT_LIGHTS) != 0
+                && !mLineageLightsHook.isNotificationLightInZenModeEnabled()) {
             return LIGHT_REASON_SUPPRESSED_EFFECT;
         }
         // Suppressed because another notification in its group handles alerting

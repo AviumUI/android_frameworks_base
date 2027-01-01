@@ -646,6 +646,7 @@ public class NotificationStackScrollLayout
     private YSpace mAviumLastRawStackBounds = null;
     private float mAviumLockscreenStackScrollTop = Float.NaN;
     private YSpace mAviumLockscreenStackBounds = null;
+    private int mAviumLastVisibleSectionSignature = 0;
 
     /** Should we use rounded rect clipping right now */
     private boolean mShouldUseRoundedRectClipping = false;
@@ -1614,6 +1615,7 @@ public class NotificationStackScrollLayout
      */
     private void updateChildren() {
         Trace.beginSection("NSSL#updateChildren");
+        syncSectionBoundariesIfNeeded();
         updateScrollStateForAddedChildren();
         mAmbientState.setCurrentScrollVelocity(mScroller.isFinished()
                 ? 0
@@ -3719,9 +3721,35 @@ public class NotificationStackScrollLayout
         mShelf.setIsStackLayoutVisible(isVisible);
     }
 
+    private int computeVisibleSectionSignature() {
+        int hash = 17;
+        final int childCount = getChildCount();
+        for (int i = 0; i < childCount; i++) {
+            ExpandableView child = getChildAtIndex(i);
+            if (child.getVisibility() != View.GONE
+                    && !(child instanceof StackScrollerDecorView)
+                    && child != mShelf) {
+                hash = 31 * hash + System.identityHashCode(child);
+                int bucket = (child instanceof ExpandableNotificationRow row)
+                        ? row.getEntryAdapter().getSectionBucket()
+                        : child.getId();
+                hash = 31 * hash + bucket;
+            }
+        }
+        return hash;
+    }
+
+    private void syncSectionBoundariesIfNeeded() {
+        int sig = computeVisibleSectionSignature();
+        if (sig != mAviumLastVisibleSectionSignature) {
+            updateFirstAndLastBackgroundViews();
+        }
+    }
+
     private void updateFirstAndLastBackgroundViews() {
         ExpandableView lastChild = getLastChildWithBackground();
         mSectionsManager.updateFirstAndLastViewsForAllSections(getChildrenWithBackground());
+        mAviumLastVisibleSectionSignature = computeVisibleSectionSignature();
 
         mAmbientState.setLastVisibleBackgroundChild(lastChild);
         invalidate();

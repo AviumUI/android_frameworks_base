@@ -81,6 +81,7 @@ import com.android.systemui.flags.FlagsModule;
 import com.android.systemui.globalactions.GlobalActionsModule;
 import com.android.systemui.growth.dagger.GrowthModule;
 import com.android.systemui.haptics.msdl.dagger.MSDLModule;
+import com.android.systemui.hooks.SysUIHooksModule;
 import com.android.systemui.inputdevice.InputDeviceModule;
 import com.android.systemui.inputmethod.InputMethodModule;
 import com.android.systemui.keyboard.KeyboardModule;
@@ -308,6 +309,7 @@ import javax.inject.Named;
         SystemStatusIconsModule.class,
         SysUIConcurrencyModule.class,
         SysUICoroutinesModule.class,
+        SysUIHooksModule.class,
         CommonSystemUIUnfoldModule.class,
         TableLogBufferModule.class,
         TelephonyRepositoryModule.class,

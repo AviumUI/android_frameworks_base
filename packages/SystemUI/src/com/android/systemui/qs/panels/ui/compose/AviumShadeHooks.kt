@@ -112,6 +112,13 @@ interface AviumNotificationPolicy {
     ): Boolean = false
 
     fun shouldSuppressHeadsUpInQuickSettings(): Boolean = false
+
+    fun isLockscreenCompactModeSupported(): Boolean = true
+
+    fun shouldUseLockscreenBloomMotion(
+        isOnLockscreen: Boolean,
+        isCompactDeckExpanded: Boolean,
+    ): Boolean = isOnLockscreen
 }
 
 /**
@@ -192,6 +199,8 @@ interface AviumNotificationWaterfallController {
     fun shouldKeepStackExpanded(stackView: ViewGroup): Boolean = false
 
     fun shouldFreezeStackLayout(stackView: ViewGroup): Boolean = false
+
+    fun setLockscreenCompactExpanded(stackView: ViewGroup, expanded: Boolean) {}
 }
 
 /**

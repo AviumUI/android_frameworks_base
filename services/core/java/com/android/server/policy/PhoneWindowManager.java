@@ -274,6 +274,8 @@ import com.android.server.wm.DisplayRotation;
 import com.android.server.wm.WindowManagerInternal;
 import com.android.server.wm.WindowManagerInternal.AppTransitionListener;
 
+import org.avium.server.policy.DeviceKeyHandlerHook;
+
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileReader;
@@ -766,6 +768,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
 
     // Whether or not the device supports interactive doze.
     private boolean mInteractiveDozeEnabled;
+
+    private final DeviceKeyHandlerHook mDeviceKeyHandlerHook = new DeviceKeyHandlerHook();
 
     private final boolean mVisibleBackgroundUsersEnabled = isVisibleBackgroundFullUsersEnabled();
 
@@ -2547,6 +2551,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                 interactiveDozeExperience()
                         && mContext.getResources().getBoolean(
                                 com.android.internal.R.bool.config_enableInteractiveDoze);
+        mDeviceKeyHandlerHook.init(mContext, getClass().getClassLoader(), DEBUG_INPUT);
     }
 
     /**
@@ -3475,6 +3480,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         }
         if (isValidGlobalKey(keyCode)
                 && mGlobalKeyManager.handleGlobalKey(mContext, keyCode, event)) {
+            return true;
+        }
+        if (mDeviceKeyHandlerHook.dispatchKeyEvent(event, DEBUG_INPUT)) {
             return true;
         }
         return false;
@@ -4689,6 +4697,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                 && (!isNavBarVirtKey || mNavBarVirtualKeyHapticFeedbackEnabled ||
                         event.getDeviceId() > 0)
                 && event.getRepeatCount() == 0;
+
+        if (mDeviceKeyHandlerHook.dispatchKeyEvent(event, DEBUG_INPUT)) {
+            return 0;
+        }
 
         // Handle special keys.
         switch (keyCode) {

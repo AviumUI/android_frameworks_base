@@ -86,6 +86,7 @@ import com.android.server.biometrics.sensors.fingerprint.ServiceProvider;
 import com.android.server.biometrics.sensors.fingerprint.Udfps;
 import com.android.server.biometrics.sensors.fingerprint.hidl.HidlToAidlSensorAdapter;
 
+import org.avium.internal.loshalshim.LosHalShimFrameworkHooks;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -210,7 +211,9 @@ public class FingerprintProvider implements IBinder.DeathRecipient, ServiceProvi
         mBiometricHandlerProvider = biometricHandlerProvider;
 
         mCleanup = context.getResources().getBoolean(
-                com.android.internal.R.bool.config_cleanupUnusedFingerprints);
+                com.android.internal.R.bool.config_cleanupUnusedFingerprints)
+                && LosHalShimFrameworkHooks.getBoolean(context.getResources(),
+                        "config_cleanupUnusedFingerprints", true);
 
         initAuthenticationBroadcastReceiver();
         initFingerprintDanglingBroadcastReceiver();

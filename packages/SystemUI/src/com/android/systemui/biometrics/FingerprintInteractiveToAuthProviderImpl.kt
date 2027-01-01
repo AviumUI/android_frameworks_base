@@ -30,6 +30,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import com.android.internal.R.bool.config_fingerprintWakeAndUnlock
+import org.avium.internal.loshalshim.LosHalShimFrameworkHooks
 
 class FingerprintInteractiveToAuthProviderImpl @Inject constructor(
     @Background private val backgroundDispatcher: CoroutineDispatcher,
@@ -37,7 +38,9 @@ class FingerprintInteractiveToAuthProviderImpl @Inject constructor(
     private val secureSettings: SecureSettings,
     private val selectedUserInteractor: SelectedUserInteractor,
 ) : FingerprintInteractiveToAuthProvider {
-    private val defaultValue = if (context.resources.getBoolean(config_fingerprintWakeAndUnlock)) {
+    private val defaultValue = if (context.resources.getBoolean(config_fingerprintWakeAndUnlock)
+            && LosHalShimFrameworkHooks.getBoolean(
+                    context.resources, "config_fingerprintWakeAndUnlock", true)) {
         1
     } else {
         0

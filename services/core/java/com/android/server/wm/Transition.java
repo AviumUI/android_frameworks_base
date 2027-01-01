@@ -2220,6 +2220,7 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
         // Check whether the participants were animated from back navigation.
         mController.mAtm.mBackNavigationController.onTransactionReady(this, mTargets,
                 transaction, mFinishTransaction);
+        captureHomeCloseSnapshotIfNeeded();
         final TransitionInfo info = calculateTransitionInfo(mType, mFlags, mTargets, transaction);
         info.setDebugId(mSyncId);
         mController.assignTrack(this, info);
@@ -2403,6 +2404,115 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             mController.mTransitionTracer.logSentTransition(this, mLogger.mInfo);
         }
         removeStartingWindowIfAny();
+    }
+
+    /**
+     * Captures a system-owned, non-interactive snapshot layer for a single closing opaque
+     * fullscreen standard task on a non-transient Home return transition.
+     *
+     * <p>The snapshot preserves {@code setSecure} from captured secure layers and receives
+     * {@link InputMonitor#setTrustedOverlayInputInfo} so the remote Home return transition can
+     * hide the real foreign-UID closing task surface before Launcher accepts clicks without
+     * weakening InputDispatcher's untrusted-touch occlusion checks.
+     */
+    private void captureHomeCloseSnapshotIfNeeded() {
+        if (mTransientLaunches != null
+                || (mFlags & TRANSIT_FLAG_KEYGUARD_GOING_AWAY) != 0
+                || mTargets == null || mTargets.isEmpty()) {
+            return;
+        }
+        boolean hasOpeningHome = false;
+        Task closingTask = null;
+        ChangeInfo closingInfo = null;
+        int closingStandardCount = 0;
+
+        for (int i = mTargets.size() - 1; i >= 0; --i) {
+            final ChangeInfo ci = mTargets.get(i);
+            final WindowContainer<?> wc = ci.mContainer;
+            final Task task = wc.asTask();
+            if (task == null) {
+                continue;
+            }
+            final int mode = ci.getTransitMode(wc);
+            final int actType = task.getActivityType();
+            if (actType == ACTIVITY_TYPE_HOME
+                    && (mode == TRANSIT_OPEN || mode == TRANSIT_TO_FRONT)) {
+                hasOpeningHome = true;
+            } else if (actType == ACTIVITY_TYPE_STANDARD
+                    && task.isLeafTask()
+                    && (mode == TRANSIT_CLOSE || mode == TRANSIT_TO_BACK)) {
+                closingStandardCount++;
+                closingTask = task;
+                closingInfo = ci;
+            }
+        }
+        if (!hasOpeningHome || closingStandardCount != 1 || closingTask == null
+                || closingInfo == null || closingInfo.mSnapshot != null) {
+            return;
+        }
+        if (!closingInfo.mVisible || closingTask.isVisibleRequested()) {
+            return;
+        }
+        if (closingTask.getWindowingMode() != WINDOWING_MODE_FULLSCREEN
+                || closingTask.inMultiWindowMode()
+                || closingTask.getWindowConfiguration().isPopUpWindowMode()
+                || !closingTask.fillsParent()
+                || (closingInfo.getChangeFlags(closingTask) & FLAG_TRANSLUCENT) != 0) {
+            return;
+        }
+        final DisplayContent dc = closingTask.mDisplayContent;
+        final SurfaceControl taskSurface = closingTask.getSurfaceControl();
+        if (dc == null || taskSurface == null || !taskSurface.isValid()) {
+            return;
+        }
+        if (closingInfo.mRotation != closingTask.getWindowConfiguration().getRotation()
+                || !closingInfo.mAbsoluteBounds.equals(closingTask.getBounds())) {
+            return;
+        }
+        if (closingTask.getWindow(w -> w.isDrawn() && w.isVisible()) == null) {
+            return;
+        }
+        final Rect bounds = closingTask.getBounds();
+        if (bounds.isEmpty()) {
+            return;
+        }
+        final Rect cropBounds = new Rect(0, 0, bounds.width(), bounds.height());
+        final ScreenCaptureInternal.LayerCaptureArgs captureArgs =
+                new ScreenCaptureInternal.LayerCaptureArgs.Builder(taskSurface)
+                        .setSourceCrop(cropBounds)
+                        .setSecureContentPolicy(
+                                ScreenCaptureParams.SECURE_CONTENT_POLICY_CAPTURE)
+                        .setProtectedContentPolicy(
+                                ScreenCaptureParams.PROTECTED_CONTENT_POLICY_CAPTURE)
+                        .setPreserveDisplayColors(true)
+                        .build();
+        final ScreenCaptureInternal.ScreenshotHardwareBuffer screenshotBuffer =
+                ScreenCaptureInternal.captureLayers(captureArgs);
+        final HardwareBuffer buffer = screenshotBuffer == null ? null
+                : screenshotBuffer.getHardwareBuffer();
+        if (buffer == null || buffer.getWidth() <= 1 || buffer.getHeight() <= 1) {
+            if (buffer != null) {
+                buffer.close();
+            }
+            return;
+        }
+        final SurfaceControl snapshotSurface = closingTask.makeAnimationLeash()
+                .setName("home close snapshot: " + closingTask)
+                .setOpaque(closingTask.fillsParent())
+                .setSecure(screenshotBuffer.containsSecureLayers())
+                .setHidden(true)
+                .setCallsite("Transition.HomeCloseSnapshot")
+                .setBLASTLayer()
+                .build();
+        final SurfaceControl.Transaction t = mWmService.mTransactionFactory.get();
+        TransitionAnimation.configureScreenshotLayer(t, snapshotSurface, screenshotBuffer);
+        InputMonitor.setTrustedOverlayInputInfo(
+                snapshotSurface, t, dc.getDisplayId(),
+                "HomeCloseSnapshot:" + closingTask.mTaskId);
+        t.apply();
+        t.close();
+        buffer.close();
+        closingInfo.mSnapshot = snapshotSurface;
     }
 
     private void removeStartingWindowIfAny() {

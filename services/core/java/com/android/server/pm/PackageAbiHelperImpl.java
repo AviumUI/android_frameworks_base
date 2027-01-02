@@ -420,10 +420,6 @@ final class PackageAbiHelperImpl implements PackageAbiHelper {
                             "Shared library native lib extraction not supported");
                 }
 
-                maybeThrowExceptionForMultiArchCopy(
-                        "Error unpackaging 32 bit native libs for multiarch app.", abi32,
-                        forceMatch && systemSupports32BitAbi);
-
                 if (systemSupports64BitAbi) {
                     if (extractLibs) {
                         Trace.traceBegin(TRACE_TAG_PACKAGE_MANAGER, "copyNativeBinaries");
@@ -441,6 +437,19 @@ final class PackageAbiHelperImpl implements PackageAbiHelper {
                 maybeThrowExceptionForMultiArchCopy(
                         "Error unpackaging 64 bit native libs for multiarch app.", abi64,
                         forceMatch && systemSupports64BitAbi);
+
+                final boolean allowPreinstalled64BitOnly =
+                        isSystemApp && !isUpdatedSystemApp && abi64 >= 0
+                        && abi32 == PackageManager.INSTALL_FAILED_NO_MATCHING_ABIS;
+                if (allowPreinstalled64BitOnly) {
+                    Slog.w(PackageManagerService.TAG, "Allowing preinstalled multiArch package "
+                            + pkg.getPackageName() + " without 32-bit native libs (using "
+                            + supported64BitAbis[abi64] + ")");
+                } else {
+                    maybeThrowExceptionForMultiArchCopy(
+                            "Error unpackaging 32 bit native libs for multiarch app.", abi32,
+                            forceMatch && systemSupports32BitAbi);
+                }
 
                 if (abi64 >= 0) {
                     // Shared library native libs should be in the APK zip aligned

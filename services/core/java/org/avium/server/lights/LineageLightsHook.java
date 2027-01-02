@@ -25,18 +25,25 @@ import android.database.ContentObserver;
 import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.os.UserHandle;
 import android.provider.Settings;
 
 import com.android.internal.annotations.GuardedBy;
+import com.android.server.LocalServices;
 import com.android.server.lights.LogicalLight;
 
 import org.avium.internal.loshalshim.LosHalShimFrameworkHooks;
+import org.avium.internal.loshalshim.LosHalShimSettingsInternal;
 
 /**
  * Minimal-invasion lights hook providing legacy LineageOS RGB battery and notification LED
  * policies backed by {@code config_deviceLightCapabilities} in {@code org.avium.loshalshim.res}.
+ *
+ * <p>Settings are read primarily from {@link LosHalShimSettingsInternal} (private
+ * {@code lineageos.providers.LineageSettings} store inside {@code com.avium.loshalshim}) with
+ * seamless fallback to {@link Settings.System}.
  *
  * <p>When {@code config_deviceLightCapabilities} is {@code 0} (no LEDs), this hook skips observer
  * registration and acts as a safe no-op. When battery or RGB/brightness capabilities are not
@@ -61,6 +68,9 @@ public final class LineageLightsHook {
 
     private static final int MAX_LED_BRIGHTNESS = 255;
     private static final int SETTING_UNSET = Integer.MIN_VALUE;
+
+    private static final String SECURE_PREFIX = "secure.";
+    private static final String GLOBAL_PREFIX = "global.";
 
     /** LosHalShimRes configuration resource name. */
     private static final String CONFIG_DEVICE_LIGHT_CAPABILITIES =
@@ -92,6 +102,7 @@ public final class LineageLightsHook {
             "notification_light_screen_on_enable";
     private static final String SETTING_NOTIFICATION_LIGHT_ZEN_MODE =
             "notification_light_zen_mode";
+    private static final String SETTING_ZEN_ALLOW_LIGHTS = "allow_lights";
 
     private static volatile LineageLightsHook sInstance;
 
@@ -103,6 +114,8 @@ public final class LineageLightsHook {
     private PowerManager mPowerManager;
     @Nullable
     private ContentObserver mSettingsObserver;
+    @Nullable
+    private volatile LosHalShimSettingsInternal mShimSettings;
 
     @GuardedBy("mLock")
     @Nullable
@@ -130,7 +143,7 @@ public final class LineageLightsHook {
     private volatile int mStockNotificationLedOn = 500;
     private volatile int mStockNotificationLedOff = 2000;
 
-    // Cached user settings (updated via ContentObserver and reloadSettings()).
+    // Cached user settings (updated via ContentObserver, LosHalShimSettingsInternal, reloadSettings).
     private volatile boolean mBatteryLightEnabled = true;
     private volatile boolean mBatteryLightPulse = true;
     private volatile boolean mBatteryLightFullChargeDisabled;
@@ -150,6 +163,14 @@ public final class LineageLightsHook {
     private volatile boolean mNotificationLightScreenOnEnable;
     private volatile boolean mNotificationLightZenMode;
     private volatile boolean mZenSuppressed;
+
+    private final LosHalShimSettingsInternal.Listener mShimSettingsListener =
+            (key, userId) -> {
+                final String normalized = stripScopePrefix(key);
+                if (isRelevantLightKey(normalized)) {
+                    handleSettingsKeyChanged(normalized);
+                }
+            };
 
     private LineageLightsHook() {
     }
@@ -174,8 +195,8 @@ public final class LineageLightsHook {
     }
 
     /**
-     * Initializes LED capabilities, stock defaults, and a single lightweight
-     * {@link ContentObserver}. Safe to invoke multiple times; subsequent calls are no-ops.
+     * Initializes LED capabilities, stock defaults, and lightweight settings observers.
+     * Safe to invoke multiple times; subsequent calls are no-ops.
      */
     public void systemReady(@NonNull Context context, @Nullable Handler handler) {
         final boolean shouldLoad;
@@ -234,6 +255,15 @@ public final class LineageLightsHook {
         }
 
         if (shouldLoad) {
+            if (!attachShimSettingsIfNeeded()) {
+                // APEX system services start after startOtherServices(); attach right after
+                // SystemServer finishes startApexServices() and enters Looper.loop().
+                new Handler(Looper.getMainLooper()).post(() -> {
+                    if (attachShimSettingsIfNeeded()) {
+                        handleSettingsKeyChanged(null);
+                    }
+                });
+            }
             reloadSettings();
         }
     }
@@ -500,59 +530,69 @@ public final class LineageLightsHook {
         if (!mSystemReady || mCapabilities == 0) {
             return;
         }
+        attachShimSettingsIfNeeded();
+
         final Context context = mContext;
         if (context == null) {
             return;
         }
         final ContentResolver cr = context.getContentResolver();
+        final LosHalShimSettingsInternal shim = mShimSettings;
         final int userId = UserHandle.USER_CURRENT;
 
         if (isBatteryLedSupported()) {
-            mBatteryLightEnabled = Settings.System.getIntForUser(
-                    cr, SETTING_BATTERY_LIGHT_ENABLED, 1, userId) != 0;
-            mBatteryLightPulse = Settings.System.getIntForUser(
-                    cr, SETTING_BATTERY_LIGHT_PULSE, 1, userId) != 0;
-            mBatteryLightFullChargeDisabled = Settings.System.getIntForUser(
-                    cr, SETTING_BATTERY_LIGHT_FULL_CHARGE_DISABLED, 0, userId) != 0;
-            mBatteryLowColor = Settings.System.getIntForUser(
-                    cr, SETTING_BATTERY_LIGHT_LOW_COLOR, mStockBatteryLowColor, userId);
-            mBatteryMediumColor = Settings.System.getIntForUser(
-                    cr, SETTING_BATTERY_LIGHT_MEDIUM_COLOR, mStockBatteryMediumColor, userId);
-            mBatteryFullColor = Settings.System.getIntForUser(
-                    cr, SETTING_BATTERY_LIGHT_FULL_COLOR, mStockBatteryFullColor, userId);
-            mBatteryReallyFullColor = Settings.System.getIntForUser(
-                    cr, SETTING_BATTERY_LIGHT_REALLY_FULL_COLOR, mBatteryFullColor, userId);
-            mBatteryBrightnessLevel = clampBrightnessLevel(Settings.System.getIntForUser(
-                    cr, SETTING_BATTERY_LIGHT_BRIGHTNESS_LEVEL, MAX_LED_BRIGHTNESS, userId));
+            mBatteryLightEnabled = readIntSetting(
+                    cr, shim, SETTING_BATTERY_LIGHT_ENABLED, 1, userId) != 0;
+            mBatteryLightPulse = readIntSetting(
+                    cr, shim, SETTING_BATTERY_LIGHT_PULSE, 1, userId) != 0;
+            mBatteryLightFullChargeDisabled = readIntSetting(
+                    cr, shim, SETTING_BATTERY_LIGHT_FULL_CHARGE_DISABLED, 0, userId) != 0;
+            mBatteryLowColor = readIntSetting(
+                    cr, shim, SETTING_BATTERY_LIGHT_LOW_COLOR, mStockBatteryLowColor, userId);
+            mBatteryMediumColor = readIntSetting(
+                    cr, shim, SETTING_BATTERY_LIGHT_MEDIUM_COLOR, mStockBatteryMediumColor, userId);
+            mBatteryFullColor = readIntSetting(
+                    cr, shim, SETTING_BATTERY_LIGHT_FULL_COLOR, mStockBatteryFullColor, userId);
+            mBatteryReallyFullColor = readIntSetting(
+                    cr, shim, SETTING_BATTERY_LIGHT_REALLY_FULL_COLOR, mBatteryFullColor, userId);
+            mBatteryBrightnessLevel = clampBrightnessLevel(readIntSetting(
+                    cr, shim, SETTING_BATTERY_LIGHT_BRIGHTNESS_LEVEL, MAX_LED_BRIGHTNESS, userId));
             mZenSuppressed = Settings.Global.getInt(
                     cr, Settings.Global.ZEN_MODE, Settings.Global.ZEN_MODE_OFF)
                     != Settings.Global.ZEN_MODE_OFF;
         }
 
-        final int customNotifColor = Settings.System.getIntForUser(
-                cr, SETTING_NOTIFICATION_LIGHT_DEFAULT_COLOR, SETTING_UNSET, userId);
+        final int customNotifColor = readIntSetting(
+                cr, shim, SETTING_NOTIFICATION_LIGHT_DEFAULT_COLOR, SETTING_UNSET, userId);
         mHasCustomNotificationColor = customNotifColor != SETTING_UNSET;
         mNotificationDefaultColor = mHasCustomNotificationColor
                 ? customNotifColor : mStockNotificationColor;
 
-        final int customLedOn = Settings.System.getIntForUser(
-                cr, SETTING_NOTIFICATION_LIGHT_DEFAULT_LED_ON, SETTING_UNSET, userId);
+        final int customLedOn = readIntSetting(
+                cr, shim, SETTING_NOTIFICATION_LIGHT_DEFAULT_LED_ON, SETTING_UNSET, userId);
         mHasCustomNotificationLedOn = customLedOn != SETTING_UNSET && customLedOn > 0;
         mNotificationDefaultLedOn = mHasCustomNotificationLedOn
                 ? customLedOn : mStockNotificationLedOn;
 
-        final int customLedOff = Settings.System.getIntForUser(
-                cr, SETTING_NOTIFICATION_LIGHT_DEFAULT_LED_OFF, SETTING_UNSET, userId);
+        final int customLedOff = readIntSetting(
+                cr, shim, SETTING_NOTIFICATION_LIGHT_DEFAULT_LED_OFF, SETTING_UNSET, userId);
         mHasCustomNotificationLedOff = customLedOff != SETTING_UNSET && customLedOff >= 0;
         mNotificationDefaultLedOff = mHasCustomNotificationLedOff
                 ? customLedOff : mStockNotificationLedOff;
 
-        mNotificationBrightnessLevel = clampBrightnessLevel(Settings.System.getIntForUser(
-                cr, SETTING_NOTIFICATION_LIGHT_BRIGHTNESS_LEVEL, MAX_LED_BRIGHTNESS, userId));
-        mNotificationLightScreenOnEnable = Settings.System.getIntForUser(
-                cr, SETTING_NOTIFICATION_LIGHT_SCREEN_ON_ENABLE, 0, userId) != 0;
-        mNotificationLightZenMode = Settings.System.getIntForUser(
-                cr, SETTING_NOTIFICATION_LIGHT_ZEN_MODE, 0, userId) != 0;
+        mNotificationBrightnessLevel = clampBrightnessLevel(readIntSetting(
+                cr, shim, SETTING_NOTIFICATION_LIGHT_BRIGHTNESS_LEVEL, MAX_LED_BRIGHTNESS, userId));
+        mNotificationLightScreenOnEnable = readIntSetting(
+                cr, shim, SETTING_NOTIFICATION_LIGHT_SCREEN_ON_ENABLE, 0, userId) != 0;
+
+        final int zenModeLight = readIntSetting(
+                cr, shim, SETTING_NOTIFICATION_LIGHT_ZEN_MODE, SETTING_UNSET, userId);
+        if (zenModeLight != SETTING_UNSET) {
+            mNotificationLightZenMode = zenModeLight != 0;
+        } else {
+            mNotificationLightZenMode = readIntSetting(
+                    cr, shim, SETTING_ZEN_ALLOW_LIGHTS, 0, userId) != 0;
+        }
     }
 
     /**
@@ -578,12 +618,74 @@ public final class LineageLightsHook {
         return (alpha << 24) | (r << 16) | (g << 8) | b;
     }
 
+    private boolean attachShimSettingsIfNeeded() {
+        if (mShimSettings != null) {
+            return true;
+        }
+        final LosHalShimSettingsInternal service =
+                LocalServices.getService(LosHalShimSettingsInternal.class);
+        if (service == null) {
+            return false;
+        }
+        final boolean shouldRegister;
+        synchronized (mLock) {
+            if (mShimSettings != null) {
+                return true;
+            }
+            mShimSettings = service;
+            shouldRegister = mCapabilities != 0;
+        }
+        if (shouldRegister) {
+            service.registerListener(mShimSettingsListener);
+        }
+        return true;
+    }
+
+    private static int readIntSetting(
+            @NonNull ContentResolver cr,
+            @Nullable LosHalShimSettingsInternal shim,
+            @NonNull String key,
+            int def,
+            int userId) {
+        if (shim != null) {
+            if (shim.getString(key, userId) != null) {
+                return shim.getInt(key, def, userId);
+            }
+            final String secureKey = SECURE_PREFIX + key;
+            if (shim.getString(secureKey, userId) != null) {
+                return shim.getInt(secureKey, def, userId);
+            }
+        }
+        return Settings.System.getIntForUser(cr, key, def, userId);
+    }
+
+    @NonNull
+    private static String stripScopePrefix(@NonNull String key) {
+        if (key.startsWith(SECURE_PREFIX)) {
+            return key.substring(SECURE_PREFIX.length());
+        }
+        if (key.startsWith(GLOBAL_PREFIX)) {
+            return key.substring(GLOBAL_PREFIX.length());
+        }
+        return key;
+    }
+
+    private static boolean isRelevantLightKey(@NonNull String key) {
+        return key.startsWith("battery_light_")
+                || key.startsWith("notification_light_")
+                || SETTING_ZEN_ALLOW_LIGHTS.equals(key);
+    }
+
     private int resolveBatteryColor(int configuredColor, int stockColor, int brightness) {
         final int baseColor = isRgbBatteryLedSupported() ? configuredColor : stockColor;
         return scaleColorBrightness(baseColor, brightness);
     }
 
     private void handleSettingsChanged(@Nullable Uri uri) {
+        handleSettingsKeyChanged(uri != null ? uri.getLastPathSegment() : null);
+    }
+
+    private void handleSettingsKeyChanged(@Nullable String lastSegment) {
         reloadSettings();
 
         final Runnable batteryCallback;
@@ -595,13 +697,14 @@ public final class LineageLightsHook {
             notificationCallback = mNotificationLightsCallback;
         }
 
-        final String lastSegment = uri != null ? uri.getLastPathSegment() : null;
         final boolean notifyBattery = lastSegment == null
                 || lastSegment.startsWith("battery_light_")
                 || Settings.Global.ZEN_MODE.equals(lastSegment)
-                || SETTING_NOTIFICATION_LIGHT_ZEN_MODE.equals(lastSegment);
+                || SETTING_NOTIFICATION_LIGHT_ZEN_MODE.equals(lastSegment)
+                || SETTING_ZEN_ALLOW_LIGHTS.equals(lastSegment);
         final boolean notifyNotification = lastSegment == null
-                || lastSegment.startsWith("notification_light_");
+                || lastSegment.startsWith("notification_light_")
+                || SETTING_ZEN_ALLOW_LIGHTS.equals(lastSegment);
 
         if (notifyBattery && batteryCallback != null) {
             if (batteryHandler != null) {
@@ -637,6 +740,7 @@ public final class LineageLightsHook {
         registerSystemObserver(cr, SETTING_NOTIFICATION_LIGHT_BRIGHTNESS_LEVEL, observer);
         registerSystemObserver(cr, SETTING_NOTIFICATION_LIGHT_SCREEN_ON_ENABLE, observer);
         registerSystemObserver(cr, SETTING_NOTIFICATION_LIGHT_ZEN_MODE, observer);
+        registerSystemObserver(cr, SETTING_ZEN_ALLOW_LIGHTS, observer);
     }
 
     private static void registerSystemObserver(

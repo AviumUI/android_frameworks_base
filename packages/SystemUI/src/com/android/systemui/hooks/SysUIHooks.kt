@@ -81,6 +81,19 @@ object SysUIHooks {
         fun applyClearanceFade(modifier: Modifier): Modifier = modifier
     }
 
+    /** Hook bridging edge-swipe-hold gestures into the standalone SmartSidebarManager. */
+    interface SmartSidebarHook {
+        fun isEnabled(): Boolean = false
+
+        fun canStartGesture(left: Boolean): Boolean = false
+
+        fun openFromGesture(left: Boolean, y: Float) {}
+
+        fun addMasterEnabledListener(listener: Runnable) {}
+
+        fun removeMasterEnabledListener(listener: Runnable) {}
+    }
+
     @JvmField
     @Volatile
     var wallpaperZoom: WallpaperZoomHook = object : WallpaperZoomHook {}
@@ -92,6 +105,10 @@ object SysUIHooks {
     @JvmField
     @Volatile
     var islandClearance: IslandClearanceHook = object : IslandClearanceHook {}
+
+    @JvmField
+    @Volatile
+    var smartSidebar: SmartSidebarHook = object : SmartSidebarHook {}
 }
 
 /** Applies optional island clearance fade to a status-bar composable element. */

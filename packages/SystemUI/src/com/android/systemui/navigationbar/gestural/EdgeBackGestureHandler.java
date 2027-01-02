@@ -98,6 +98,7 @@ import com.android.systemui.navigationbar.gestural.domain.GestureInteractor;
 import com.android.systemui.navigationbar.gestural.domain.TaskMatcher;
 import com.android.systemui.plugins.FalsingManager;
 import com.android.systemui.plugins.NavigationEdgeBackPlugin;
+import com.android.systemui.hooks.SysUIHooks;
 import com.android.systemui.res.R;
 import com.android.systemui.settings.UserTracker;
 import com.android.systemui.shared.system.ActivityManagerWrapper;
@@ -280,6 +281,51 @@ public class EdgeBackGestureHandler {
     private AtomicBoolean mGestureBlockingActivityRunning = new AtomicBoolean();
 
     private boolean mThresholdCrossed = false;
+    private static final long SIDEBAR_HOLD_TIMEOUT_MS = 260L;
+    private static final float SIDEBAR_TRIGGER_DP = 32f;
+    private static final float SIDEBAR_THREE_BUTTON_EDGE_DP = 24f;
+    private static final float SIDEBAR_VERTICAL_RATIO = 1.25f;
+    private boolean mSidebarHoldArmed = false;
+    private boolean mSidebarHoldFired = false;
+    private boolean mSidebarHoldScheduled = false;
+    private boolean mSidebarOnlyGesture = false;
+    private int mSidebarDownDisplayId = Display.DEFAULT_DISPLAY;
+    private float mSidebarHoldAnchorX = 0f;
+    private float mSidebarHoldAnchorY = 0f;
+    private final Runnable mSidebarMasterEnabledListener = this::updateIsEnabled;
+    private final Runnable mSidebarHoldRunnable = this::onSidebarHoldTimeout;
+
+    private void onSidebarHoldTimeout() {
+        if (!mSidebarHoldArmed || mSidebarHoldFired || (!mAllowGesture && !mSidebarOnlyGesture)) {
+            return;
+        }
+        if (!SysUIHooks.smartSidebar.canStartGesture(mIsOnLeftEdge)) {
+            cancelSidebarHold();
+            return;
+        }
+        mSidebarHoldFired = true;
+        mSidebarHoldScheduled = false;
+        if (mSidebarOnlyGesture) {
+            pilferPointers(mSidebarDownDisplayId);
+        }
+        try {
+            final android.os.Vibrator v = mContext.getSystemService(android.os.Vibrator.class);
+            if (v != null && v.hasVibrator()) {
+                v.vibrate(android.os.VibrationEffect.createPredefined(
+                        android.os.VibrationEffect.EFFECT_TICK));
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void cancelSidebarHold() {
+        mUiThreadContext.getHandler().removeCallbacks(mSidebarHoldRunnable);
+        mSidebarHoldArmed = false;
+        mSidebarHoldFired = false;
+        mSidebarHoldScheduled = false;
+        mSidebarOnlyGesture = false;
+    }
+
     private boolean mAllowGesture = false;
     private boolean mLogGesture = false;
     private boolean mInRejectedExclusion = false;
@@ -677,6 +723,7 @@ public class EdgeBackGestureHandler {
         for (int inputDeviceId : inputDevices) {
             mInputDeviceListener.onInputDeviceAdded(inputDeviceId);
         }
+        SysUIHooks.smartSidebar.addMasterEnabledListener(mSidebarMasterEnabledListener);
         updateIsEnabled();
         registerUnlockedSmartMistouchObserver();
         mUserTracker.addCallback(mUserChangedCallback, mUiThreadContext.getExecutor());
@@ -694,6 +741,8 @@ public class EdgeBackGestureHandler {
         mSysUiState.removeCallback(mSysUiStateCallback);
         mInputManager.unregisterInputDeviceListener(mInputDeviceListener);
         mTrackpadsConnected.clear();
+        SysUIHooks.smartSidebar.removeMasterEnabledListener(mSidebarMasterEnabledListener);
+        cancelSidebarHold();
         updateIsEnabled();
         mUserTracker.removeCallback(mUserChangedCallback);
     }
@@ -841,7 +890,8 @@ public class EdgeBackGestureHandler {
 
             mIsGestureHandlingEnabled = mInGestureNavMode || (mUsingThreeButtonNav
                     && !mTrackpadsConnected.isEmpty());
-            boolean isEnabled = mIsAttached && mIsGestureHandlingEnabled;
+            final boolean sidebarOnlyMonitoring = mUsingThreeButtonNav && !mIsGestureHandlingEnabled && SysUIHooks.smartSidebar.isEnabled();
+            boolean isEnabled = mIsAttached && (mIsGestureHandlingEnabled || sidebarOnlyMonitoring);
             if (isEnabled == mIsEnabled) {
                 return;
             }
@@ -1224,6 +1274,23 @@ public class EdgeBackGestureHandler {
                     mDownPoint.set(ev.getX(), ev.getY());
                 }
             }
+            cancelSidebarHold();
+            final float density = mContext.getResources().getDisplayMetrics().density;
+            final float edgePx = SIDEBAR_THREE_BUTTON_EDGE_DP * density;
+            final boolean inThreeBtnEdge = mIsOnLeftEdge
+                    ? ev.getX() <= edgePx
+                    : ev.getX() >= (mDisplaySize.x - edgePx);
+            final boolean sidebarThreeBtn = mUsingThreeButtonNav
+                    && !mAllowGesture
+                    && inThreeBtnEdge
+                    && SysUIHooks.smartSidebar.canStartGesture(mIsOnLeftEdge);
+            if ((mAllowGesture && SysUIHooks.smartSidebar.canStartGesture(mIsOnLeftEdge))
+                    || sidebarThreeBtn) {
+                mSidebarHoldArmed = true;
+                mSidebarOnlyGesture = sidebarThreeBtn;
+                mSidebarDownDisplayId = ev.getDisplayId();
+                mDownPoint.set(ev.getX(), ev.getY());
+            }
             if (mAllowGesture) {
                 displayBackGestureHandler.setIsLeftPanel(mIsOnLeftEdge);
                 displayBackGestureHandler.onMotionEvent(ev);
@@ -1315,7 +1382,60 @@ public class EdgeBackGestureHandler {
                 }
             }
             return;
-        } else if (mAllowGesture || mLogGesture) {
+        } else if (mSidebarHoldArmed && (action == MotionEvent.ACTION_MOVE
+                || action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)) {
+            if (action == MotionEvent.ACTION_UP && mSidebarHoldFired) {
+                final boolean left = mIsOnLeftEdge;
+                final float y = ev.getY();
+                cancelSidebarHold();
+                if (mAllowGesture) {
+                    cancelGesture(ev);
+                }
+                SysUIHooks.smartSidebar.openFromGesture(left, y);
+                return;
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                cancelSidebarHold();
+            } else if (action == MotionEvent.ACTION_MOVE) {
+                final float density = mContext.getResources().getDisplayMetrics().density;
+                final float triggerPx = SIDEBAR_TRIGGER_DP * density;
+                final float inwardDx = mIsOnLeftEdge
+                        ? (ev.getX() - mDownPoint.x)
+                        : (mDownPoint.x - ev.getX());
+                final float dy = Math.abs(ev.getY() - mDownPoint.y);
+                if (!mSidebarHoldFired) {
+                    if (inwardDx >= triggerPx && dy <= inwardDx * SIDEBAR_VERTICAL_RATIO) {
+                        final float moveSq = (ev.getX() - mSidebarHoldAnchorX) * (ev.getX() - mSidebarHoldAnchorX)
+                                + (ev.getY() - mSidebarHoldAnchorY) * (ev.getY() - mSidebarHoldAnchorY);
+                        final float slopPx = 12f * density;
+                        if (!mSidebarHoldScheduled || moveSq > slopPx * slopPx) {
+                            mSidebarHoldAnchorX = ev.getX();
+                            mSidebarHoldAnchorY = ev.getY();
+                            mSidebarHoldScheduled = true;
+                            mUiThreadContext.getHandler().removeCallbacks(mSidebarHoldRunnable);
+                            mUiThreadContext.getHandler().postDelayed(
+                                    mSidebarHoldRunnable, SIDEBAR_HOLD_TIMEOUT_MS);
+                        }
+                    } else if (mSidebarHoldScheduled) {
+                        mSidebarHoldScheduled = false;
+                        mUiThreadContext.getHandler().removeCallbacks(mSidebarHoldRunnable);
+                    }
+                }
+            }
+            if (mSidebarOnlyGesture) {
+                return;
+            }
+            if (mAllowGesture || mLogGesture) {
+                // Fall through to standard back handling below by letting the event continue
+                if (action == MotionEvent.ACTION_MOVE && mSidebarHoldFired) {
+                    return;
+                }
+            } else {
+                return;
+            }
+        }
+        if (action != MotionEvent.ACTION_DOWN && !mPendingSmartMistouchEval
+                && (mAllowGesture || mLogGesture)) {
             boolean mLastFrameThresholdCrossed = mThresholdCrossed;
             if (!mThresholdCrossed) {
                 mEndPoint.x = (int) ev.getX();

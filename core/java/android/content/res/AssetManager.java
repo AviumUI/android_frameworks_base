@@ -345,15 +345,17 @@ public final class AssetManager implements AutoCloseable {
             final ArrayList<ApkAssets> apkAssets = new ArrayList<>();
             apkAssets.add(ApkAssets.loadFromPath(frameworkPath, ApkAssets.PROPERTY_SYSTEM));
 
+            // Target APKs must precede their overlay idmaps in AssetManager2::SetApkAssets.
+            if (!RavenwoodHelper.isRunningOnRavenwood()) {
+                LosHalShimFrameworkHooks.maybeLoadSystemApkAssets(apkAssets);
+            }
+
             // TODO(Ravenwood): overlay support?
             final String[] systemIdmapPaths =
                     RavenwoodHelper.isRunningOnRavenwood() ? new String[0] :
                     OverlayConfig.getZygoteInstance().createImmutableFrameworkIdmapsInZygote();
             for (String idmapPath : systemIdmapPaths) {
                 apkAssets.add(ApkAssets.loadOverlayFromPath(idmapPath, ApkAssets.PROPERTY_SYSTEM));
-            }
-            if (!RavenwoodHelper.isRunningOnRavenwood()) {
-                LosHalShimFrameworkHooks.maybeLoadSystemApkAssets(apkAssets);
             }
 
             sSystemApkAssetsSet = new ArraySet<>(apkAssets);

@@ -26,6 +26,7 @@ import android.hardware.display.BrightnessInfo;
 import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Handler;
+import android.os.Looper;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.util.Slog;
@@ -38,11 +39,16 @@ import com.android.server.lights.LightsManager;
 import com.android.server.lights.LogicalLight;
 
 import org.avium.internal.loshalshim.LosHalShimFrameworkHooks;
+import org.avium.internal.loshalshim.LosHalShimSettingsInternal;
 
 /**
  * Minimal-invasion policy hook providing legacy LineageOS hardware key wake overrides,
  * single-stage camera key capability lookup, and capacitive button / keyboard backlight
  * management backed by {@code org.avium.loshalshim.res} configurations.
+ *
+ * <p>Settings are resolved primarily from {@link LosHalShimSettingsInternal} (private
+ * {@code lineageos.providers.LineageSettings} store inside {@code com.avium.loshalshim}) with
+ * seamless fallback to {@link Settings.Secure} and {@link Settings.System}.
  *
  * <p>On modern devices where {@code config_deviceHardwareKeys} contains only volume keys and
  * button/keyboard brightness control is disabled (the defaults), this hook is a zero-overhead
@@ -88,6 +94,10 @@ public final class HardwareKeysHook {
     private static final String CONFIG_DEFAULT_KEYBOARD_BRIGHTNESS =
             "config_keyboardBrightnessSettingDefaultFloat";
 
+    /** Prefix used by LineageSettings.Secure/Global inside LosHalShimSettingsStore. */
+    private static final String SECURE_PREFIX = "secure.";
+    private static final String GLOBAL_PREFIX = "global.";
+
     /** Secure settings keys for button and keyboard backlight behavior. */
     private static final String SETTING_BUTTON_BACKLIGHT_TIMEOUT = "button_backlight_timeout";
     private static final String SETTING_BUTTON_BRIGHTNESS = "button_brightness";
@@ -95,7 +105,16 @@ public final class HardwareKeysHook {
     private static final String SETTING_BUTTON_BACKLIGHT_ONLY_WHEN_PRESSED =
             "button_backlight_only_when_pressed";
 
-    /** System settings keys for hardware key screen-wake overrides. */
+    /** Canonical LineageSettings.System keys for hardware key screen-wake overrides. */
+    private static final String LINEAGE_KEY_HOME_WAKE = "home_wake_screen";
+    private static final String LINEAGE_KEY_BACK_WAKE = "back_wake_screen";
+    private static final String LINEAGE_KEY_MENU_WAKE = "menu_wake_screen";
+    private static final String LINEAGE_KEY_ASSIST_WAKE = "assist_wake_screen";
+    private static final String LINEAGE_KEY_APP_SWITCH_WAKE = "app_switch_wake_screen";
+    private static final String LINEAGE_KEY_CAMERA_WAKE = "camera_wake_screen";
+    private static final String LINEAGE_KEY_VOLUME_WAKE = "volume_wake_screen";
+
+    /** Legacy Settings.System keys for hardware key screen-wake overrides. */
     private static final String SETTING_KEY_HOME_WAKE = "key_home_wake_screen";
     private static final String SETTING_KEY_BACK_WAKE = "key_back_wake_screen";
     private static final String SETTING_KEY_MENU_WAKE = "key_menu_wake_screen";
@@ -116,6 +135,8 @@ public final class HardwareKeysHook {
     private Handler mHandler;
     @Nullable
     private ContentObserver mSettingsObserver;
+    @Nullable
+    private volatile LosHalShimSettingsInternal mShimSettings;
     @Nullable
     private LogicalLight mButtonsLight;
     @Nullable
@@ -163,6 +184,24 @@ public final class HardwareKeysHook {
 
     private final Runnable mUpdateLightsRunnable = this::applyBacklightsOnHandler;
     private final Runnable mTimeoutRunnable = this::handleBacklightTimeoutOnHandler;
+    private final Runnable mReloadSettingsRunnable = this::reloadSettings;
+
+    private final LosHalShimSettingsInternal.Listener mShimSettingsListener =
+            (key, userId) -> {
+                if (!isRelevantSettingKey(stripScopePrefix(key))) {
+                    return;
+                }
+                final Handler handler;
+                synchronized (mLock) {
+                    handler = mHandler;
+                }
+                if (handler != null) {
+                    handler.removeCallbacks(mReloadSettingsRunnable);
+                    handler.post(mReloadSettingsRunnable);
+                } else {
+                    reloadSettings();
+                }
+            };
 
     private HardwareKeysHook() {
     }
@@ -225,11 +264,12 @@ public final class HardwareKeysHook {
 
     /**
      * Completes initialization once system services are ready by lazily acquiring logical button
-     * and keyboard lights and registering a single lightweight {@link ContentObserver}.
+     * and keyboard lights and registering lightweight settings observers.
      */
     public void systemReady() {
         final Context context;
         final Handler handler;
+        final boolean shouldObserve;
         synchronized (mLock) {
             if (!mInitialized || mSystemReady) {
                 return;
@@ -252,7 +292,8 @@ public final class HardwareKeysHook {
                 }
             }
 
-            if (shouldObserveSettingsLocked()) {
+            shouldObserve = shouldObserveSettingsLocked();
+            if (shouldObserve) {
                 mSettingsObserver = new ContentObserver(handler) {
                     @Override
                     public void onChange(boolean selfChange, @Nullable Uri uri) {
@@ -264,7 +305,16 @@ public final class HardwareKeysHook {
             mSystemReady = true;
         }
 
-        if (mSettingsObserver != null) {
+        if (shouldObserve) {
+            if (!attachShimSettingsIfNeeded()) {
+                // APEX system services start after startOtherServices(); attach right after
+                // SystemServer finishes startApexServices() and enters Looper.loop().
+                new Handler(Looper.getMainLooper()).post(() -> {
+                    if (attachShimSettingsIfNeeded()) {
+                        reloadSettings();
+                    }
+                });
+            }
             reloadSettings();
         }
     }
@@ -279,7 +329,7 @@ public final class HardwareKeysHook {
             }
             mCurrentUserId = userId;
         }
-        if (mSystemReady && mSettingsObserver != null) {
+        if (mSystemReady && (mSettingsObserver != null || mShimSettings != null)) {
             reloadSettings();
         }
     }
@@ -475,6 +525,29 @@ public final class HardwareKeysHook {
         };
     }
 
+    private boolean attachShimSettingsIfNeeded() {
+        if (mShimSettings != null) {
+            return true;
+        }
+        final LosHalShimSettingsInternal service =
+                LocalServices.getService(LosHalShimSettingsInternal.class);
+        if (service == null) {
+            return false;
+        }
+        final boolean shouldRegister;
+        synchronized (mLock) {
+            if (mShimSettings != null) {
+                return true;
+            }
+            mShimSettings = service;
+            shouldRegister = shouldObserveSettingsLocked();
+        }
+        if (shouldRegister) {
+            service.registerListener(mShimSettingsListener);
+        }
+        return true;
+    }
+
     private void syncInitialScreenBrightness(@NonNull DisplayManager displayManager) {
         final Display display = displayManager.getDisplay(Display.DEFAULT_DISPLAY);
         if (display == null) {
@@ -589,24 +662,31 @@ public final class HardwareKeysHook {
         final int wakeableMask = mDeviceHardwareKeys & mDeviceHardwareWakeKeys;
         if ((wakeableMask & KEY_MASK_HOME) != 0) {
             registerSystemObserver(cr, SETTING_KEY_HOME_WAKE, observer);
+            registerSystemObserver(cr, LINEAGE_KEY_HOME_WAKE, observer);
         }
         if ((wakeableMask & KEY_MASK_BACK) != 0) {
             registerSystemObserver(cr, SETTING_KEY_BACK_WAKE, observer);
+            registerSystemObserver(cr, LINEAGE_KEY_BACK_WAKE, observer);
         }
         if ((wakeableMask & KEY_MASK_MENU) != 0) {
             registerSystemObserver(cr, SETTING_KEY_MENU_WAKE, observer);
+            registerSystemObserver(cr, LINEAGE_KEY_MENU_WAKE, observer);
         }
         if ((wakeableMask & KEY_MASK_ASSIST) != 0) {
             registerSystemObserver(cr, SETTING_KEY_ASSIST_WAKE, observer);
+            registerSystemObserver(cr, LINEAGE_KEY_ASSIST_WAKE, observer);
         }
         if ((wakeableMask & KEY_MASK_APP_SWITCH) != 0) {
             registerSystemObserver(cr, SETTING_KEY_APP_SWITCH_WAKE, observer);
+            registerSystemObserver(cr, LINEAGE_KEY_APP_SWITCH_WAKE, observer);
         }
         if ((wakeableMask & KEY_MASK_CAMERA) != 0) {
             registerSystemObserver(cr, SETTING_KEY_CAMERA_WAKE, observer);
+            registerSystemObserver(cr, LINEAGE_KEY_CAMERA_WAKE, observer);
         }
         if ((wakeableMask & KEY_MASK_VOLUME) != 0) {
             registerSystemObserver(cr, SETTING_KEY_VOLUME_WAKE, observer);
+            registerSystemObserver(cr, LINEAGE_KEY_VOLUME_WAKE, observer);
         }
     }
 
@@ -623,6 +703,8 @@ public final class HardwareKeysHook {
     }
 
     private void reloadSettings() {
+        attachShimSettingsIfNeeded();
+
         final Context context;
         final int userId;
         final Handler handler;
@@ -635,53 +717,52 @@ public final class HardwareKeysHook {
             return;
         }
         final ContentResolver cr = context.getContentResolver();
+        final LosHalShimSettingsInternal shim = mShimSettings;
 
         final int wakeableMask = mDeviceHardwareKeys & mDeviceHardwareWakeKeys;
         mHomeWakeOverride = (wakeableMask & KEY_MASK_HOME) != 0
-                ? Settings.System.getIntForUser(
-                        cr, SETTING_KEY_HOME_WAKE, WAKE_OVERRIDE_UNSET, userId)
+                ? readWakeSetting(cr, shim, LINEAGE_KEY_HOME_WAKE, SETTING_KEY_HOME_WAKE, userId)
                 : WAKE_OVERRIDE_UNSET;
         mBackWakeOverride = (wakeableMask & KEY_MASK_BACK) != 0
-                ? Settings.System.getIntForUser(
-                        cr, SETTING_KEY_BACK_WAKE, WAKE_OVERRIDE_UNSET, userId)
+                ? readWakeSetting(cr, shim, LINEAGE_KEY_BACK_WAKE, SETTING_KEY_BACK_WAKE, userId)
                 : WAKE_OVERRIDE_UNSET;
         mMenuWakeOverride = (wakeableMask & KEY_MASK_MENU) != 0
-                ? Settings.System.getIntForUser(
-                        cr, SETTING_KEY_MENU_WAKE, WAKE_OVERRIDE_UNSET, userId)
+                ? readWakeSetting(cr, shim, LINEAGE_KEY_MENU_WAKE, SETTING_KEY_MENU_WAKE, userId)
                 : WAKE_OVERRIDE_UNSET;
         mAssistWakeOverride = (wakeableMask & KEY_MASK_ASSIST) != 0
-                ? Settings.System.getIntForUser(
-                        cr, SETTING_KEY_ASSIST_WAKE, WAKE_OVERRIDE_UNSET, userId)
+                ? readWakeSetting(
+                        cr, shim, LINEAGE_KEY_ASSIST_WAKE, SETTING_KEY_ASSIST_WAKE, userId)
                 : WAKE_OVERRIDE_UNSET;
         mAppSwitchWakeOverride = (wakeableMask & KEY_MASK_APP_SWITCH) != 0
-                ? Settings.System.getIntForUser(
-                        cr, SETTING_KEY_APP_SWITCH_WAKE, WAKE_OVERRIDE_UNSET, userId)
+                ? readWakeSetting(
+                        cr, shim, LINEAGE_KEY_APP_SWITCH_WAKE, SETTING_KEY_APP_SWITCH_WAKE, userId)
                 : WAKE_OVERRIDE_UNSET;
         mCameraWakeOverride = (wakeableMask & KEY_MASK_CAMERA) != 0
-                ? Settings.System.getIntForUser(
-                        cr, SETTING_KEY_CAMERA_WAKE, WAKE_OVERRIDE_UNSET, userId)
+                ? readWakeSetting(
+                        cr, shim, LINEAGE_KEY_CAMERA_WAKE, SETTING_KEY_CAMERA_WAKE, userId)
                 : WAKE_OVERRIDE_UNSET;
         mVolumeWakeOverride = (wakeableMask & KEY_MASK_VOLUME) != 0
-                ? Settings.System.getIntForUser(
-                        cr, SETTING_KEY_VOLUME_WAKE, WAKE_OVERRIDE_UNSET, userId)
+                ? readWakeSetting(
+                        cr, shim, LINEAGE_KEY_VOLUME_WAKE, SETTING_KEY_VOLUME_WAKE, userId)
                 : WAKE_OVERRIDE_UNSET;
 
         if (!hasButtonOrKeyboardBacklight()) {
             return;
         }
 
-        final int timeoutMs = Math.max(0, Settings.Secure.getIntForUser(
-                cr, SETTING_BUTTON_BACKLIGHT_TIMEOUT, DEFAULT_BUTTON_BACKLIGHT_TIMEOUT_MS, userId));
+        final int timeoutMs = Math.max(0, readSecureIntSetting(
+                cr, shim, SETTING_BUTTON_BACKLIGHT_TIMEOUT,
+                DEFAULT_BUTTON_BACKLIGHT_TIMEOUT_MS, userId));
         final float buttonBrightness = clampSettingBrightness(
-                Settings.Secure.getFloatForUser(
-                        cr, SETTING_BUTTON_BRIGHTNESS, mDefaultButtonBrightness, userId),
+                readSecureFloatSetting(
+                        cr, shim, SETTING_BUTTON_BRIGHTNESS, mDefaultButtonBrightness, userId),
                 mDefaultButtonBrightness);
         final float keyboardBrightness = clampSettingBrightness(
-                Settings.Secure.getFloatForUser(
-                        cr, SETTING_KEYBOARD_BRIGHTNESS, mDefaultKeyboardBrightness, userId),
+                readSecureFloatSetting(
+                        cr, shim, SETTING_KEYBOARD_BRIGHTNESS, mDefaultKeyboardBrightness, userId),
                 mDefaultKeyboardBrightness);
-        final boolean onlyWhenPressed = Settings.Secure.getIntForUser(
-                cr, SETTING_BUTTON_BACKLIGHT_ONLY_WHEN_PRESSED, 0, userId) != 0;
+        final boolean onlyWhenPressed = readSecureIntSetting(
+                cr, shim, SETTING_BUTTON_BACKLIGHT_ONLY_WHEN_PRESSED, 0, userId) != 0;
 
         synchronized (mLock) {
             mButtonBacklightTimeoutMs = timeoutMs;
@@ -693,6 +774,83 @@ public final class HardwareKeysHook {
         if (handler != null) {
             scheduleUpdateLights(handler);
         }
+    }
+
+    private static int readWakeSetting(
+            @NonNull ContentResolver cr,
+            @Nullable LosHalShimSettingsInternal shim,
+            @NonNull String canonicalKey,
+            @NonNull String legacyKey,
+            int userId) {
+        if (shim != null) {
+            if (shim.getString(canonicalKey, userId) != null) {
+                return shim.getInt(canonicalKey, WAKE_OVERRIDE_UNSET, userId);
+            }
+            if (shim.getString(legacyKey, userId) != null) {
+                return shim.getInt(legacyKey, WAKE_OVERRIDE_UNSET, userId);
+            }
+        }
+        final int legacyVal = Settings.System.getIntForUser(
+                cr, legacyKey, WAKE_OVERRIDE_UNSET, userId);
+        if (legacyVal != WAKE_OVERRIDE_UNSET) {
+            return legacyVal;
+        }
+        return Settings.System.getIntForUser(cr, canonicalKey, WAKE_OVERRIDE_UNSET, userId);
+    }
+
+    private static int readSecureIntSetting(
+            @NonNull ContentResolver cr,
+            @Nullable LosHalShimSettingsInternal shim,
+            @NonNull String key,
+            int def,
+            int userId) {
+        if (shim != null) {
+            final String secureKey = SECURE_PREFIX + key;
+            if (shim.getString(secureKey, userId) != null) {
+                return shim.getInt(secureKey, def, userId);
+            }
+            if (shim.getString(key, userId) != null) {
+                return shim.getInt(key, def, userId);
+            }
+        }
+        return Settings.Secure.getIntForUser(cr, key, def, userId);
+    }
+
+    private static float readSecureFloatSetting(
+            @NonNull ContentResolver cr,
+            @Nullable LosHalShimSettingsInternal shim,
+            @NonNull String key,
+            float def,
+            int userId) {
+        if (shim != null) {
+            final String secureKey = SECURE_PREFIX + key;
+            if (shim.getString(secureKey, userId) != null) {
+                return shim.getFloat(secureKey, def, userId);
+            }
+            if (shim.getString(key, userId) != null) {
+                return shim.getFloat(key, def, userId);
+            }
+        }
+        return Settings.Secure.getFloatForUser(cr, key, def, userId);
+    }
+
+    @NonNull
+    private static String stripScopePrefix(@NonNull String key) {
+        if (key.startsWith(SECURE_PREFIX)) {
+            return key.substring(SECURE_PREFIX.length());
+        }
+        if (key.startsWith(GLOBAL_PREFIX)) {
+            return key.substring(GLOBAL_PREFIX.length());
+        }
+        return key;
+    }
+
+    private static boolean isRelevantSettingKey(@NonNull String key) {
+        return SETTING_BUTTON_BACKLIGHT_TIMEOUT.equals(key)
+                || SETTING_BUTTON_BRIGHTNESS.equals(key)
+                || SETTING_KEYBOARD_BRIGHTNESS.equals(key)
+                || SETTING_BUTTON_BACKLIGHT_ONLY_WHEN_PRESSED.equals(key)
+                || key.endsWith("_wake_screen");
     }
 
     private int keyCodeToHardwareMask(int keyCode) {

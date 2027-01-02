@@ -40,6 +40,13 @@ import java.util.List;
  * configured via {@code org.avium.loshalshim.res} arrays
  * ({@code config_deviceKeyHandlerLibs} and {@code config_deviceKeyHandlerClasses}).
  *
+ * <p>KeyHandler APKs inherit {@code parentLoader} (typically {@code system_server}'s
+ * {@code SYSTEMSERVERCLASSPATH}, which already includes {@code service-avium-loshalshim} and its
+ * embedded {@code lineageos.*} / {@code org.lineageos.internal.*} compatibility bridge). When
+ * {@code parentLoader} does not expose {@code lineageos.providers.LineageSettings}, this hook
+ * transparently chains {@code /apex/com.avium.loshalshim/javalib/org.lineageos.platform.jar}
+ * so device KeyHandler APKs load cleanly without {@link NoClassDefFoundError}.
+ *
  * @hide
  */
 public final class DeviceKeyHandlerHook {
@@ -47,6 +54,10 @@ public final class DeviceKeyHandlerHook {
     private static final String TAG = "DeviceKeyHandlerHook";
     private static final String CONFIG_KEY_HANDLER_LIBS = "config_deviceKeyHandlerLibs";
     private static final String CONFIG_KEY_HANDLER_CLASSES = "config_deviceKeyHandlerClasses";
+    private static final String LINEAGE_COMPAT_PROBE_CLASS =
+            "lineageos.providers.LineageSettings";
+    private static final String LOS_COMPAT_LIB_PATH =
+            "/apex/com.avium.loshalshim/javalib/org.lineageos.platform.jar";
 
     private final List<DeviceKeyHandler> mDeviceKeyHandlers = new ArrayList<>();
 
@@ -69,6 +80,9 @@ public final class DeviceKeyHandlerHook {
                     + deviceKeyHandlerLibs.length + ", classes=" + deviceKeyHandlerClasses.length);
         }
 
+        final boolean appendCompatLib = !hasLineageCompatOnLoader(parentLoader)
+                && new File(LOS_COMPAT_LIB_PATH).isFile();
+
         final int count = Math.min(deviceKeyHandlerLibs.length, deviceKeyHandlerClasses.length);
         for (int i = 0; i < count; i++) {
             final String libPath = deviceKeyHandlerLibs[i];
@@ -81,7 +95,10 @@ public final class DeviceKeyHandlerHook {
                 continue;
             }
             try {
-                final PathClassLoader loader = new PathClassLoader(libPath, parentLoader);
+                final String dexPath = appendCompatLib
+                        ? libPath + File.pathSeparator + LOS_COMPAT_LIB_PATH
+                        : libPath;
+                final PathClassLoader loader = new PathClassLoader(dexPath, parentLoader);
                 final Class<?> klass = loader.loadClass(className);
                 final Constructor<?> constructor = klass.getConstructor(Context.class);
                 mDeviceKeyHandlers.add((DeviceKeyHandler) constructor.newInstance(context));
@@ -92,6 +109,15 @@ public final class DeviceKeyHandlerHook {
         }
         if (debugInput) {
             Slog.d(TAG, mDeviceKeyHandlers.size() + " device key handlers loaded");
+        }
+    }
+
+    private static boolean hasLineageCompatOnLoader(@NonNull ClassLoader loader) {
+        try {
+            Class.forName(LINEAGE_COMPAT_PROBE_CLASS, false, loader);
+            return true;
+        } catch (ClassNotFoundException | LinkageError e) {
+            return false;
         }
     }
 

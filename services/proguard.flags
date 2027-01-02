@@ -159,6 +159,8 @@
 # Preserve Avium LosHalShim APEX <-> services.jar SPI and shared server classes
 -keep class com.android.internal.os.DeviceKeyHandler { *; }
 -keep class com.android.server.policy.LosHalShimKeyHandlerInternal { *; }
+-keep interface org.avium.internal.loshalshim.LosHalShimSettingsInternal { *; }
+-keep interface org.avium.internal.loshalshim.LosHalShimSettingsInternal$Listener { *; }
 -keep class com.android.server.display.color.DisplayTransformManager {
   public void setColorMatrix(int, float[]);
 }

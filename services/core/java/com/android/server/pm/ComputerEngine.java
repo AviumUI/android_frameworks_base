@@ -165,7 +165,7 @@ import com.android.server.utils.WatchedSparseBooleanArray;
 import com.android.server.utils.WatchedSparseIntArray;
 import com.android.server.wm.ActivityTaskManagerInternal;
 
-import ink.kaleidoscope.server.GmsManagerService;
+import org.avium.server.gms.GmsManagerHook;
 
 import org.avium.server.applist.AppListAccessHook;
 
@@ -1043,7 +1043,7 @@ public class ComputerEngine implements Computer {
 
     public final ApplicationInfo getApplicationInfo(String packageName,
             @PackageManager.ApplicationInfoFlagsBits long flags, int userId) {
-        if (GmsManagerService.shouldHide(userId, packageName)) {
+        if (GmsManagerHook.shouldHide(userId, packageName)) {
             return null;
         }
         return getApplicationInfoInternal(packageName, flags, Binder.getCallingUid(), userId);
@@ -1720,7 +1720,7 @@ public class ComputerEngine implements Computer {
 
     public final PackageInfo getPackageInfo(String packageName,
             @PackageManager.PackageInfoFlagsBits long flags, int userId) {
-        if (GmsManagerService.shouldHide(userId, packageName)) {
+        if (GmsManagerHook.shouldHide(userId, packageName)) {
             return null;
         }
         return getPackageInfoInternal(packageName, PackageManager.VERSION_CODE_HIGHEST,
@@ -1853,7 +1853,7 @@ public class ComputerEngine implements Computer {
                + " updatedFlags=" + updatedFlags + " userId=" + userId);
 
         final PackageInfoList gmsFiltered =
-                GmsManagerService.recreatePackageList(userId,
+                GmsManagerHook.recreatePackageList(userId,
                         getInstalledPackagesBody(updatedFlags, userId, callingUid));
         return AppListAccessHook.filterInstalledPackages(gmsFiltered, callingUid, userId);
     }
@@ -5045,7 +5045,7 @@ public class ComputerEngine implements Computer {
         }
 
         final List<ApplicationInfo> gmsFiltered =
-                GmsManagerService.recreateApplicationList(userId, list);
+                GmsManagerHook.recreateApplicationList(userId, list);
         return AppListAccessHook.filterInstalledApplications(gmsFiltered, callingUid, userId);
     }
 

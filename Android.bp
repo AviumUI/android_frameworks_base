@@ -74,6 +74,7 @@ filegroup {
         ":framework-annotations",
         ":framework-blobstore-sources",
         ":framework-core-sources",
+        ":avium-framework-sources",
         ":framework-drm-sources",
         ":framework-graphics-nonupdatable-sources",
         ":framework-jobscheduler-sources", // jobscheduler is not a module for R
@@ -345,6 +346,7 @@ java_defaults {
             "media/aidl",
         ],
         include_dirs: [
+            "vendor/avium/framework/java",
             "frameworks/av/media/aidl",
             "frameworks/native/libs/permission/aidl",
             "frameworks/base/telecomm/framework/aidl-export",

@@ -168,3 +168,8 @@
   public static com.android.server.UiThread get();
   public static android.os.Handler getHandler();
 }
+
+# Preserve Avium services.core <-> services.avium LocalServices SPIs
+-keep class org.avium.server.applist.AppListAccessInternal { *; }
+-keep class org.avium.server.clipboard.ClipboardAccessInternal { *; }
+-keep class org.avium.server.gms.GmsManagerInternal { *; }

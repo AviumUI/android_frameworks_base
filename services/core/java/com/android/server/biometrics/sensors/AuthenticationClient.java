@@ -237,24 +237,32 @@ public abstract class AuthenticationClient<T, O extends AuthenticateOptions>
                 mActivityTaskManager.unregisterTaskStackListener(mTaskStackListener);
             }
 
-            final byte[] byteToken = new byte[hardwareAuthToken.size()];
-            for (int i = 0; i < hardwareAuthToken.size(); i++) {
+            final int tokenSize = hardwareAuthToken != null ? hardwareAuthToken.size() : 0;
+            final byte[] byteToken = new byte[tokenSize];
+            for (int i = 0; i < tokenSize; i++) {
                 byteToken[i] = hardwareAuthToken.get(i);
             }
 
             // For BP, BiometricService will add the authToken to Keystore.
+            // A serialized hw_auth_token_t is 69 bytes (1 version + 36 fields + 32 MAC).
+            // Non-strong/convenience HALs (e.g. Face Sense) may return an empty or shorter token.
+            final boolean hasValidHwAuthToken = byteToken.length >= 69;
             if (!isBiometricPrompt()) {
-                if (mIsStrongBiometric) {
+                if (mIsStrongBiometric && hasValidHwAuthToken) {
                     mBiometricManager.resetLockoutTimeBound(getToken(),
                             getContext().getOpPackageName(),
                             getSensorId(), getTargetUserId(), byteToken);
                 }
 
-                final int result = KeyStoreAuthorization.getInstance().addAuthToken(byteToken);
-                if (result != 0) {
-                    Slog.d(TAG, "Error adding auth token : " + result);
+                if (hasValidHwAuthToken) {
+                    final int result = KeyStoreAuthorization.getInstance().addAuthToken(byteToken);
+                    if (result != 0) {
+                        Slog.d(TAG, "Error adding auth token : " + result);
+                    } else {
+                        Slog.d(TAG, "addAuthToken succeeded");
+                    }
                 } else {
-                    Slog.d(TAG, "addAuthToken succeeded");
+                    Slog.w(TAG, "Skipping addAuthToken: invalid token length " + byteToken.length);
                 }
             } else {
                 Slog.d(TAG, "Skipping addAuthToken");

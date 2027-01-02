@@ -910,18 +910,20 @@ public final class AuthSession implements IBinder.DeathRecipient {
         try {
             switch (reason) {
                 case BiometricPrompt.DISMISSED_REASON_CREDENTIAL_CONFIRMED:
-                    if (credentialAttestation != null) {
+                    if (credentialAttestation != null && credentialAttestation.length >= 69) {
                         mKeyStoreAuthorization.addAuthToken(credentialAttestation);
                     } else {
-                        Slog.e(TAG, "credentialAttestation is null");
+                        Slog.e(TAG, "credentialAttestation is invalid: "
+                                + (credentialAttestation == null ? "null" : credentialAttestation.length));
                     }
                 case BiometricPrompt.DISMISSED_REASON_BIOMETRIC_CONFIRMED:
                 case BiometricPrompt.DISMISSED_REASON_BIOMETRIC_CONFIRM_NOT_REQUIRED:
-                    if (mTokenEscrow != null) {
+                    if (mTokenEscrow != null && mTokenEscrow.length >= 69) {
                         final int result = mKeyStoreAuthorization.addAuthToken(mTokenEscrow);
                         Slog.d(TAG, "addAuthToken: " + result);
                     } else {
-                        Slog.e(TAG, "mTokenEscrow is null");
+                        Slog.w(TAG, "Skipping addAuthToken: mTokenEscrow is "
+                                + (mTokenEscrow == null ? "null" : "length " + mTokenEscrow.length));
                     }
 
                     mClientReceiver.onAuthenticationSucceeded(

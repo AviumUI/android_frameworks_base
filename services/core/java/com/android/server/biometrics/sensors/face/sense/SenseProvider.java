@@ -240,7 +240,9 @@ public class SenseProvider implements ServiceProvider {
                         (AuthenticationConsumer) client;
                 final boolean authenticated = faceId != 0;
                 final Face face = new Face("", faceId, DEVICE_ID);
-                authenticationConsumer.onAuthenticated(face, authenticated, SenseUtils.toByteArrayList(token));
+                final ArrayList<Byte> tokenList = token != null
+                        ? SenseUtils.toByteArrayList(token) : new ArrayList<>();
+                authenticationConsumer.onAuthenticated(face, authenticated, tokenList);
             });
         }
 

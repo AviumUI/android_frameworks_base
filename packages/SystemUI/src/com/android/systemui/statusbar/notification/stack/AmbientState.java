@@ -551,7 +551,7 @@ public class AmbientState implements Dumpable {
      */
     public int getInnerHeight(boolean ignorePulseHeight) {
         if (mDozeAmount == 1.0f && !isPulseExpanding()) {
-            return mShelf.getHeight();
+            return mShelf != null ? mShelf.getHeight() : 0;
         }
         int height;
         if (SceneContainerFlag.isEnabled()) {

@@ -6243,7 +6243,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         intent.putExtra("isUp", isUp);
         intent.addFlags(Intent.FLAG_RECEIVER_INCLUDE_BACKGROUND
                 | Intent.FLAG_RECEIVER_FOREGROUND);
-        mContext.sendBroadcastAsUser(intent, UserHandle.CURRENT);
+        final Bundle options = BroadcastOptions.makeBasic()
+                .setShareIdentityEnabled(true)
+                .toBundle();
+        mContext.sendBroadcastAsUser(intent, UserHandle.CURRENT, null, options);
     }
 
     private void onSideGestureDetected(boolean fromRight, float startX, float startY) {

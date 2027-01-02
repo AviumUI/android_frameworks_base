@@ -46,6 +46,7 @@ import android.annotation.Nullable;
 import android.annotation.UserIdInt;
 import android.annotation.WorkerThread;
 import android.app.ActivityManagerInternal;
+import android.app.ActivityThread;
 import android.app.AppOpsManager;
 import android.app.IUriGrantsManager;
 import android.app.KeyguardManager;
@@ -103,6 +104,7 @@ import android.view.textclassifier.TextClassificationManager;
 import android.view.textclassifier.TextClassifier;
 import android.view.textclassifier.TextClassifierEvent;
 import android.view.textclassifier.TextLinks;
+import android.view.ContextThemeWrapper;
 import android.widget.Toast;
 
 import com.android.internal.R;
@@ -198,6 +200,9 @@ public class ClipboardService extends SystemService {
 
     @GuardedBy("mLock")
     private int mMaxClassificationLength = DEFAULT_MAX_CLASSIFICATION_LENGTH;
+
+    @GuardedBy("mLock")
+    private long mWriteGeneration = 0L;
 
     private final Object mLock = new Object();
 
@@ -652,6 +657,26 @@ public class ClipboardService extends SystemService {
                     intendingUid,
                     intendingUserId,
                     intendingDeviceId)) {
+                if (ClipboardAccessHook.isWritePendingApproval(
+                        callingPackage, intendingUid, intendingUserId)) {
+                    checkDataOwner(clip, intendingUid);
+                    final long expectedGen;
+                    synchronized (mLock) {
+                        expectedGen = mWriteGeneration;
+                    }
+                    final ClipData clipCopy = new ClipData(clip);
+                    ClipboardAccessHook.stashPendingWrite(
+                            callingPackage,
+                            intendingUid,
+                            intendingUserId,
+                            () -> commitPendingPrimaryClip(
+                                    clipCopy,
+                                    userId,
+                                    intendingUid,
+                                    intendingDeviceId,
+                                    sourcePackage,
+                                    expectedGen));
+                }
                 return;
             }
             checkDataOwner(clip, intendingUid);
@@ -660,6 +685,29 @@ public class ClipboardService extends SystemService {
                 setPrimaryClipInternalLocked(clip, intendingUid, intendingDeviceId, sourcePackage);
             }
             sendClipboardUpdateBroadcast(userId);
+        }
+
+        private void commitPendingPrimaryClip(
+                ClipData clip,
+                @UserIdInt int userId,
+                int intendingUid,
+                int intendingDeviceId,
+                String sourcePackage,
+                long expectedGen) {
+            final long ident = Binder.clearCallingIdentity();
+            try {
+                synchronized (mLock) {
+                    if (mWriteGeneration != expectedGen) {
+                        return;
+                    }
+                    scheduleAutoClear(userId, intendingUid, intendingDeviceId);
+                    setPrimaryClipInternalLocked(
+                            clip, intendingUid, intendingDeviceId, sourcePackage);
+                }
+                sendClipboardUpdateBroadcast(userId);
+            } finally {
+                Binder.restoreCallingIdentity(ident);
+            }
         }
 
         private void scheduleAutoClear(
@@ -708,6 +756,7 @@ public class ClipboardService extends SystemService {
                 return;
             }
             synchronized (mLock) {
+                mWriteGeneration++;
                 mClipboardClearHandler.removeEqualMessages(ClipboardClearHandler.MSG_CLEAR,
                         new Pair<>(userId, deviceId));
                 setPrimaryClipInternalLocked(null, intendingUid, intendingDeviceId, callingPackage);
@@ -1096,6 +1145,7 @@ public class ClipboardService extends SystemService {
     @GuardedBy("mLock")
     private void setPrimaryClipInternalLocked(Clipboard clipboard, @Nullable ClipData clip,
             int uid, @Nullable String sourcePackage) {
+        mWriteGeneration++;
         final int userId = UserHandle.getUserId(uid);
         if (clip != null) {
             startClassificationLocked(clip, userId, clipboard.deviceId);
@@ -1616,9 +1666,16 @@ public class ClipboardService extends SystemService {
                     Context toastContext = toastContexts.valueAt(i);
                     Toast toastToShow;
                     if (SafetyProtectionUtils.shouldShowSafetyProtectionResources(getContext())) {
+                        final Context uiBase = (toastContext == getContext()
+                                && ActivityThread.currentActivityThread() != null)
+                                ? ActivityThread.currentActivityThread().getSystemUiContext()
+                                : toastContext;
+                        final Context themedToastContext = new ContextThemeWrapper(
+                                uiBase,
+                                com.android.internal.R.style.Theme_DeviceDefault_DayNight);
                         Drawable safetyProtectionIcon = getContext()
                                 .getDrawable(R.drawable.ic_safety_protection);
-                        toastToShow = Toast.makeCustomToastWithIcon(toastContext,
+                        toastToShow = Toast.makeCustomToastWithIcon(themedToastContext,
                                 UiThread.get().getLooper(), message,
                                 Toast.LENGTH_LONG, safetyProtectionIcon);
                     } else {

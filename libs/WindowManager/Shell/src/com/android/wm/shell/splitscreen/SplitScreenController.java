@@ -1167,6 +1167,14 @@ public class SplitScreenController implements SplitDragPolicy.Starter,
         }
 
         @Override
+        public void startIntent(PendingIntent intent, int userId, @Nullable Intent fillInIntent,
+                int position, @Nullable Bundle options, int index) {
+            mMainExecutor.execute(() -> SplitScreenController.this.startIntent(
+                    intent, userId, fillInIntent, position, options, null /* hideTaskToken */,
+                    index));
+        }
+
+        @Override
         public void registerSplitScreenListener(SplitScreenListener listener, Executor executor) {
             if (mExecutors.containsKey(listener)) return;
 

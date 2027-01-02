@@ -32,6 +32,7 @@ import android.annotation.Nullable;
 import android.annotation.UserIdInt;
 import android.app.ActivityManager;
 import android.app.ActivityManagerInternal;
+import android.app.ActivityThread;
 import android.app.AppOpsManager;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
@@ -62,6 +63,7 @@ import android.util.Slog;
 import android.util.SparseArray;
 import android.util.SparseBooleanArray;
 import android.util.SparseIntArray;
+import android.view.ContextThemeWrapper;
 import android.widget.Toast;
 
 import com.android.internal.annotations.GuardedBy;
@@ -106,6 +108,7 @@ public class ClipboardAccessController extends SystemService {
             "org.avium.permission.action.SHOW_CLIPBOARD_LIVE_NOTIFICATION";
     private static final String ACTION_CANCEL_REPEATED_DENY_LIVE_NOTIFICATION =
             "org.avium.permission.action.CANCEL_CLIPBOARD_LIVE_NOTIFICATION";
+    private static final String EXTRA_APP_LABEL = "avium_app_label";
     private static final String LOG_FILE_NAME = "avium_clipboard_logs.json";
 
     private static final int MAX_LOG_ENTRIES = 500;
@@ -117,6 +120,8 @@ public class ClipboardAccessController extends SystemService {
     private static final long TOAST_THROTTLE_MS = 1_500L;
     private static final long LOG_DEDUP_WINDOW_MS = 500L;
     private static final int TRANSIENT_MAP_PRUNE_THRESHOLD = 128;
+    private static final long PENDING_WRITE_TTL_MS = 60_000L;
+    private static final int MAX_PENDING_WRITES = 32;
 
     /**
      * Core packages that must never be blocked from clipboard access to avoid deadlocking
@@ -175,6 +180,21 @@ public class ClipboardAccessController extends SystemService {
         long firstElapsedMs;
     }
 
+    private static final class PendingWrite {
+        final Runnable commitAction;
+        final long createdElapsedMs;
+        final boolean isSystemApp;
+
+        PendingWrite(
+                @NonNull Runnable commitAction,
+                long createdElapsedMs,
+                boolean isSystemApp) {
+            this.commitAction = commitAction;
+            this.createdElapsedMs = createdElapsedMs;
+            this.isSystemApp = isSystemApp;
+        }
+    }
+
     private final Object mLock = new Object();
     private final Object mRulesWriteLock = new Object();
 
@@ -213,6 +233,9 @@ public class ClipboardAccessController extends SystemService {
 
     @GuardedBy("mLock")
     private final ArrayMap<String, Long> mLastLogTime = new ArrayMap<>();
+
+    @GuardedBy("mLock")
+    private final ArrayMap<String, PendingWrite> mPendingWrites = new ArrayMap<>();
 
     @GuardedBy("mLock")
     private final SparseBooleanArray mDirtyLogPersist = new SparseBooleanArray();
@@ -316,6 +339,7 @@ public class ClipboardAccessController extends SystemService {
         removeKeysWithPrefix(mDismissStates, prefix);
         removeKeysWithPrefix(mLastToastTime, prefix);
         removeKeysWithPrefix(mLastLogTime, prefix);
+        removeKeysWithPrefix(mPendingWrites, prefix);
     }
 
     private static void removeKeysWithPrefix(
@@ -862,9 +886,10 @@ public class ClipboardAccessController extends SystemService {
 
         if (shouldNoteOp) {
             recordAccessLog(userId, callingPackage, op, allowed, isSystemApp);
-            showStatusToastThrottled(userId, callingPackage, op, allowed, nowElapsed);
-            if (shouldPrompt) {
-                maybeLaunchApprovalPrompt(userId, callingPackage, op, nowElapsed);
+            final boolean promptShown = shouldPrompt
+                    && maybeLaunchApprovalPrompt(userId, callingPackage, op, nowElapsed);
+            if (!promptShown) {
+                showStatusToastThrottled(userId, callingPackage, op, allowed, nowElapsed);
             }
         }
         return allowed;
@@ -877,6 +902,78 @@ public class ClipboardAccessController extends SystemService {
         }
         final boolean isSystemApp = isSystemPackage(callingPackage, uid);
         return isManagedPackage(callingPackage, uid, userId, isSystemApp);
+    }
+
+    private boolean isWritePendingApprovalInternal(
+            @Nullable String callingPackage, int uid, @UserIdInt int userId) {
+        if (!mSystemReady || TextUtils.isEmpty(callingPackage) || userId < 0) {
+            return false;
+        }
+        ensureUserSettingsLoaded(userId);
+        final boolean isSystemApp = isSystemPackage(callingPackage, uid);
+        if (!isManagedPackage(callingPackage, uid, userId, isSystemApp)) {
+            return false;
+        }
+        final long nowMs = System.currentTimeMillis();
+        final long nowElapsed = SystemClock.elapsedRealtime();
+        final String key = opKey(userId, callingPackage, OP_WRITE);
+        synchronized (mLock) {
+            final Long cooldownUntil = mDenyCooldowns.get(key);
+            if (cooldownUntil != null && nowElapsed < cooldownUntil) {
+                return false;
+            }
+            final Long activeSince = mActivePrompts.get(key);
+            if (activeSince == null || (nowElapsed - activeSince) >= PROMPT_IN_FLIGHT_TTL_MS) {
+                return false;
+            }
+            final ArrayMap<String, RuleEntry> userRules = mRules.get(userId);
+            final RuleEntry entry = userRules != null ? userRules.get(callingPackage) : null;
+            int rawMode = MODE_ASK;
+            long expiry = 0L;
+            if (entry != null) {
+                rawMode = entry.writeMode;
+                expiry = entry.writeExpiryMs;
+            }
+            if (rawMode == MODE_ALLOW_TEMPORARY && expiry > 0L && nowMs > expiry) {
+                return true;
+            }
+            return rawMode == MODE_ASK;
+        }
+    }
+
+    private void stashPendingWriteInternal(
+            @Nullable String callingPackage,
+            int uid,
+            @UserIdInt int userId,
+            @NonNull Runnable commitAction) {
+        if (!mSystemReady || TextUtils.isEmpty(callingPackage) || userId < 0
+                || commitAction == null) {
+            return;
+        }
+        final boolean isSystemApp = isSystemPackage(callingPackage, uid);
+        final String key = opKey(userId, callingPackage, OP_WRITE);
+        final long nowElapsed = SystemClock.elapsedRealtime();
+        synchronized (mLock) {
+            if (!mActivePrompts.containsKey(key)) {
+                return;
+            }
+            pruneTransientMapsLocked(nowElapsed);
+            if (!mPendingWrites.containsKey(key) && mPendingWrites.size() >= MAX_PENDING_WRITES) {
+                int oldestIndex = -1;
+                long oldestTime = Long.MAX_VALUE;
+                for (int i = 0; i < mPendingWrites.size(); i++) {
+                    final long created = mPendingWrites.valueAt(i).createdElapsedMs;
+                    if (created < oldestTime) {
+                        oldestTime = created;
+                        oldestIndex = i;
+                    }
+                }
+                if (oldestIndex >= 0) {
+                    mPendingWrites.removeAt(oldestIndex);
+                }
+            }
+            mPendingWrites.put(key, new PendingWrite(commitAction, nowElapsed, isSystemApp));
+        }
     }
 
     private static String opKey(@UserIdInt int userId, @NonNull String pkg, int op) {
@@ -934,6 +1031,14 @@ public class ClipboardAccessController extends SystemService {
             for (int i = mLastLogTime.size() - 1; i >= 0; i--) {
                 if ((nowElapsed - mLastLogTime.valueAt(i)) >= LOG_DEDUP_WINDOW_MS) {
                     mLastLogTime.removeAt(i);
+                }
+            }
+        }
+        if (!mPendingWrites.isEmpty()) {
+            for (int i = mPendingWrites.size() - 1; i >= 0; i--) {
+                if ((nowElapsed - mPendingWrites.valueAt(i).createdElapsedMs)
+                        > PENDING_WRITE_TTL_MS) {
+                    mPendingWrites.removeAt(i);
                 }
             }
         }
@@ -1004,7 +1109,7 @@ public class ClipboardAccessController extends SystemService {
         });
     }
 
-    private void maybeLaunchApprovalPrompt(
+    private boolean maybeLaunchApprovalPrompt(
             @UserIdInt int userId, @NonNull String pkg, int op, long nowElapsed) {
         final String key = opKey(userId, pkg, op);
         final int tempMinutes;
@@ -1012,15 +1117,16 @@ public class ClipboardAccessController extends SystemService {
         synchronized (mLock) {
             final Long cooldownUntil = mDenyCooldowns.get(key);
             if (cooldownUntil != null && nowElapsed < cooldownUntil) {
-                return;
+                return false;
             }
             final Long activeSince = mActivePrompts.get(key);
             if (activeSince != null) {
                 if ((nowElapsed - activeSince) < PROMPT_IN_FLIGHT_TTL_MS) {
-                    return;
+                    return true;
                 }
                 // Previous prompt expired without a choice; count as unanswered.
                 mActivePrompts.remove(key);
+                mPendingWrites.remove(key);
                 escalateToLiveNotification = recordUnansweredPromptLocked(key, nowElapsed);
             }
             tempMinutes = mTempDurationMinutes.get(userId, DEFAULT_TEMP_DURATION_MINUTES);
@@ -1031,12 +1137,24 @@ public class ClipboardAccessController extends SystemService {
         }
         if (escalateToLiveNotification) {
             sendLiveNotificationBroadcast(userId, pkg, op, tempMinutes, true);
-            return;
+            return false;
         }
 
         mHandler.post(() -> {
             final long token = Binder.clearCallingIdentity();
             try {
+                String appLabel = null;
+                try {
+                    final Context userContext =
+                            getContext().createContextAsUser(UserHandle.of(userId), 0);
+                    final PackageManager pm = userContext.getPackageManager();
+                    final ApplicationInfo appInfo = pm.getApplicationInfo(pkg, 0);
+                    final CharSequence label = pm.getApplicationLabel(appInfo);
+                    if (!TextUtils.isEmpty(label)) {
+                        appLabel = label.toString();
+                    }
+                } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
+                }
                 final Intent intent = new Intent();
                 intent.setComponent(new ComponentName(PERMISSION_PACKAGE, APPROVAL_ACTIVITY));
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
@@ -1046,6 +1164,9 @@ public class ClipboardAccessController extends SystemService {
                 intent.putExtra(EXTRA_USER_ID, userId);
                 intent.putExtra(EXTRA_OP, op);
                 intent.putExtra(EXTRA_TEMP_MINUTES, tempMinutes);
+                if (!TextUtils.isEmpty(appLabel)) {
+                    intent.putExtra(EXTRA_APP_LABEL, appLabel);
+                }
                 try {
                     getContext().startActivityAsUser(intent, UserHandle.of(userId));
                 } catch (RuntimeException firstError) {
@@ -1067,11 +1188,13 @@ public class ClipboardAccessController extends SystemService {
                 Slog.w(TAG, "Unable to launch clipboard approval prompt for " + pkg, e);
                 synchronized (mLock) {
                     mActivePrompts.remove(key);
+                    mPendingWrites.remove(key);
                 }
             } finally {
                 Binder.restoreCallingIdentity(token);
             }
         });
+        return true;
     }
 
     private void recordAccessLog(
@@ -1139,12 +1262,18 @@ public class ClipboardAccessController extends SystemService {
                 final String message = formatStatusToastMessage(pm, appName, op, allowed);
                 UiThread.getHandler().post(() -> {
                     try {
+                        final Context baseUiContext = ActivityThread.currentActivityThread() != null
+                                ? ActivityThread.currentActivityThread().getSystemUiContext()
+                                : getContext();
+                        final Context toastContext = new ContextThemeWrapper(
+                                baseUiContext,
+                                com.android.internal.R.style.Theme_DeviceDefault_DayNight);
                         final Toast toast = icon != null
                                 ? Toast.makeCustomToastWithIcon(
-                                        getContext(), UiThread.get().getLooper(), message,
+                                        toastContext, UiThread.get().getLooper(), message,
                                         Toast.LENGTH_SHORT, icon)
                                 : Toast.makeText(
-                                        getContext(), UiThread.get().getLooper(), message,
+                                        toastContext, UiThread.get().getLooper(), message,
                                         Toast.LENGTH_SHORT);
                         toast.show();
                     } catch (RuntimeException e) {
@@ -1318,6 +1447,21 @@ public class ClipboardAccessController extends SystemService {
                 @Nullable String callingPackage, int uid, @UserIdInt int userId) {
             return shouldSuppressAospNotificationInternal(callingPackage, uid, userId);
         }
+
+        @Override
+        public boolean isWritePendingApproval(
+                @Nullable String callingPackage, int uid, @UserIdInt int userId) {
+            return isWritePendingApprovalInternal(callingPackage, uid, userId);
+        }
+
+        @Override
+        public void stashPendingWrite(
+                @Nullable String callingPackage,
+                int uid,
+                @UserIdInt int userId,
+                @NonNull Runnable commitAction) {
+            stashPendingWriteInternal(callingPackage, uid, userId, commitAction);
+        }
     }
 
     private final class BinderService extends IClipboardAccessService.Stub {
@@ -1405,6 +1549,9 @@ public class ClipboardAccessController extends SystemService {
                             mActivePrompts.remove(key);
                             mDismissStates.remove(key);
                             mDenyCooldowns.put(key, nowElapsed + DENY_ONCE_COOLDOWN_MS);
+                            if (op == OP_WRITE) {
+                                mPendingWrites.remove(key);
+                            }
                             final ArrayMap<String, RuleEntry> userRules = mRules.get(resolved);
                             final RuleEntry existing =
                                     userRules != null ? userRules.get(packageName) : null;
@@ -1452,12 +1599,16 @@ public class ClipboardAccessController extends SystemService {
                 }
 
                 final boolean saved;
+                PendingWrite pendingWrite = null;
                 synchronized (mRulesWriteLock) {
                     final ArrayMap<String, RuleEntry> nextMap;
                     synchronized (mLock) {
                         mActivePrompts.remove(key);
                         mDenyCooldowns.remove(key);
                         mDismissStates.remove(key);
+                        if (op == OP_WRITE) {
+                            pendingWrite = mPendingWrites.remove(key);
+                        }
                         final ArrayMap<String, RuleEntry> current = mRules.get(resolved);
                         nextMap = new ArrayMap<>();
                         if (current != null) {
@@ -1496,6 +1647,18 @@ public class ClipboardAccessController extends SystemService {
                 }
                 if (saved) {
                     sendLiveNotificationBroadcast(resolved, packageName, op, 0, false);
+                    if (op == OP_WRITE
+                            && (sanitized == MODE_ALLOW_ALWAYS
+                                    || sanitized == MODE_ALLOW_FOREGROUND
+                                    || sanitized == MODE_ALLOW_TEMPORARY)
+                            && pendingWrite != null
+                            && (nowElapsed - pendingWrite.createdElapsedMs)
+                                    <= PENDING_WRITE_TTL_MS) {
+                        final PendingWrite writeToCommit = pendingWrite;
+                        mHandler.post(writeToCommit.commitAction);
+                        recordAccessLog(
+                                resolved, packageName, OP_WRITE, true, writeToCommit.isSystemApp);
+                    }
                 }
                 return saved;
             } finally {
@@ -1517,6 +1680,9 @@ public class ClipboardAccessController extends SystemService {
             final int tempMinutes;
             synchronized (mLock) {
                 mActivePrompts.remove(key);
+                if (op == OP_WRITE) {
+                    mPendingWrites.remove(key);
+                }
                 escalate = recordUnansweredPromptLocked(key, nowElapsed);
                 tempMinutes = mTempDurationMinutes.get(resolved, DEFAULT_TEMP_DURATION_MINUTES);
             }

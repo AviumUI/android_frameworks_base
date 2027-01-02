@@ -5,6 +5,7 @@
 
 package org.avium.server.clipboard;
 
+import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
 
@@ -36,4 +37,23 @@ public abstract class ClipboardAccessInternal {
             @Nullable String callingPackage,
             int uid,
             @UserIdInt int userId);
+
+    /**
+     * Returns {@code true} when a clipboard write from {@code callingPackage} was blocked
+     * because an approval prompt is currently pending for the user.
+     */
+    public abstract boolean isWritePendingApproval(
+            @Nullable String callingPackage,
+            int uid,
+            @UserIdInt int userId);
+
+    /**
+     * Stashes a pending clipboard write commit action to be replayed if the user approves
+     * clipboard write access for {@code callingPackage}.
+     */
+    public abstract void stashPendingWrite(
+            @Nullable String callingPackage,
+            int uid,
+            @UserIdInt int userId,
+            @NonNull Runnable commitAction);
 }

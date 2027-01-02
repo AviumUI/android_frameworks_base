@@ -135,6 +135,7 @@ constructor(@Assisted private val context: Context) :
         }
 
         if (lastConfig.updateFrom(newConfig) and ActivityInfo.CONFIG_ASSETS_PATHS != 0) {
+            context.theme.applyStyle(context.themeResId, true)
             listeners.filterForEach({ this.listeners.contains(it) }) { it.onThemeChanged() }
         }
 

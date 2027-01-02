@@ -5,10 +5,13 @@
 
 package org.avium.server.clipboard;
 
+import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
 
 import com.android.server.LocalServices;
+
+import java.util.function.BooleanSupplier;
 
 /**
  * Thin static hook invoked by {@code ClipboardService} so clipboard permission control
@@ -56,5 +59,25 @@ public final class ClipboardAccessHook {
         final ClipboardAccessInternal internal = getInternal();
         return internal != null
                 && internal.shouldSuppressAospNotification(callingPackage, uid, userId);
+    }
+
+    public static boolean isWritePendingApproval(
+            @Nullable String callingPackage,
+            int uid,
+            @UserIdInt int userId) {
+        final ClipboardAccessInternal internal = getInternal();
+        return internal != null
+                && internal.isWritePendingApproval(callingPackage, uid, userId);
+    }
+
+    public static void stashPendingWrite(
+            @Nullable String callingPackage,
+            int uid,
+            @UserIdInt int userId,
+            @NonNull BooleanSupplier commitAction) {
+        final ClipboardAccessInternal internal = getInternal();
+        if (internal != null) {
+            internal.stashPendingWrite(callingPackage, uid, userId, commitAction);
+        }
     }
 }

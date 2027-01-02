@@ -21,6 +21,7 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.ActivityManager;
 import android.app.PendingIntent;
+import android.content.Intent;
 import android.graphics.Rect;
 import android.os.Bundle;
 import android.window.RemoteTransition;
@@ -29,6 +30,7 @@ import android.window.WindowContainerTransaction;
 import com.android.internal.logging.InstanceId;
 import com.android.wm.shell.shared.annotations.ExternalThread;
 import com.android.wm.shell.shared.split.SplitScreenConstants.PersistentSnapPosition;
+import com.android.wm.shell.shared.split.SplitScreenConstants.SplitIndex;
 import com.android.wm.shell.shared.split.SplitScreenConstants.SplitPosition;
 
 import java.util.concurrent.Executor;
@@ -123,6 +125,13 @@ public interface SplitScreen {
             @Nullable Bundle options1, int taskId, @Nullable Bundle options2,
             @SplitPosition int splitPosition, @PersistentSnapPosition int snapPosition,
             @Nullable RemoteTransition remoteTransition, InstanceId instanceId);
+
+    /**
+     * Starts an intent into split-screen at the specified position, either pairing it with the
+     * current top fullscreen task or replacing the stage at {@code position} if already in split.
+     */
+    void startIntent(PendingIntent intent, int userId, @Nullable Intent fillInIntent,
+            @SplitPosition int position, @Nullable Bundle options, @SplitIndex int index);
 
     /** Registers listener that gets split screen callback. */
     void registerSplitScreenListener(@NonNull SplitScreenListener listener,

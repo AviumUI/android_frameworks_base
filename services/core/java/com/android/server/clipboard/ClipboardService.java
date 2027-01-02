@@ -46,6 +46,7 @@ import android.annotation.Nullable;
 import android.annotation.UserIdInt;
 import android.annotation.WorkerThread;
 import android.app.ActivityManagerInternal;
+import android.app.ActivityThread;
 import android.app.AppOpsManager;
 import android.app.IUriGrantsManager;
 import android.app.KeyguardManager;
@@ -103,6 +104,7 @@ import android.view.textclassifier.TextClassificationManager;
 import android.view.textclassifier.TextClassifier;
 import android.view.textclassifier.TextClassifierEvent;
 import android.view.textclassifier.TextLinks;
+import android.view.ContextThemeWrapper;
 import android.widget.Toast;
 
 import com.android.internal.R;
@@ -198,6 +200,9 @@ public class ClipboardService extends SystemService {
 
     @GuardedBy("mLock")
     private int mMaxClassificationLength = DEFAULT_MAX_CLASSIFICATION_LENGTH;
+
+    @GuardedBy("mLock")
+    private long mNextWriteGeneration = 0L;
 
     private final Object mLock = new Object();
 
@@ -347,9 +352,13 @@ public class ClipboardService extends SystemService {
         /** The text classifier session that is used to annotate the text in the primary clip. */
         TextClassifier mTextClassifier;
 
-        Clipboard(int userId, int deviceId) {
+        /** Monotonic generation incremented whenever this clipboard's primary clip changes. */
+        long mWriteGeneration;
+
+        Clipboard(int userId, int deviceId, long initialWriteGeneration) {
             this.userId = userId;
             this.deviceId = deviceId;
+            this.mWriteGeneration = initialWriteGeneration;
         }
     }
 
@@ -645,13 +654,51 @@ public class ClipboardService extends SystemService {
             final int intendingUid = getIntendingUid(callingPackage, userId);
             final int intendingUserId = UserHandle.getUserId(intendingUid);
             final int intendingDeviceId = getIntendingDeviceId(deviceId, intendingUid);
+            final boolean[] blockedByAviumPolicy = new boolean[1];
             if (!clipboardAccessAllowed(
                     AppOpsManager.OP_WRITE_CLIPBOARD,
                     callingPackage,
                     attributionTag,
                     intendingUid,
                     intendingUserId,
-                    intendingDeviceId)) {
+                    intendingDeviceId,
+                    true /* shouldNoteOp */,
+                    blockedByAviumPolicy)) {
+                if (blockedByAviumPolicy[0]
+                        && ClipboardAccessHook.isWritePendingApproval(
+                                callingPackage, intendingUid, intendingUserId)) {
+                    checkDataOwner(clip, intendingUid);
+                    final long expectedGen;
+                    final boolean hasClipboard;
+                    synchronized (mLock) {
+                        final Clipboard clipboard =
+                                getClipboardLocked(intendingUserId, intendingDeviceId);
+                        if (clipboard != null) {
+                            expectedGen = clipboard.mWriteGeneration;
+                            hasClipboard = true;
+                        } else {
+                            expectedGen = 0L;
+                            hasClipboard = false;
+                        }
+                    }
+                    if (hasClipboard) {
+                        final ClipData clipCopy = new ClipData(clip);
+                        ClipboardAccessHook.stashPendingWrite(
+                                callingPackage,
+                                intendingUid,
+                                intendingUserId,
+                                () -> commitPendingPrimaryClip(
+                                        clipCopy,
+                                        callingPackage,
+                                        attributionTag,
+                                        userId,
+                                        intendingUid,
+                                        intendingUserId,
+                                        intendingDeviceId,
+                                        sourcePackage,
+                                        expectedGen));
+                    }
+                }
                 return;
             }
             checkDataOwner(clip, intendingUid);
@@ -660,6 +707,57 @@ public class ClipboardService extends SystemService {
                 setPrimaryClipInternalLocked(clip, intendingUid, intendingDeviceId, sourcePackage);
             }
             sendClipboardUpdateBroadcast(userId);
+        }
+
+        private boolean commitPendingPrimaryClip(
+                ClipData clip,
+                String callingPackage,
+                String attributionTag,
+                @UserIdInt int userId,
+                int intendingUid,
+                @UserIdInt int intendingUserId,
+                int intendingDeviceId,
+                String sourcePackage,
+                long expectedGen) {
+            final long ident = Binder.clearCallingIdentity();
+            try {
+                synchronized (mLock) {
+                    final Clipboard clipboard =
+                            getClipboardLocked(intendingUserId, intendingDeviceId);
+                    if (clipboard == null || clipboard.mWriteGeneration != expectedGen) {
+                        return false;
+                    }
+                }
+                try {
+                    mAppOps.checkPackage(intendingUid, callingPackage);
+                    if (mAppOps.noteOp(
+                            AppOpsManager.OP_WRITE_CLIPBOARD,
+                            intendingUid,
+                            callingPackage,
+                            attributionTag,
+                            null) != AppOpsManager.MODE_ALLOWED) {
+                        return false;
+                    }
+                } catch (SecurityException e) {
+                    Slog.w(TAG, "Unable to commit pending clipboard write for "
+                            + callingPackage, e);
+                    return false;
+                }
+                synchronized (mLock) {
+                    final Clipboard clipboard =
+                            getClipboardLocked(intendingUserId, intendingDeviceId);
+                    if (clipboard == null || clipboard.mWriteGeneration != expectedGen) {
+                        return false;
+                    }
+                    scheduleAutoClear(userId, intendingUid, intendingDeviceId);
+                    setPrimaryClipInternalLocked(
+                            clip, intendingUid, intendingDeviceId, sourcePackage);
+                }
+                sendClipboardUpdateBroadcast(userId);
+                return true;
+            } finally {
+                Binder.restoreCallingIdentity(ident);
+            }
         }
 
         private void scheduleAutoClear(
@@ -987,7 +1085,7 @@ public class ClipboardService extends SystemService {
                         + deviceId);
                 return null;
             }
-            clipboard = new Clipboard(userId, deviceId);
+            clipboard = new Clipboard(userId, deviceId, ++mNextWriteGeneration);
             mClipboards.add(userId, deviceId, clipboard);
         }
         return clipboard;
@@ -1107,6 +1205,7 @@ public class ClipboardService extends SystemService {
     @GuardedBy("mLock")
     private void setPrimaryClipInternalNoClassifyLocked(Clipboard clipboard,
             @Nullable ClipData clip, int uid, @Nullable String sourcePackage) {
+        clipboard.mWriteGeneration = ++mNextWriteGeneration;
         revokeUris(clipboard);
         clipboard.activePermissionOwners.clear();
         if (clip == null && clipboard.primaryClip == null) {
@@ -1411,6 +1510,19 @@ public class ClipboardService extends SystemService {
             @UserIdInt int userId,
             int intendingDeviceId,
             boolean shouldNoteOp) {
+        return clipboardAccessAllowed(op, callingPackage, attributionTag, uid, userId,
+                intendingDeviceId, shouldNoteOp, null);
+    }
+
+    private boolean clipboardAccessAllowed(
+            int op,
+            String callingPackage,
+            String attributionTag,
+            int uid,
+            @UserIdInt int userId,
+            int intendingDeviceId,
+            boolean shouldNoteOp,
+            @Nullable boolean[] outBlockedByAviumPolicy) {
 
         boolean allowed;
 
@@ -1493,21 +1605,25 @@ public class ClipboardService extends SystemService {
                     + "user " + userId);
             return false;
         }
-        // Finally, check the app op.
-        int appOpsResult;
-        if (shouldNoteOp) {
-            appOpsResult = mAppOps.noteOp(op, uid, callingPackage, attributionTag, null);
-        } else {
-            appOpsResult = mAppOps.checkOp(op, uid, callingPackage);
-        }
-
-        if (appOpsResult != AppOpsManager.MODE_ALLOWED) {
+        // Check AppOps before Avium policy so AppOps denials never trigger Avium prompts
+        // or pending-write stashing, and blocked accesses do not falsely note AppOps.
+        if (mAppOps.checkOp(op, uid, callingPackage) != AppOpsManager.MODE_ALLOWED) {
             return false;
         }
-        return ClipboardAccessHook.checkAccess(
+        if (!ClipboardAccessHook.checkAccess(
                 op, callingPackage, uid, userId, shouldNoteOp,
                 isDefaultDeviceAndUidFocused(intendingDeviceId, uid)
-                        || isVirtualDeviceAndUidFocused(intendingDeviceId, uid));
+                        || isVirtualDeviceAndUidFocused(intendingDeviceId, uid))) {
+            if (outBlockedByAviumPolicy != null && outBlockedByAviumPolicy.length > 0) {
+                outBlockedByAviumPolicy[0] = true;
+            }
+            return false;
+        }
+        if (shouldNoteOp) {
+            return mAppOps.noteOp(op, uid, callingPackage, attributionTag, null)
+                    == AppOpsManager.MODE_ALLOWED;
+        }
+        return true;
     }
 
     private boolean isDefaultDeviceAndUidFocused(int intendingDeviceId, int uid) {
@@ -1616,9 +1732,16 @@ public class ClipboardService extends SystemService {
                     Context toastContext = toastContexts.valueAt(i);
                     Toast toastToShow;
                     if (SafetyProtectionUtils.shouldShowSafetyProtectionResources(getContext())) {
+                        final Context uiBase = (toastContext == getContext()
+                                && ActivityThread.currentActivityThread() != null)
+                                ? ActivityThread.currentActivityThread().getSystemUiContext()
+                                : toastContext;
+                        final Context themedToastContext = new ContextThemeWrapper(
+                                uiBase,
+                                com.android.internal.R.style.Theme_DeviceDefault_DayNight);
                         Drawable safetyProtectionIcon = getContext()
                                 .getDrawable(R.drawable.ic_safety_protection);
-                        toastToShow = Toast.makeCustomToastWithIcon(toastContext,
+                        toastToShow = Toast.makeCustomToastWithIcon(themedToastContext,
                                 UiThread.get().getLooper(), message,
                                 Toast.LENGTH_LONG, safetyProtectionIcon);
                     } else {

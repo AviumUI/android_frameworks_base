@@ -26,6 +26,7 @@ import android.annotation.Nullable;
 import android.app.INotificationManager;
 import android.app.ITransientNotificationCallback;
 import android.content.Context;
+import android.view.ContextThemeWrapper;
 import android.content.res.Configuration;
 import android.hardware.display.DisplayManager;
 import android.os.IBinder;
@@ -135,7 +136,9 @@ public class ToastUI implements
                 return;
             }
             Context displayContext = context.createDisplayContext(display);
-            mToast = mToastFactory.createToast(mContext, mContext /* sysuiContext */, text,
+            Context themedToastContext = new ContextThemeWrapper(
+                    displayContext, com.android.systemui.res.R.style.Theme_SystemUI);
+            mToast = mToastFactory.createToast(mContext, themedToastContext, text,
                     packageName, userHandle.getIdentifier(), mOrientation);
 
             if (mToast.getInAnimation() != null) {
